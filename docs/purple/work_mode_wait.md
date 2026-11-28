@@ -199,11 +199,13 @@ schedule/device labels, screen-time, Premium, the private-chat voice queue
 toggle, media recording switches, per-account row edits and core declarations are
 reviewed inventory entries, not newly gated operations. The private music-listening
 report toggle (`[playback] private_listening_p`) is also a reviewed non-Peek
-setting: it retains its captured app-wide writer guard and changes no Work Mode
-or Peek policy. Core's `SetFloatingRoundSize` validates and splices only a
-platform-specific size under `[playback]`. Desktop has no caller for that
-helper. The core parser's `SetTables` type construction is a deliberate
-conservative match. `purple/wait_routes.json` records the inventory. Request completion, guarded writer implementations, core resolution,
+setting with a captured app-wide writer guard. Core's `SetFloatingRoundSize`
+validates and splices the platform's size under `[playback]`. Desktop's chooser
+uses the captured app-wide writer guard. Migration runs through the guarded
+app-wide writer and checks the current snapshot for an explicit Desktop value
+before applying a legacy value. The core parser's `SetTables` type construction
+is a deliberate conservative match. `purple/wait_routes.json` records the
+inventory. Request completion, guarded writer implementations, core resolution,
 schedule/Focus, Last Seen Peek and automatic Peek termination are the reviewed
 non-UI writers. Upstream's `wallet/wallet_ton_connect_box.cpp` (v7.3.3) has a
 file-local `UpdateState` for its own box; it only shares the name and is a
