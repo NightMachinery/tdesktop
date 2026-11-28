@@ -235,7 +235,7 @@ void PasscodeLockWidget::suggestSystemUnlock() {
 			};
 			Purple::SuggestSystemUnlock(
 				this,
-				_systemUnlockButton,
+				_cover->systemUnlockAnchor(),
 				(::Platform::IsWindows()
 					? tr::lng_passcode_winhello_unlock(tr::now)
 					: tr::lng_passcode_touchid_unlock(tr::now)),

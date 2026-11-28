@@ -27,6 +27,7 @@ public:
 	void setError(QString error);
 	void setHint(QString hint);
 	void setLight(SystemUnlockLight light);
+	[[nodiscard]] not_null<QWidget*> systemUnlockAnchor() const;
 
 protected:
 	void paintEvent(QPaintEvent *event) override;
@@ -38,6 +39,7 @@ private:
 	const not_null<Ui::RoundButton*> _submit;
 	const not_null<Ui::LinkButton*> _logout;
 	const not_null<PrivacyBackdropWidget*> _backdrop;
+	const not_null<QWidget*> _unlockAnchor;
 	QString _error;
 	QString _hint;
 	QRect _icon;

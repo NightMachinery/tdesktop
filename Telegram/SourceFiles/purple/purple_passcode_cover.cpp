@@ -46,10 +46,13 @@ PasscodeCover::PasscodeCover(
 , _input(input)
 , _submit(submit)
 , _logout(logout)
-, _backdrop(Ui::CreateChild<PrivacyBackdropWidget>(parent)) {
+, _backdrop(Ui::CreateChild<PrivacyBackdropWidget>(parent))
+, _unlockAnchor(Ui::CreateChild<QWidget>(this)) {
 	setAttribute(Qt::WA_TransparentForMouseEvents);
 	setAttribute(Qt::WA_NoSystemBackground);
 	_backdrop->lower();
+	_unlockAnchor->setAttribute(Qt::WA_NoSystemBackground);
+	_unlockAnchor->setAttribute(Qt::WA_TransparentForMouseEvents);
 	_logout->setFocusPolicy(Qt::StrongFocus);
 	_submit->setFocusPolicy(Qt::StrongFocus);
 	refreshPalette();
@@ -87,6 +90,7 @@ void PasscodeCover::resizeToParent() {
 	const auto field = std::min(st::purplePasscodeFieldWidth, content - status);
 	auto x = (bounds.width() - (fixed + field + status)) / 2;
 	_icon = style::rtlrect(x, y, height, height, bounds.width());
+	_unlockAnchor->setGeometry(_icon);
 	x += height + gap;
 	_input->setGeometry(style::rtlrect(x, y, field, height, bounds.width()));
 	x += field + gap;
@@ -96,6 +100,10 @@ void PasscodeCover::resizeToParent() {
 	x += _submit->width() + gap;
 	_logout->moveToLeft(x, y + (height - _logout->height()) / 2);
 	update();
+}
+
+not_null<QWidget*> PasscodeCover::systemUnlockAnchor() const {
+	return _unlockAnchor;
 }
 
 void PasscodeCover::setError(QString error) {
@@ -154,13 +162,15 @@ void PasscodeCover::paintEvent(QPaintEvent *) {
 		p.setBrush(glow);
 		p.drawEllipse(center, radius, radius);
 	}
-	const auto &icon = st::dialogsUnlockIcon;
-	const auto position = QPoint(
-		_icon.x() + (_icon.width() - icon.width()) / 2,
-		_icon.y() + (_icon.height() - icon.height()) / 2);
-	icon.paint(p, style::RightToLeft()
-		? QPoint(width() - position.x() - icon.width(), position.y())
-		: position, width(), color);
+	if (_light == SystemUnlockLight::Off || !_unlockAnchor->internalWinId()) {
+		const auto &icon = st::dialogsUnlockIcon;
+		const auto position = QPoint(
+			_icon.x() + (_icon.width() - icon.width()) / 2,
+			_icon.y() + (_icon.height() - icon.height()) / 2);
+		icon.paint(p, style::RightToLeft()
+			? QPoint(width() - position.x() - icon.width(), position.y())
+			: position, width(), color);
+	}
 
 	const auto text = !_error.isEmpty() ? _error
 		: _light == SystemUnlockLight::Success ? tr::lng_purple_cover_unlock_success(tr::now)

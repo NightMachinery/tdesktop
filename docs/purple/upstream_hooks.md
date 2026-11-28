@@ -124,7 +124,8 @@ the numbers.
 - `window/window_lock_widgets.cpp`: sends system unlock requests through
   Purple's native focus check. The visible lock window must be the AppKit
   key window in the active application when the deferred request runs.
-  Purple attaches Apple's biometric view inside the unlock control. One
+  The request names the glyph slot laid out by Purple’s passcode cover.
+  Apple’s view attaches there after macOS confirms availability. One
   request can be pending across all Purple windows. Typing, submitting the
   passcode, Escape and opening the logout confirmation cancel that request.
   The stock masked field, Submit handler and confirmation use a compact

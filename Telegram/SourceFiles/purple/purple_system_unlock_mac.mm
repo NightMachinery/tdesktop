@@ -11,6 +11,9 @@
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QWidget>
 
+#include <algorithm>
+#include <cmath>
+
 namespace Purple {
 namespace {
 
@@ -51,6 +54,23 @@ NSWindow *KeyWindow(QWidget *lock) {
 
 bool HasFocusInLock(QWidget *lock, QWidget *focus) {
 	return lock && focus && (focus == lock || lock->isAncestorOf(focus));
+}
+
+bool AnchorFollowsGlyph(
+		not_null<QWidget*> anchor,
+		NSView *host,
+		NSView *root) {
+	const auto bounds = host.bounds;
+	const auto qt = anchor->mapTo(anchor->window(), QRectF(anchor->rect()).center());
+	const auto native = [host convertPoint:NSMakePoint(NSMidX(bounds), NSMidY(bounds))
+		toView:root];
+	const auto rootBounds = root.bounds;
+	const auto expectedX = NSMinX(rootBounds) + qt.x();
+	const auto expectedY = root.isFlipped
+		? NSMinY(rootBounds) + qt.y()
+		: NSMaxY(rootBounds) - qt.y();
+	return std::abs(native.x - expectedX) <= 1.
+		&& std::abs(native.y - expectedY) <= 1.;
 }
 
 void Finish(std::shared_ptr<EmbeddedPrompt> prompt, Result result) {
@@ -118,22 +138,51 @@ void SuggestSystemUnlock(
 	auto prompt = std::make_shared<EmbeddedPrompt>();
 	prompt->lock = lock.get();
 	prompt->context = [[LAContext alloc] init];
-	prompt->view = [[LAAuthenticationView alloc]
-		initWithContext:prompt->context controlSize:NSControlSizeSmall];
+	const auto policy = LAPolicyDeviceOwnerAuthenticationWithBiometricsOrWatch;
+	NSError *error = nil;
+	const auto available = [prompt->context canEvaluatePolicy:policy error:&error];
+	if (!available) {
+		LOG(("Purple System Unlock: Biometric policy unavailable, error=%1. No embedded view.")
+			.arg(qlonglong(error.code)));
+		light(SystemUnlockLight::Off);
+		done((error.code == LAErrorBiometryLockout) ? Result::FloodError : Result::Cancelled);
+		return;
+	}
+
+	if (!lock->rect().contains(QRect(anchor->mapTo(lock, QPoint()), anchor->size()))) {
+		done(Result::Cancelled);
+		return;
+	}
 	anchor->setAttribute(Qt::WA_DontCreateNativeAncestors);
 	const auto host = reinterpret_cast<NSView*>(anchor->winId());
-	if (!prompt->view || !host || host.window != keyWindow) {
-		LOG(("Purple System Unlock: Embedded view could not attach to the lock window."));
+	const auto root = reinterpret_cast<NSView*>(lock->window()->effectiveWinId());
+	if (!host || !root || host.window != keyWindow || root.window != keyWindow
+		|| !AnchorFollowsGlyph(anchor, host, root)) {
+		LOG(("Purple System Unlock: Native host is outside the passcode glyph slot."));
+		done(Result::Cancelled);
+		return;
+	}
+	prompt->view = [[LAAuthenticationView alloc]
+		initWithContext:prompt->context controlSize:NSControlSizeSmall];
+	if (!prompt->view) {
 		done(Result::Cancelled);
 		return;
 	}
 	const auto fit = prompt->view.fittingSize;
 	const auto bounds = host.bounds;
+	if (fit.width <= 0. || fit.height <= 0. || NSIsEmptyRect(bounds)) {
+		done(Result::Cancelled);
+		return;
+	}
+	const auto scale = std::min({ 1., NSWidth(bounds) / fit.width, NSHeight(bounds) / fit.height });
+	const auto width = fit.width * scale;
+	const auto height = fit.height * scale;
 	prompt->view.frame = NSMakeRect(
-		NSMidX(bounds) - fit.width / 2.,
-		NSMidY(bounds) - fit.height / 2.,
-		fit.width,
-		fit.height);
+		NSMidX(bounds) - width / 2.,
+		NSMidY(bounds) - height / 2.,
+		width,
+		height);
+	prompt->view.bounds = NSMakeRect(0., 0., fit.width, fit.height);
 	prompt->view.autoresizingMask = NSViewMinXMargin
 		| NSViewMaxXMargin | NSViewMinYMargin | NSViewMaxYMargin;
 	[host addSubview:prompt->view];
@@ -168,18 +217,7 @@ void SuggestSystemUnlock(
 	prompt->resignApp = [center addObserverForName:NSApplicationDidResignActiveNotification
 		object:NSApp queue:nil usingBlock:^(NSNotification*) { cancel(); }];
 
-	const auto policy = LAPolicyDeviceOwnerAuthenticationWithBiometricsOrWatch;
-	NSError *error = nil;
-	const auto available = [prompt->context canEvaluatePolicy:policy error:&error];
-	LOG(("Purple System Unlock: Embedded view attached. Biometric policy available=%1, error=%2.")
-		.arg(int(available)).arg(qlonglong(error.code)));
-	if (!available) {
-		const auto result = (error.code == LAErrorBiometryLockout)
-			? Result::FloodError
-			: Result::Cancelled;
-		Complete(prompt, result, SystemUnlockLight::Failure);
-		return;
-	}
+	LOG(("Purple System Unlock: Embedded view attached at the passcode glyph."));
 	prompt->light(SystemUnlockLight::Armed);
 	[prompt->context evaluatePolicy:policy
 		localizedReason:Platform::Q2NSString(text)

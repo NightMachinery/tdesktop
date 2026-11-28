@@ -838,9 +838,26 @@ assert "DismissPrivacyScreen()" not in lock_action
 ordered(privacy, "void DismissPrivacyScreen()", "SurfaceState.mayDismissCover()",
         "Core::App().passcodeLocked()", "SurfaceState.onDismiss(")
 mac_unlock = read("purple/purple_system_unlock_mac.mm")
-ordered(mac_unlock, "initWithContext:", "[host addSubview:prompt->view]",
+mac_suggest = between(mac_unlock, "void SuggestSystemUnlock(", "void CancelSystemUnlock(")
+unavailable = between(mac_suggest, "if (!available)", "anchor->setAttribute")
+ordered(unavailable, "light(SystemUnlockLight::Off);", "done(", "return;")
+ordered(mac_suggest, "canEvaluatePolicy:", "if (!available)", "return;",
+        "anchor->winId()", "AnchorFollowsGlyph(", "initWithContext:", "[host addSubview:prompt->view]",
         "prompt->view.window == keyWindow", "prompt->view.context == prompt->context",
-        "canEvaluatePolicy:", "evaluatePolicy:")
+        "evaluatePolicy:")
+ordered(mac_unlock, "bool AnchorFollowsGlyph(", "anchor->mapTo(", "convertPoint:",
+        "toView:root", "root.isFlipped", "std::abs")
+ordered(mac_unlock, "void Finish(", "[prompt->context invalidate]", "[prompt->view removeFromSuperview]",
+        "prompt->light(SystemUnlockLight::Off)")
+assert "NSWindowDidResignKeyNotification" in mac_suggest
+assert "NSApplicationDidResignActiveNotification" in mac_suggest
+assert "!HasFocusInLock(request->lock, now)" in mac_suggest
+passcode_cover = read("purple/purple_passcode_cover.cpp")
+ordered(passcode_cover, "void PasscodeCover::resizeToParent()", "_icon = style::rtlrect(",
+        "_unlockAnchor->setGeometry(_icon)")
+lock_widget = read("window/window_lock_widgets.cpp")
+ordered(lock_widget, "void PasscodeLockWidget::suggestSystemUnlock()", "Purple::SuggestSystemUnlock(",
+        "_cover->systemUnlockAnchor()", "void PasscodeLockWidget::systemUnlockDone")
 assert "beginSheetModalForWindow" not in mac_unlock
 assert "LAPolicyDeviceOwnerAuthentication;" not in mac_unlock
 ordered(privacy, "QEvent::WindowActivate", "QEvent::FocusIn", "QEvent::InputMethod", "QEvent::Drop")

@@ -50,7 +50,10 @@ across Purple's windows. A pulse beside the passcode shows that the request is
 armed. Green confirms success and red returns you to the passcode. Switching
 away, pressing Escape or typing a passcode cancels that request.
 
-If Touch ID and Apple Watch are unavailable, enter the local Purple passcode.
+Purple checks availability before creating the Apple view. When authentication
+is available, the view is centered on the strip’s glyph and moves with it.
+If Touch ID and Apple Watch are unavailable, the strip shows the local Purple
+passcode field without the Apple authentication view.
 The app menu and keyboard Quit remain available throughout authentication.
 Keyboard Quit still follows the **Warn before quitting** setting.
 See [upstream hooks](upstream_hooks.md#macos-passcode-unlock).
