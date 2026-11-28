@@ -819,6 +819,12 @@ ordered(privacy, "connectionTypeChanges(", "const auto proxy = WeatherProxy()",
         "reply->abort()", "old->deleteLater()", "ensureFresh()")
 ordered(privacy, "void findPlaces(", "if (!wanted())", "get(*url)",
         "if (reply->manager() != _nam)", "findPlaces(query, wanted, done)")
+weather_picker = between(privacy, "void ShowPrivacyWeatherSettings(", "void BuildPrivacyScreenSetting(")
+ordered(weather_picker, "setFocusPolicy(Qt::StrongFocus)", "const auto navigate =",
+        "Qt::Key_Down", "Qt::Key_J", "setFocus(Qt::TabFocusReason)",
+        "install_event_filter(field->rawTextEdit()", "return navigate(-1, event)",
+        "field->changes()", "clearResults()", "const auto addResult =", "enableKeyboard(choice)",
+        "return navigate(index, event)", "setClickedCallback")
 ordered(privacy, "QNetworkReply *get(", "_nam->setProxy(_proxy)", "Accept-Language",
         "return _nam->get(request)")
 ordered(privacy, 'u"Use approximate location"_q', 'ChangeWeatherSource("current")', "box->closeBox()")

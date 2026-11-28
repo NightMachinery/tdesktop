@@ -1,5 +1,6 @@
 #include "purple/purple_privacy_screen.h"
 
+#include "base/event_filter.h"
 #include "base/weak_ptr.h"
 #include "core/application.h"
 #include "core/current_geo_location.h"
@@ -11,6 +12,7 @@
 #include "platform/platform_current_geo_location.h"
 #include "mainwindow.h"
 #include "purple/purple_config.h"
+#include "purple/purple_keys.h"
 #include "purple/purple_privacy_canvas.h"
 #include "purple/purple_privacy_clocks.h"
 #include "purple/purple_privacy_state.h"
@@ -42,12 +44,16 @@
 #include <QtCore/QLocale>
 #include <QtCore/QPointer>
 #include <QtCore/QTimer>
+#include <QtGui/QBrush>
 #include <QtGui/QFont>
 #include <QtGui/QKeyEvent>
+#include <QtGui/QTextBlock>
+#include <QtGui/QTextLayout>
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
 #include <QtNetwork/QNetworkRequest>
 #include <QtWidgets/QApplication>
+#include <QtWidgets/QTextEdit>
 
 #include <algorithm>
 #include <utility>
@@ -1161,6 +1167,63 @@ void ShowPrivacyWeatherSettings(not_null<Window::SessionController*> controller)
 		const auto results = box->addRow(object_ptr<Ui::VerticalLayout>(box));
 		const auto weak = QPointer(box.get());
 		const auto generation = box->lifetime().make_state<int>(0);
+		const auto choices = box->lifetime().make_state<std::vector<Ui::RoundButton*>>();
+		const auto enableKeyboard = [](not_null<Ui::RoundButton*> button) {
+			button->setFocusPolicy(Qt::StrongFocus);
+			base::install_event_filter(button, [=](not_null<QEvent*> event) {
+				if (event->type() == QEvent::FocusIn) {
+					button->setBrushOverride(QBrush(button->st().textBgOver->c));
+				} else if (event->type() == QEvent::FocusOut) {
+					button->setBrushOverride(std::nullopt);
+				}
+				return base::EventFilterResult::Continue;
+			});
+		};
+		const auto navigate = [=](int index, not_null<QEvent*> event) {
+			using Result = base::EventFilterResult;
+			if (event->type() != QEvent::KeyPress || choices->empty()) {
+				return Result::Continue;
+			}
+			const auto press = static_cast<QKeyEvent*>(event.get());
+			if (press->modifiers() & ~Qt::KeypadModifier) {
+				return Result::Continue;
+			}
+			const auto key = ModalPhysicalKey(*press);
+			const auto modal = index >= 0 && ModalKeysEnabled();
+			const auto forward = key == Qt::Key_Down || (modal && key == Qt::Key_J);
+			const auto backward = index >= 0
+				&& (key == Qt::Key_Up || (modal && key == Qt::Key_K));
+			if (!forward && !backward) {
+				return Result::Continue;
+			}
+			if (index < 0) {
+				const auto layout = field->textCursor().block().layout();
+				if (layout && !layout->preeditAreaText().isEmpty()) {
+					return Result::Continue;
+				}
+			}
+			const auto next = index + (forward ? 1 : -1);
+			if (next < 0) {
+				field->setFocusFast();
+				box->scrollToWidget(field);
+			} else if (next < int(choices->size())) {
+				(*choices)[next]->setFocus(Qt::TabFocusReason);
+			}
+			return Result::Cancel;
+		};
+		base::install_event_filter(field->rawTextEdit(), [=](not_null<QEvent*> event) {
+			return navigate(-1, event);
+		});
+		box->setFocusCallback([=] { field->setFocusFast(); });
+		const auto clearResults = [=] {
+			choices->clear();
+			results->clear();
+		};
+		field->changes() | rpl::on_next([=] {
+			++*generation;
+			clearResults();
+			status->setText(WeatherStore::Instance().locationStatusText());
+		}, field->lifetime());
 		const auto accept = [=](const GeoPoint &cell) {
 			if (weak && WeatherSettingsVisible()) {
 				ChangeWeatherSource("place", cell);
@@ -1170,6 +1233,15 @@ void ShowPrivacyWeatherSettings(not_null<Window::SessionController*> controller)
 		const auto addResult = [=](QString title, GeoPoint cell) {
 			const auto choice = results->add(object_ptr<Ui::RoundButton>(
 				results, rpl::single(std::move(title)), st::defaultLightButton));
+			const auto index = int(choices->size());
+			choices->push_back(choice);
+			enableKeyboard(choice);
+			base::install_event_filter(choice, [=](not_null<QEvent*> event) {
+				if (event->type() == QEvent::FocusIn) {
+					box->scrollToWidget(choice);
+				}
+				return navigate(index, event);
+			});
 			choice->setClickedCallback([=] { accept(cell); });
 		};
 		const auto search = [=] {
@@ -1181,7 +1253,7 @@ void ShowPrivacyWeatherSettings(not_null<Window::SessionController*> controller)
 				return;
 			}
 			const auto serial = ++*generation;
-			results->clear();
+			clearResults();
 			status->setText(u"Looking up places…"_q);
 			WeatherStore::Instance().findPlaces(query, [=] {
 				return weak && serial == *generation && WeatherSettingsVisible();
@@ -1199,18 +1271,20 @@ void ShowPrivacyWeatherSettings(not_null<Window::SessionController*> controller)
 			field->lifetime());
 		const auto lookup = box->addRow(object_ptr<Ui::RoundButton>(
 			box, rpl::single(u"Search towns"_q), st::defaultLightButton));
+		enableKeyboard(lookup);
 		lookup->setClickedCallback(search);
 #ifdef Q_OS_MAC
 		const auto address = box->addRow(object_ptr<Ui::RoundButton>(
 			box, rpl::single(u"Resolve street address with Apple"_q),
 			st::defaultLightButton));
+		enableKeyboard(address);
 		address->setClickedCallback([=] {
 			const auto query = field->getLastText().trimmed();
 			if (query.isEmpty() || !WeatherSettingsVisible()) {
 				return;
 			}
 			const auto serial = ++*generation;
-			results->clear();
+			clearResults();
 			status->setText(u"Apple receives the address you submit. Looking it up…"_q);
 			Platform::ResolveWeatherAddress(query, [=](Core::GeoLocation location) {
 				if (!weak || serial != *generation || !WeatherSettingsVisible()) {
@@ -1239,6 +1313,7 @@ void ShowPrivacyWeatherSettings(not_null<Window::SessionController*> controller)
 		const auto units = box->addRow(object_ptr<Ui::RoundButton>(box,
 			rpl::single(unitsText()) | rpl::then(WeatherChanges.events() | rpl::map(unitsText)),
 			st::defaultLightButton));
+		enableKeyboard(units);
 		units->setClickedCallback([] {
 			const auto units = WeatherPref(kWeatherUnitsPref);
 			Core::App().settings().writePref<QByteArray>(kWeatherUnitsPref,
@@ -1246,18 +1321,21 @@ void ShowPrivacyWeatherSettings(not_null<Window::SessionController*> controller)
 			Core::App().saveSettingsDelayed();
 			WeatherChanges.fire({});
 		});
-		box->addButton(rpl::single(u"Use approximate location"_q), [=] {
+		const auto current = box->addButton(rpl::single(u"Use approximate location"_q), [=] {
 			if (!WeatherSettingsVisible()) {
 				return;
 			}
 			ChangeWeatherSource("current");
 			box->closeBox();
 		});
-		box->addButton(rpl::single(u"Turn off"_q), [=] {
+		const auto off = box->addButton(rpl::single(u"Turn off"_q), [=] {
 			ChangeWeatherSource("off");
 			box->closeBox();
 		});
-		box->addButton(rpl::single(u"Close"_q), [=] { box->closeBox(); });
+		const auto close = box->addButton(rpl::single(u"Close"_q), [=] { box->closeBox(); });
+		enableKeyboard(current.data());
+		enableKeyboard(off.data());
+		enableKeyboard(close.data());
 	}));
 }
 

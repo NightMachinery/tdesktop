@@ -370,7 +370,9 @@ on the modal status line and cheatsheet footer.
     weather status. **Settings → Purple → Privacy screen weather** shows
     location status and lets you choose a town or postal code, look up a street
     address with Apple on macOS, or turn weather off. Weather source and
-    temperature units are device settings. The cover uses a generic location
+    temperature units are device settings. In the town picker press Down to
+    enter the results, then use Up/Down or `k`/`j` in modal mode. Press Return
+    to choose the focused place. The cover uses a generic location
     label. Forecasts send the rounded area to
     Open-Meteo. Town searches send the text you submit. Both requests use an
     enabled SOCKS5 or HTTP app proxy, follow Qt's system proxy settings in
