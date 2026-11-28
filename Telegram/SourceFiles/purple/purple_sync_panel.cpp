@@ -46,9 +46,9 @@ Ui::KeysLegend::St KeyStyle() {
 		.capMaxWidth = st::keysLegendCapMaxWidth,
 		.capPadding = st::keysLegendCapPadding,
 		.capRadius = st::keysLegendCapRadius,
-		.capBg = &st::keysLegendCapBg,
-		.capBorder = &st::keysLegendCapBorder,
-		.capFg = &st::keysLegendCapFg,
+		.capBg = &st::boxDividerBg,
+		.capBorder = &st::boxDividerBg,
+		.capFg = &st::boxTextFg,
 	};
 }
 
@@ -94,7 +94,6 @@ protected:
 
 	void paintEvent(QPaintEvent*) override {
 		auto p = Painter(this);
-		p.fillRect(rect(), st::boxBg);
 		p.setRenderHint(QPainter::Antialiasing);
 		const auto edge = st::purpleSyncPanelEdge;
 		const auto available = std::max(0, width() - 2 * edge);
@@ -137,8 +136,7 @@ private:
 class SyncFooter final : public Ui::RpWidget {
 public:
 	explicit SyncFooter(QWidget *parent) : RpWidget(parent) {
-		setFixedHeight(st::keysLegendCapHeight + st::boxRowPadding.top()
-			+ st::boxRowPadding.bottom());
+		setFixedHeight(st::keysLegendCapHeight + 2 * st::purpleSyncFooterPadding);
 		style::PaletteChanged() | rpl::on_next([=] { update(); }, lifetime());
 	}
 
@@ -153,7 +151,6 @@ public:
 protected:
 	void paintEvent(QPaintEvent*) override {
 		auto p = Painter(this);
-		p.fillRect(rect(), st::boxBg);
 		const auto edge = st::purpleSyncPanelEdge;
 		p.fillRect(edge, 0, width() - 2 * edge, st::purpleSyncDivider, st::boxDividerBg);
 		const auto st = KeyStyle();
@@ -601,6 +598,7 @@ SyncPage::SyncPage(QWidget *parent, not_null<SyncPageHost*> panel)
 }
 
 void SyncPage::Show(not_null<Ui::GenericBox*> box, Build build) {
+	box->setStyle(st::purpleSyncBox);
 	const auto outer = box->getDelegate()->outerContainer();
 	const auto available = outer ? outer->width() - 2 * st::purpleSyncPanelInset : 0;
 	box->setWidth(available > 0
@@ -766,8 +764,10 @@ SyncRow *SyncPage::addButton(
 		QChar shortcut,
 		QString subtitle) {
 	const auto wrap = add(object_ptr<Ui::SlideWrap<SyncRow>>(
-		this, object_ptr<SyncRow>(
-			this, std::move(text), shortcut, std::move(subtitle))), rowMargins());
+		this,
+		object_ptr<SyncRow>(this, std::move(text), shortcut, std::move(subtitle)),
+		style::margins(0, 0, 0, st::purpleSyncRowGap)),
+		st::boxRowPadding);
 	const auto row = wrap->entity();
 	row->_wrap = wrap;
 	row->setClickedCallback(std::move(click));

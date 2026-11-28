@@ -89,10 +89,6 @@ void ChooseChatBox(
 		Fn<bool()> current,
 		Fn<void(PeerToken)> chosen) {
 	box->setTitle(tr::lng_purple_magic_choose());
-	box->addRow(object_ptr<Ui::FlatLabel>(
-		box,
-		tr::lng_purple_magic_choose_about(tr::now),
-		st::boxDividerLabel));
 	box->setFooter(u"choose"_q, u"back"_q);
 	struct Choice {
 		QString label;
@@ -118,6 +114,12 @@ void ChooseChatBox(
 		})) {
 			return;
 		}
+		const auto pick = SyncMagicPickOf(chat, LocalOf(session, chat));
+		const auto subtitle = chat == PeerToken{} ? QString()
+			: pick == SyncMagicPick::Allowed ? u"Private group · only member"_q
+			: pick == SyncMagicPick::Unknown ? u"Group · check membership"_q
+			: pick == SyncMagicPick::NotAlone ? u"Group · other members"_q
+			: u"Group"_q;
 		const auto row = box->addButton(rpl::single(name), [=] {
 			if (!current()) {
 				box->closeBox();
@@ -131,7 +133,7 @@ void ChooseChatBox(
 			const auto done = chosen;
 			box->closeBox();
 			done(chat);
-		}, {}, chat == PeerToken{} ? QString() : u"Group"_q);
+		}, {}, subtitle);
 		choices.push_back({ std::move(name), chat, row });
 		box->markFilterChoice(row);
 	};
@@ -158,6 +160,8 @@ void ChooseChatBox(
 		status->setText(any ? QString() : u"No matching sync chats."_q);
 		box->refreshFilterSelection();
 	}, box->lifetime());
+	box->addRow(object_ptr<Ui::FlatLabel>(
+		box, tr::lng_purple_magic_choose_about(tr::now), st::boxDividerLabel));
 }
 
 bool OpenChat(

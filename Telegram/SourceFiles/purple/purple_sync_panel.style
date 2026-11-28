@@ -1,3 +1,5 @@
+using "ui/layers/layers.style";
+
 purpleSyncPanelWidth: 608px;
 purpleSyncPanelInset: 16px;
 purpleSyncPanelEdge: 24px;
@@ -19,3 +21,10 @@ purpleSyncStatusDot: 9px;
 purpleSyncStatusLine: 24px;
 purpleSyncStatusGap: 9px;
 purpleSyncDivider: 1px;
+purpleSyncFooterPadding: 12px;
+purpleSyncBox: Box(defaultBox) {
+	buttonHeight: 0px;
+	buttonPadding: margins(0px, 0px, 0px, 0px);
+	shadowIgnoreTopSkip: true;
+	shadowIgnoreBottomSkip: true;
+}
