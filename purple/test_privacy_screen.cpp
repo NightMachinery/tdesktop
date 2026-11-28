@@ -88,6 +88,19 @@ int main() {
 			"undetermined permission cannot prompt again in this session");
 		Check(CanRequestLocation(LocationAccess::Authorized, true),
 			"once authorized, location refresh remains available");
+		Check(MacLocationAccess(0) == LocationAccess::NotDetermined,
+			"Core Location has not yet asked for permission");
+		Check(MacLocationAccess(1) == LocationAccess::Restricted
+			&& MacLocationAccess(2) == LocationAccess::Denied,
+			"Core Location restriction and denial remain distinct");
+		Check(MacLocationAccess(3) == LocationAccess::Authorized
+			&& MacLocationAccess(4) == LocationAccess::Authorized,
+			"Core Location Always and WhenInUse both allow a fix");
+		Check(MacLocationAccess(5) == LocationAccess::Unavailable,
+			"an unrecognized Core Location status conveys no authorization");
+		Check(LocationRetryDelay(0) == 60'000 && LocationRetryDelay(1) == 300'000
+			&& LocationRetryDelay(2) == 900'000 && LocationRetryDelay(6) == 900'000,
+			"location failures back off for one, five, then fifteen minutes");
 		for (const auto access : { LocationAccess::Denied, LocationAccess::Restricted,
 				LocationAccess::Disabled, LocationAccess::Unavailable }) {
 			Check(!CanRequestLocation(access, false),

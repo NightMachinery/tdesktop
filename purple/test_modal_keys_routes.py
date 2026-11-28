@@ -808,12 +808,12 @@ assert "refreshWeatherIfConfigured();" not in between(
     privacy, "style::PaletteChanged()", "PrivacyBackdropWidget::~PrivacyBackdropWidget()")
 assert "resolveLocation" not in between(privacy, 'u"Use approximate location"_q', 'u"Turn off"_q')
 mac_location = read("platform/mac/current_geo_location_mac.mm")
-ordered(mac_location, "case kCLAuthorizationStatusNotDetermined:", "if (!_allowPrompt)",
+ordered(mac_location, "switch (MacLocationAccess(int(status)))",
+        "case LocationAccess::NotDetermined:", "if (!_allowPrompt)",
         "if (_requestedAuthorization)", "_requestedAuthorization = YES",
         "requestWhenInUseAuthorization")
-ordered(mac_location, "CurrentWeatherLocationAccess()", "locationServicesEnabled",
-        "LocationAccess::Disabled", "LocationAccess::NotDetermined", "LocationAccess::Denied",
-        "LocationAccess::Restricted")
+ordered(mac_location, "CurrentWeatherLocationAccess()", "authorizationStatus",
+        "locationServicesEnabled", "MacLocationAccess(int(status))", "LocationAccess::Disabled")
 ordered(privacy, "connectionTypeChanges(", "const auto proxy = WeatherProxy()",
         "_proxy = proxy", "base::take(_nam)", "base::take(_forecast)",
         "reply->abort()", "old->deleteLater()", "ensureFresh()")

@@ -6,6 +6,7 @@
 #include "core/core_settings.h"
 #include "core/core_settings_proxy.h"
 #include "lang/lang_keys.h"
+#include "logs.h"
 #include "main/main_domain.h"
 #include "platform/platform_current_geo_location.h"
 #include "mainwindow.h"
@@ -187,6 +188,15 @@ QNetworkProxy WeatherProxy() {
 		MTP::ToNetworkProxy(proxy.selected()));
 }
 
+QString WeatherProxyMode(const QNetworkProxy &proxy) {
+	switch (proxy.type()) {
+	case QNetworkProxy::DefaultProxy: return u"system"_q;
+	case QNetworkProxy::Socks5Proxy: return u"SOCKS5"_q;
+	case QNetworkProxy::HttpProxy: return u"HTTP"_q;
+	default: return u"direct"_q;
+	}
+}
+
 bool WeatherSettingsVisible() {
 	return !Core::App().passcodeLocked() && !PrivacyScreenActiveAny();
 }
@@ -283,7 +293,7 @@ public:
 			return;
 		}
 		if (source == "current") {
-			if (!_locating && now - _lastLocationAttempt >= kCurrentLocationInterval) {
+			if (!_locating && now >= _nextLocationAttempt) {
 				resolveLocation();
 				return;
 			}
@@ -309,7 +319,8 @@ public:
 		_snapshot.reset();
 		_updated = 0;
 		_nextAttempt = 0;
-		_lastLocationAttempt = 0;
+		_nextLocationAttempt = 0;
+		_locationFailures = 0;
 		_locating = false;
 		_failure.reset();
 		_locationIssue.reset();
@@ -322,11 +333,19 @@ public:
 		_nextAttempt = 0;
 		_failure.reset();
 		_locationIssue = issue;
+		const auto delay = PrivacyWeather::LocationRetryDelay(_locationFailures++);
+		const auto retryAt = QDateTime::currentMSecsSinceEpoch() + delay;
+		_nextLocationAttempt = retryAt;
+		LOG(("Purple Weather: location unavailable, retry in %1 seconds").arg(delay / 1000));
+		QTimer::singleShot(delay, Qt::PreciseTimer, this, [=] {
+			if (_nextLocationAttempt == retryAt) {
+				ensureFresh();
+			}
+		});
 		WeatherChanges.fire({});
 	}
 
 	void resolveLocation() {
-		_lastLocationAttempt = QDateTime::currentMSecsSinceEpoch();
 #ifdef Q_OS_MAC
 		const auto access = Platform::CurrentWeatherLocationAccess();
 		if (!PrivacyWeather::CanRequestLocation(access, _locationPrompted)) {
@@ -337,6 +356,7 @@ public:
 		_locationPrompted |= allowPrompt;
 #endif // Q_OS_MAC
 		_locating = true;
+		LOG(("Purple Weather: location request started"));
 		const auto generation = _generation;
 		const auto done = [=](Core::GeoLocation location) {
 			if (generation != _generation) {
@@ -362,7 +382,10 @@ public:
 				_nextAttempt = 0;
 			}
 			_currentCell = cell;
+			_nextLocationAttempt = QDateTime::currentMSecsSinceEpoch() + kCurrentLocationInterval;
+			_locationFailures = 0;
 			_locationIssue.reset();
+			LOG(("Purple Weather: location request succeeded"));
 			WeatherChanges.fire({});
 			ensureFresh();
 		};
@@ -474,6 +497,8 @@ private:
 	}
 
 	void fetch(const GeoPoint &cell) {
+		LOG(("Purple Weather: forecast request started, proxy mode %1").arg(
+			WeatherProxyMode(_proxy)));
 		const auto reply = _forecast = get(PrivacyWeather::BuildForecastUrl(
 			cell.latitude,
 			cell.longitude));
@@ -496,12 +521,22 @@ private:
 			_nextAttempt = _updated + PrivacyWeather::kRefreshIntervalMs;
 			_failure.reset();
 			_snapshot = std::move(snapshot);
+			LOG(("Purple Weather: forecast loaded"));
 			WeatherChanges.fire({});
 		});
 	}
 
 	void fail(UnavailableReason reason, QNetworkReply *reply = nullptr) {
 		const auto retryAfter = reply ? reply->rawHeader("Retry-After") : QByteArray();
+		const auto operation = (reason == UnavailableReason::TownLookupFailed)
+			? u"town lookup"_q : u"forecast"_q;
+		if (reply) {
+			const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+			LOG(("Purple Weather: %1 failed, network error %2, HTTP status %3, proxy mode %4"
+				).arg(operation).arg(int(reply->error())).arg(status).arg(WeatherProxyMode(_proxy)));
+		} else {
+			LOG(("Purple Weather: no saved town to look up"));
+		}
 		auto ok = false;
 		const auto retrySeconds = retryAfter.toLongLong(&ok);
 		const auto now = QDateTime::currentMSecsSinceEpoch();
@@ -524,7 +559,8 @@ private:
 	std::optional<GeoPoint> _currentCell;
 	std::optional<GeoPoint> _legacyCell;
 	std::optional<WeatherSnapshot> _snapshot;
-	qint64 _lastLocationAttempt = 0;
+	qint64 _nextLocationAttempt = 0;
+	int _locationFailures = 0;
 	qint64 _nextAttempt = 0;
 	qint64 _updated = 0;
 	uint64 _generation = 0;

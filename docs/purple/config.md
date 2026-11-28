@@ -52,6 +52,11 @@ proxy, with its configured credentials. In-flight weather requests switch
 routes when the app proxy changes. System proxy mode follows Qt's system proxy
 handling. Requests go direct with MTProto, Web, or a disabled app proxy.
 macOS street address lookup uses Apple's system service outside the app proxy.
+On macOS a location request has a 30-second timeout. While the cover is up,
+failed location attempts retry after one, five, then fifteen minutes. The
+app's `log.txt` records authorization, location and forecast outcomes,
+network error codes, and proxy mode under `Purple Weather:`. These entries
+contain no coordinates, addresses, or proxy details beyond mode.
 
 ## Why a separate file
 
