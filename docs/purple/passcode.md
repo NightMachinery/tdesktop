@@ -29,14 +29,12 @@ Passcode Lock was then turned off and the account remained logged in.
 ## Touch ID on macOS
 
 Purple checks that the lock screen is visible and has keyboard focus before
-requesting system authentication. Touch ID and Apple Watch use a macOS sheet
-attached to that lock window. Only one request can be pending across Purple's
-windows. Switching away cancels the sheet. You can retry from the lock screen
-or enter your Purple passcode.
+requesting system authentication. Touch ID and Apple Watch use Apple's
+authentication view inside the lock screen. Only one request can be pending
+across Purple's windows. Switching away, pressing Escape or typing a passcode
+cancels that request.
 
-**Use Purple passcode** or Escape dismisses the sheet and returns the keyboard
-to Purple's passcode field. If biometrics and Apple Watch are unavailable,
-system unlock can still use the standard macOS authentication dialog.
-Quit remains available while the embedded sheet is open. Keyboard Quit
-still follows the **Warn before quitting** setting.
+If Touch ID and Apple Watch are unavailable, enter the local Purple passcode.
+The app menu and keyboard Quit remain available throughout authentication.
+Keyboard Quit still follows the **Warn before quitting** setting.
 See [upstream hooks](upstream_hooks.md#macos-passcode-unlock).

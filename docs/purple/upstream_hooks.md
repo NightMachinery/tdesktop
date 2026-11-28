@@ -122,9 +122,9 @@ the numbers.
 - `window/window_lock_widgets.cpp`: sends system unlock requests through
   Purple's native focus check. The visible lock window must be the AppKit
   key window in the active application when the deferred request runs.
-  Purple attaches the biometric sheet to that native window. One request can
-  be pending across all Purple windows. The sheet's passcode button returns
-  focus to the existing passcode field.
+  Purple attaches Apple's biometric view inside the unlock control. One
+  request can be pending across all Purple windows. Typing, submitting the
+  passcode, Escape and opening the logout confirmation cancel that request.
 
 ## Purple control socket
 

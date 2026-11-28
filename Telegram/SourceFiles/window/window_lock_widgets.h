@@ -19,6 +19,7 @@ enum class SystemUnlockResult;
 
 namespace Ui {
 class PasswordInput;
+class IconButton;
 class LinkButton;
 class RoundButton;
 class CheckView;
@@ -107,6 +108,7 @@ private:
 	object_ptr<Ui::LinkButton> _logout;
 	QString _error;
 
+	Ui::IconButton *_systemUnlockButton = nullptr;
 	rpl::lifetime _systemUnlockSuggested;
 	base::Timer _systemUnlockCooldown;
 

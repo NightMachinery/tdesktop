@@ -129,8 +129,12 @@ PasscodeLockWidget::PasscodeLockWidget(
 , _logout(this, tr::lng_passcode_logout(tr::now)) {
 	connect(_passcode, &Ui::MaskedInputField::changed, [=] { changed(); });
 	connect(_passcode, &Ui::MaskedInputField::submitted, [=] { submit(); });
+	connect(_passcode, &Ui::MaskedInputField::cancelled, [=] {
+		Purple::CancelSystemUnlock(this);
+	});
 	_submit->setClickedCallback([=] { submit(); });
 	_logout->setClickedCallback([=] {
+		Purple::CancelSystemUnlock(this);
 		window->showLogoutConfirmation();
 	});
 
@@ -200,6 +204,7 @@ void PasscodeLockWidget::setupSystemUnlock() {
 	const auto button = Ui::CreateChild<Ui::IconButton>(
 		_passcode.data(),
 		st::passcodeSystemUnlock);
+	_systemUnlockButton = button;
 	if (!Platform::IsWindows()) {
 		using namespace base;
 		_systemUnlockAllowed.value(
@@ -227,7 +232,7 @@ void PasscodeLockWidget::setupSystemUnlock() {
 
 void PasscodeLockWidget::suggestSystemUnlock() {
 	InvokeQueued(this, [=] {
-		if (_systemUnlockSuggested) {
+		if (_systemUnlockSuggested || !_systemUnlockButton || !_passcode->text().isEmpty()) {
 			return;
 		}
 		_systemUnlockCooldown.cancel();
@@ -247,15 +252,12 @@ void PasscodeLockWidget::suggestSystemUnlock() {
 			};
 			Purple::SuggestSystemUnlock(
 				this,
+				_systemUnlockButton,
 				(::Platform::IsWindows()
 					? tr::lng_passcode_winhello_unlock(tr::now)
 					: tr::lng_passcode_touchid_unlock(tr::now)),
 				done,
-				[weak] {
-					if (const auto strong = weak.get()) {
-						strong->setInnerFocus();
-					}
-				});
+				[](Purple::SystemUnlockLight) {});
 		}, _systemUnlockSuggested);
 	});
 }
@@ -289,6 +291,7 @@ void PasscodeLockWidget::paintContent(QPainter &p) {
 }
 
 void PasscodeLockWidget::submit() {
+	Purple::CancelSystemUnlock(this);
 	auto done = crl::guard(this, [=](bool correct) {
 		setDeriving(false);
 		if (correct) {
@@ -334,6 +337,7 @@ void PasscodeLockWidget::setDeriving(bool deriving) {
 }
 
 void PasscodeLockWidget::changed() {
+	Purple::CancelSystemUnlock(this);
 	if (!_error.isEmpty()) {
 		_error = QString();
 		update();
