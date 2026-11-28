@@ -1,10 +1,22 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <numbers>
 #include <optional>
 
 namespace Purple::TimePulse {
+
+constexpr auto kBreath = std::int64_t(740);
+constexpr auto kStaticTint = std::int64_t(960);
+
+[[nodiscard]] inline double OpacityAt(std::int64_t elapsed, bool reducedMotion) {
+	if (reducedMotion) {
+		return std::clamp(std::min(elapsed / 160., (kStaticTint - elapsed) / 280.), 0., 1.);
+	}
+	return .5 - .5 * std::cos(2. * std::numbers::pi * elapsed / kBreath);
+}
 
 class Clock final {
 public:

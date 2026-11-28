@@ -80,6 +80,17 @@ int main() {
 	}
 	Check(intervals == 12, "two half-hour cycles each contain six pulses");
 
+	using Purple::TimePulse::OpacityAt;
+	Check(OpacityAt(0, false) == 0. && OpacityAt(370, false) == 1.
+		&& OpacityAt(740, false) == 0. && OpacityAt(1110, false) == 1.,
+		"breathing returns to zero between peaks");
+	Check(OpacityAt(0, true) == 0. && OpacityAt(80, true) == .5,
+		"reduced motion fades in once");
+	Check(OpacityAt(370, true) == 1. && OpacityAt(650, true) == 1.,
+		"reduced motion holds a static tint");
+	Check(OpacityAt(820, true) == .5 && OpacityAt(960, true) == 0.,
+		"reduced motion fades out once");
+
 	std::cout << (Checks - Failures) << '/' << Checks << " time-pulse checks passed\n";
 	return Failures ? 1 : 0;
 }

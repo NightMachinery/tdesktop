@@ -5,7 +5,8 @@ minutes of use. By default the first, third and fifth reminders breathe once
 in teal. The second and fourth breathe twice in amber. At 30 minutes the edge
 breathes three times in pink, then the cycle repeats. The optional label
 shows the total active time in the session. With animations disabled in
-Power Saving, each reminder is a single tint that appears and fades.
+Power Saving or Reduce Motion enabled on macOS, each reminder is a single
+tint that appears and fades.
 
 ## Active use
 

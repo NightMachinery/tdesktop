@@ -6,6 +6,7 @@
 #include "main/main_account.h"
 #include "main/main_session.h"
 #include "purple/purple_config.h"
+#include "purple/purple_privacy_canvas.h"
 #include "purple/purple_privacy_screen.h"
 #include "purple/purple_time_pulse_clock.h"
 #include "styles/style_basic.h"
@@ -19,16 +20,12 @@
 #include <QtWidgets/QApplication>
 
 #include <array>
-#include <cmath>
-#include <numbers>
 
 namespace Purple::TimePulse {
 namespace {
 
 constexpr auto kSample = crl::time(200);
 constexpr auto kFrame = crl::time(32);
-constexpr auto kBreath = crl::time(740);
-constexpr auto kStatic = crl::time(960);
 constexpr auto kPreviewGap = crl::time(180);
 
 constexpr auto kLevels = std::array{
@@ -244,8 +241,11 @@ private:
 			stop();
 			return;
 		}
-		const auto quiet = anim::Disabled();
-		const auto duration = quiet ? kStatic : kBreath * _look.breaths;
+		auto quiet = anim::Disabled();
+#ifdef Q_OS_MAC
+		quiet = quiet || PrivacyVisual::PrefersReducedMotion();
+#endif // Q_OS_MAC
+		const auto duration = quiet ? kStaticTint : kBreath * _look.breaths;
 		const auto elapsed = crl::now() - _started;
 		if (elapsed >= duration) {
 			if (_index < 0 || _index + 1 == int(kLevels.size())) {
@@ -257,10 +257,10 @@ private:
 			}
 			return;
 		}
-		const auto shape = quiet
-			? std::min({ 1., elapsed / 160., (duration - elapsed) / 280. })
-			: .5 - .5 * std::cos(2. * std::numbers::pi * elapsed / kBreath);
-		_glow->setFrame(QColor(_look.color), _look.strength * shape, _label);
+		_glow->setFrame(
+			QColor(_look.color),
+			_look.strength * OpacityAt(elapsed, quiet),
+			_label);
 	}
 
 	base::Timer _sampler;
