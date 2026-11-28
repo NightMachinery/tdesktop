@@ -1077,3 +1077,13 @@ docs/purple/upstream_hooks.md.
 "lng_purple_delete_mine_return_to_preview" = "Back to preview";
 "lng_purple_delete_mine_topic_scope" = "Only messages in this topic";
 "lng_purple_delete_mine_stopped_count" = "Deleted {size} of {total}. {amount} kept (cancelled).";
+
+"lng_purple_time_pulse_title" = "Time pulse";
+"lng_purple_time_pulse_preview" = "Preview time pulse";
+"lng_purple_time_pulse_gentle" = "Gentle";
+"lng_purple_time_pulse_stronger" = "Stronger";
+"lng_purple_time_pulse_very_strong" = "Very strong";
+"lng_purple_time_pulse_minutes#one" = "{count} min";
+"lng_purple_time_pulse_minutes#other" = "{count} min";
+"lng_purple_time_pulse_seconds#one" = "{count} sec";
+"lng_purple_time_pulse_seconds#other" = "{count} sec";

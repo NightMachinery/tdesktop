@@ -853,6 +853,19 @@ void BuildPurpleSection(SectionBuilder &builder) {
 			}
 		});
 	}
+	const auto pulse = builder.addButton({
+		.id = u"advanced/purple_time_pulse"_q,
+		.title = tr::lng_purple_time_pulse_title(),
+		.icon = { &st::menuIconSchedule },
+		.keywords = { u"purple"_q, u"pulse"_q, u"time"_q, u"usage"_q, u"reminder"_q },
+	});
+	if (pulse) {
+		pulse->addClickHandler([=] {
+			if (const auto own = current()) {
+				ShowCustomizeSettings(&own->window(), pulse, u"time_pulse"_q);
+			}
+		});
+	}
 	builder.addDivider();
 	builder.addSkip();
 	for (const auto &page : kPages) {

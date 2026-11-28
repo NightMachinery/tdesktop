@@ -2,6 +2,8 @@
 
 #include "base/basic_types.h"
 
+#include <QtCore/QString>
+
 #include <optional>
 
 class QEvent;
@@ -17,7 +19,8 @@ namespace Purple {
 [[nodiscard]] bool CanCustomizeSettings(Window::Controller *window);
 void ShowCustomizeSettings(
 	not_null<Window::Controller*> window,
-	QWidget *returnFocus = nullptr);
+	QWidget *returnFocus = nullptr,
+	QString selection = {});
 [[nodiscard]] std::optional<bool> FilterCustomizeSettingsInput(QObject *receiver, QEvent *event);
 
 } // namespace Purple

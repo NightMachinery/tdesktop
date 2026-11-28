@@ -135,6 +135,14 @@ The snapshot grows with the referenced lists' memberships, so `state.toml` can
 be much larger than it was before. Desktop reads the whole state with
 `QFile::readAll()` on startup and reload; it has no small state-file cap.
 
+## Time pulse
+
+The synced, app-wide `[time_pulse]` table enables a visual reminder every five
+minutes of active use by default. It controls the timing, the repeating cycle,
+the elapsed-time label and how each level looks. Desktop exposes the table in
+**Settings → Purple → Time pulse**. See [Time pulse](time_pulse.md) for the full
+example and preview command.
+
 ## Hint badges
 
 The app-wide `[hints]` table controls transient keyboard badges in window hints,

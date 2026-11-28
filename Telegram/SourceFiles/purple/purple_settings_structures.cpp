@@ -64,6 +64,7 @@ bool Recognized(SettingId id, const toml::node *node) {
 	if (id == SettingId::Budgets) {
 		return !Property(node, "target").isEmpty() && ParseDuration(Property(node, "per_day")).has_value();
 	}
+	if (id == SettingId::TimePulseCycle) return bool(ParseTimePulseLevel(Text(node)));
 	if (id == SettingId::Rulesets || id == SettingId::Views) {
 		return !Property(node, "name").isEmpty();
 	}
@@ -210,6 +211,10 @@ QByteArray RecordTemplate(SettingId id) {
 
 std::vector<RecordField> RecordFields(SettingId id) {
 	using Kind = FieldKind;
+	if (id == SettingId::TimePulseCycle) {
+		return { { u"level"_q, u"Level"_q, Kind::Choice, u"gentle"_q,
+			{ u"gentle"_q, u"stronger"_q, u"very_strong"_q }, true } };
+	}
 	if (id == SettingId::WorldClocks) {
 		return { { u"zone"_q, u"Time zone"_q, Kind::TimeZone, u"UTC"_q, {}, true },
 			{ u"label"_q, u"Public label (optional)"_q, Kind::String } };
@@ -266,6 +271,11 @@ std::optional<QByteArray> EncodeRecord(SettingId id, const QStringList &values, 
 		}
 		return bytes + '"';
 	};
+	if (id == SettingId::TimePulseCycle) {
+		if (ParseTimePulseLevel(values.front())) return quote(values.front());
+		error = u"Choose one of the three pulse levels."_q;
+		return std::nullopt;
+	}
 	if (RuleCollection(id) && ParseTimeOfDay(values[0]) == ParseTimeOfDay(values[1])) {
 		error = u"Start and end times must differ."_q;
 		return std::nullopt;
