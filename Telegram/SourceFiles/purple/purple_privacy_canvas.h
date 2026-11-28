@@ -32,6 +32,7 @@ struct Frame {
 	QString hint;
 	int controlsTop = 0;
 	int motifCode = 0;
+	bool weatherEnabled = false;
 	bool dark = false;
 	bool day = false;
 	bool flat = false;

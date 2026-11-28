@@ -35,11 +35,14 @@ The weather source and units are set on this device in **Privacy screen
 weather**. With no saved choice, the source is approximate current location.
 An explicit Off, including a saved blank city from the original weather
 setting, or a previously configured town is preserved. Purple requests
-system location when the cover is visible and needs a forecast. If location
-is denied, restricted, or unavailable, the cover omits the forecast and the
-settings show the reason and offer town or postal-code search. The cover
-places current conditions beside the clocks. Full covers show a timeline of
-up to 24 hours and a shared-scale range for each of the next three days.
+system location when the cover is visible and needs a forecast. If it has
+no forecast, the cover shows a short reason beside the clocks in the
+current-conditions slot. It distinguishes location access problems, town
+lookup failures, connection and proxy errors, and forecast errors. Loading
+only appears after three seconds. With weather Off, the cover shows no
+weather status. **Settings → Purple → Privacy screen weather** shows the
+location status and offers town or postal-code search. Full covers show a
+timeline of up to 24 hours and a shared-scale range for each of the next three days.
 Narrow or short covers use up to 12 hours. Short covers omit the daily band
 and smallest covers keep the clocks, current conditions, and controls. The
 forecast uses the forecast area's time zone and collapses the precipitation
@@ -49,6 +52,11 @@ proxy, with its configured credentials. In-flight weather requests switch
 routes when the app proxy changes. System proxy mode follows Qt's system proxy
 handling. Requests go direct with MTProto, Web, or a disabled app proxy.
 macOS street address lookup uses Apple's system service outside the app proxy.
+On macOS a location request has a 30-second timeout. While the cover is up,
+failed location attempts retry after one, five, then fifteen minutes. The
+app's `log.txt` records authorization, location and forecast outcomes,
+network error codes, and proxy mode under `Purple Weather:`. These entries
+contain no coordinates, addresses, or proxy details beyond mode.
 
 ## Why a separate file
 

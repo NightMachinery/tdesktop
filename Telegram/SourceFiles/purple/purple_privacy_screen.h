@@ -3,6 +3,7 @@
 #include "base/basic_types.h"
 #include "ui/rp_widget.h"
 
+#include <QtCore/QElapsedTimer>
 #include <QtCore/QString>
 
 class MainWindow;
@@ -40,6 +41,7 @@ private:
 	PrivacyVisual::Canvas *_canvas = nullptr;
 	QString _hint;
 	int _controlsTop = 0;
+	QElapsedTimer _weatherLoading;
 	rpl::lifetime _weatherLifetime;
 };
 

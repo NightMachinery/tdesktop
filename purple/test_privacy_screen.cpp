@@ -88,11 +88,62 @@ int main() {
 			"undetermined permission cannot prompt again in this session");
 		Check(CanRequestLocation(LocationAccess::Authorized, true),
 			"once authorized, location refresh remains available");
+		Check(MacLocationAccess(0) == LocationAccess::NotDetermined,
+			"Core Location has not yet asked for permission");
+		Check(MacLocationAccess(1) == LocationAccess::Restricted
+			&& MacLocationAccess(2) == LocationAccess::Denied,
+			"Core Location restriction and denial remain distinct");
+		Check(MacLocationAccess(3) == LocationAccess::Authorized
+			&& MacLocationAccess(4) == LocationAccess::Authorized,
+			"Core Location Always and WhenInUse both allow a fix");
+		Check(MacLocationAccess(5) == LocationAccess::Unavailable,
+			"an unrecognized Core Location status conveys no authorization");
+		Check(LocationRetryDelay(0) == 60'000 && LocationRetryDelay(1) == 300'000
+			&& LocationRetryDelay(2) == 900'000 && LocationRetryDelay(6) == 900'000,
+			"location failures back off for one, five, then fifteen minutes");
 		for (const auto access : { LocationAccess::Denied, LocationAccess::Restricted,
 				LocationAccess::Disabled, LocationAccess::Unavailable }) {
 			Check(!CanRequestLocation(access, false),
 				"blocked access cannot start location or request permission");
 		}
+	}
+
+	{
+		using Reason = UnavailableReason;
+		using Access = LocationAccess;
+		const auto missing = [](auto access, auto failure, qint64 elapsed = 0) {
+			return MissingWeatherReason(true, false, access, failure, elapsed);
+		};
+		Check(MissingWeatherReason(false, false, Access::Denied, {}, kLoadingDelayMs)
+			== Reason::Hidden, "weather off suppresses even a known location issue");
+		Check(MissingWeatherReason(true, true, {}, Reason::ProxyFailed, kLoadingDelayMs)
+			== Reason::Hidden, "a cached forecast keeps its update caption during a failure");
+		Check(missing(std::nullopt, std::nullopt, kLoadingDelayMs - 1) == Reason::Hidden,
+			"loading starts with an empty caption");
+		Check(missing(Access::Authorized, std::nullopt, kLoadingDelayMs) == Reason::Loading,
+			"loading caption appears after the grace period");
+		Check(missing(Access::Denied, std::nullopt) == Reason::LocationDenied,
+			"location denied gets its own caption immediately");
+		Check(missing(Access::Restricted, std::nullopt) == Reason::LocationRestricted,
+			"restricted location gets its own caption");
+		Check(missing(Access::Disabled, std::nullopt) == Reason::LocationDisabled,
+			"disabled Location Services gets its own caption");
+		Check(missing(Access::NotDetermined, std::nullopt) == Reason::LocationPermissionNeeded,
+			"unresolved location permission gets its own caption");
+		Check(missing(Access::Unavailable, Reason::ForecastFailed) == Reason::LocationUnavailable,
+			"unavailable location takes precedence over a previous forecast error");
+		for (const auto reason : { Reason::TownLookupFailed, Reason::ConnectionFailed,
+				Reason::ProxyFailed, Reason::ForecastFailed }) {
+			Check(missing(std::nullopt, reason) == reason, "request failure gets its caption immediately");
+		}
+		Check(RequestFailureReason(QNetworkReply::ProxyAuthenticationRequiredError,
+			Reason::ForecastFailed) == Reason::ProxyFailed, "proxy errors use the proxy caption");
+		Check(RequestFailureReason(QNetworkReply::HostNotFoundError,
+			Reason::TownLookupFailed) == Reason::ConnectionFailed, "network errors use the connection caption");
+		Check(RequestFailureReason(QNetworkReply::NoError, Reason::TownLookupFailed)
+			== Reason::TownLookupFailed, "an empty geocode result keeps the town caption");
+		Check(RequestFailureReason(QNetworkReply::ServiceUnavailableError, Reason::ForecastFailed)
+			== Reason::ForecastFailed, "provider errors use the forecast caption");
 	}
 
 	{

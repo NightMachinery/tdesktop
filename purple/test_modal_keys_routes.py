@@ -802,6 +802,7 @@ ordered(privacy, "void ensureFresh()", "PrivacyScreenActiveAny()",
         'source != "off"', "resolveLocation()")
 ordered(privacy, "void resolveLocation()", "CurrentWeatherLocationAccess()",
         "SurfaceState.mayPromptForLocation()", "access == LocationAccess::NotDetermined",
+        "locationDeferred(access)",
         "CanRequestLocation(access, _locationPrompted)", "_locationPrompted |= allowPrompt",
         "ResolveCurrentWeatherLocation(allowPrompt, done)")
 ordered(privacy, "void PrivacyBackdropWidget::showEvent(", "refreshWeatherIfConfigured()")
@@ -809,17 +810,23 @@ assert "refreshWeatherIfConfigured();" not in between(
     privacy, "style::PaletteChanged()", "PrivacyBackdropWidget::~PrivacyBackdropWidget()")
 assert "resolveLocation" not in between(privacy, 'u"Use approximate location"_q', 'u"Turn off"_q')
 mac_location = read("platform/mac/current_geo_location_mac.mm")
-ordered(mac_location, "case kCLAuthorizationStatusNotDetermined:", "if (!_allowPrompt)",
+ordered(mac_location, "switch (MacLocationAccess(int(status)))",
+        "case LocationAccess::NotDetermined:", "if (!_allowPrompt)",
         "if (_requestedAuthorization)", "_requestedAuthorization = YES",
         "requestWhenInUseAuthorization")
-ordered(mac_location, "CurrentWeatherLocationAccess()", "locationServicesEnabled",
-        "LocationAccess::Disabled", "LocationAccess::NotDetermined", "LocationAccess::Denied",
-        "LocationAccess::Restricted")
+ordered(mac_location, "CurrentWeatherLocationAccess()", "authorizationStatus",
+        "locationServicesEnabled", "MacLocationAccess(int(status))", "LocationAccess::Disabled")
 ordered(privacy, "connectionTypeChanges(", "const auto proxy = WeatherProxy()",
         "_proxy = proxy", "base::take(_nam)", "base::take(_forecast)",
         "reply->abort()", "old->deleteLater()", "ensureFresh()")
 ordered(privacy, "void findPlaces(", "if (!wanted())", "get(*url)",
         "if (reply->manager() != _nam)", "findPlaces(query, wanted, done)")
+weather_picker = between(privacy, "void ShowPrivacyWeatherSettings(", "void BuildPrivacyScreenSetting(")
+ordered(weather_picker, "setFocusPolicy(Qt::StrongFocus)", "const auto navigate =",
+        "Qt::Key_Down", "Qt::Key_J", "setFocus(Qt::TabFocusReason)",
+        "install_event_filter(field->rawTextEdit()", "return navigate(-1, event)",
+        "field->changes()", "clearResults()", "const auto addResult =", "enableKeyboard(choice)",
+        "return navigate(index, event)", "setClickedCallback")
 ordered(privacy, "QNetworkReply *get(", "_nam->setProxy(_proxy)", "Accept-Language",
         "return _nam->get(request)")
 ordered(privacy, 'u"Use approximate location"_q', 'ChangeWeatherSource("current")', "box->closeBox()")

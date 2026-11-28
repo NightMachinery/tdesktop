@@ -1,11 +1,13 @@
 #include "purple/purple_privacy_screen.h"
 
+#include "base/event_filter.h"
 #include "base/weak_ptr.h"
 #include "core/application.h"
 #include "core/current_geo_location.h"
 #include "core/core_settings.h"
 #include "core/core_settings_proxy.h"
 #include "lang/lang_keys.h"
+#include "logs.h"
 #include "main/main_domain.h"
 #include "platform/platform_current_geo_location.h"
 #include "mainwindow.h"
@@ -42,12 +44,16 @@
 #include <QtCore/QLocale>
 #include <QtCore/QPointer>
 #include <QtCore/QTimer>
+#include <QtGui/QBrush>
 #include <QtGui/QFont>
 #include <QtGui/QKeyEvent>
+#include <QtGui/QTextBlock>
+#include <QtGui/QTextLayout>
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
 #include <QtNetwork/QNetworkRequest>
 #include <QtWidgets/QApplication>
+#include <QtWidgets/QTextEdit>
 
 #include <algorithm>
 #include <utility>
@@ -133,6 +139,7 @@ void SuppressTopLevelWidget(QWidget *widget, PrivacyState::TopLevelAction action
 
 using PrivacyWeather::GeoPoint;
 using PrivacyWeather::LocationAccess;
+using PrivacyWeather::UnavailableReason;
 using PrivacyWeather::WeatherSnapshot;
 
 constexpr auto kWeatherSourcePref = "privacy_weather_source";
@@ -187,8 +194,44 @@ QNetworkProxy WeatherProxy() {
 		MTP::ToNetworkProxy(proxy.selected()));
 }
 
+QString WeatherProxyMode(const QNetworkProxy &proxy) {
+	switch (proxy.type()) {
+	case QNetworkProxy::DefaultProxy: return u"system"_q;
+	case QNetworkProxy::Socks5Proxy: return u"SOCKS5"_q;
+	case QNetworkProxy::HttpProxy: return u"HTTP"_q;
+	default: return u"direct"_q;
+	}
+}
+
 bool WeatherSettingsVisible() {
 	return !Core::App().passcodeLocked() && !PrivacyScreenActiveAny();
+}
+
+QString MissingWeatherText(UnavailableReason reason) {
+	switch (reason) {
+	case UnavailableReason::Hidden: return {};
+	case UnavailableReason::Loading:
+		return tr::lng_purple_privacy_weather_loading(tr::now);
+	case UnavailableReason::LocationDenied:
+		return tr::lng_purple_privacy_weather_location_denied(tr::now);
+	case UnavailableReason::LocationRestricted:
+		return tr::lng_purple_privacy_weather_location_restricted(tr::now);
+	case UnavailableReason::LocationDisabled:
+		return tr::lng_purple_privacy_weather_location_disabled(tr::now);
+	case UnavailableReason::LocationPermissionNeeded:
+		return tr::lng_purple_privacy_weather_location_permission(tr::now);
+	case UnavailableReason::LocationUnavailable:
+		return tr::lng_purple_privacy_weather_location_unavailable(tr::now);
+	case UnavailableReason::TownLookupFailed:
+		return tr::lng_purple_privacy_weather_town_failed(tr::now);
+	case UnavailableReason::ConnectionFailed:
+		return tr::lng_purple_privacy_weather_connection_failed(tr::now);
+	case UnavailableReason::ProxyFailed:
+		return tr::lng_purple_privacy_weather_proxy_failed(tr::now);
+	case UnavailableReason::ForecastFailed:
+		return tr::lng_purple_privacy_weather_forecast_failed(tr::now);
+	}
+	return {};
 }
 
 class WeatherStore final : public QObject {
@@ -221,21 +264,23 @@ public:
 	}
 
 	[[nodiscard]] bool fresh(qint64 now) const {
-		return snapshot(now) && !_failed && now - _updated < kFreshForecast;
+		return snapshot(now) && !_failure && now - _updated < kFreshForecast;
 	}
 
-	[[nodiscard]] QString status(const QDateTime &now) const {
-		if (WeatherSource() == "off") {
-			return {};
-		}
+	[[nodiscard]] QString status(
+			const QDateTime &now,
+			bool enabled,
+			qint64 elapsed) const {
 		const auto ms = now.toMSecsSinceEpoch();
-		if (!snapshot(ms)) {
-			return _failed ? u"Weather unavailable"_q : QString();
+		const auto hasSnapshot = (snapshot(ms) != nullptr);
+		if (!enabled || !hasSnapshot) {
+			return MissingWeatherText(PrivacyWeather::MissingWeatherReason(
+				enabled, hasSnapshot, _locationIssue, _failure, elapsed));
 		}
 		const auto updated = QLocale::system().toString(
 			QDateTime::fromMSecsSinceEpoch(_updated, now.timeZone()).time(),
 			QLocale::ShortFormat);
-		return (_failed
+		return (_failure
 			? u"Offline · last updated %1"_q.arg(updated)
 			: !fresh(ms)
 			? u"Forecast may be outdated · %1"_q.arg(updated)
@@ -254,7 +299,7 @@ public:
 			return;
 		}
 		if (source == "current") {
-			if (!_locating && now - _lastLocationAttempt >= kCurrentLocationInterval) {
+			if (!_locating && now >= _nextLocationAttempt) {
 				resolveLocation();
 				return;
 			}
@@ -280,9 +325,10 @@ public:
 		_snapshot.reset();
 		_updated = 0;
 		_nextAttempt = 0;
-		_lastLocationAttempt = 0;
+		_nextLocationAttempt = 0;
+		_locationFailures = 0;
 		_locating = false;
-		_failed = false;
+		_failure.reset();
 		_locationIssue.reset();
 		WeatherChanges.fire({});
 	}
@@ -291,9 +337,25 @@ public:
 		_currentCell.reset();
 		_snapshot.reset();
 		_nextAttempt = 0;
-		_failed = false;
+		_failure.reset();
 		_locationIssue = issue;
+		const auto delay = PrivacyWeather::LocationRetryDelay(_locationFailures++);
+		const auto retryAt = QDateTime::currentMSecsSinceEpoch() + delay;
+		_nextLocationAttempt = retryAt;
+		LOG(("Purple Weather: location unavailable, retry in %1 seconds").arg(delay / 1000));
+		QTimer::singleShot(delay, Qt::PreciseTimer, this, [=] {
+			if (_nextLocationAttempt == retryAt) {
+				ensureFresh();
+			}
+		});
 		WeatherChanges.fire({});
+	}
+
+	void locationDeferred(LocationAccess issue) {
+		if (_locationIssue != issue) {
+			_locationIssue = issue;
+			WeatherChanges.fire({});
+		}
 	}
 
 	void resolveLocation() {
@@ -301,23 +363,23 @@ public:
 		const auto access = Platform::CurrentWeatherLocationAccess();
 		if (!SurfaceState.mayPromptForLocation()
 			&& access == LocationAccess::NotDetermined) {
+			locationDeferred(access);
 			return;
 		}
-#else
-		if (!SurfaceState.mayPromptForLocation()) {
-			return;
-		}
-#endif
-		_lastLocationAttempt = QDateTime::currentMSecsSinceEpoch();
-#ifdef Q_OS_MAC
 		if (!PrivacyWeather::CanRequestLocation(access, _locationPrompted)) {
 			locationUnavailable(access);
 			return;
 		}
 		const auto allowPrompt = (access == LocationAccess::NotDetermined);
 		_locationPrompted |= allowPrompt;
+#else // Q_OS_MAC
+		if (!SurfaceState.mayPromptForLocation()) {
+			locationDeferred(LocationAccess::Unavailable);
+			return;
+		}
 #endif // Q_OS_MAC
 		_locating = true;
+		LOG(("Purple Weather: location request started"));
 		const auto generation = _generation;
 		const auto done = [=](Core::GeoLocation location) {
 			if (generation != _generation) {
@@ -343,7 +405,10 @@ public:
 				_nextAttempt = 0;
 			}
 			_currentCell = cell;
+			_nextLocationAttempt = QDateTime::currentMSecsSinceEpoch() + kCurrentLocationInterval;
+			_locationFailures = 0;
 			_locationIssue.reset();
+			LOG(("Purple Weather: location request succeeded"));
 			WeatherChanges.fire({});
 			ensureFresh();
 		};
@@ -400,7 +465,7 @@ private:
 				}
 				old->deleteLater();
 			}
-			if (interrupted || _failed) {
+			if (interrupted || _failure) {
 				_nextAttempt = 0;
 			}
 			ensureFresh();
@@ -431,6 +496,7 @@ private:
 		const auto url = PrivacyWeather::BuildGeocodeUrl(QString::fromUtf8(
 			WeatherPref(PrivacyWeather::kLocationPref)));
 		if (!url) {
+			fail(UnavailableReason::TownLookupFailed);
 			return;
 		}
 		const auto reply = _forecast = get(*url);
@@ -441,19 +507,21 @@ private:
 			}
 			_forecast = nullptr;
 			if (reply->error() != QNetworkReply::NoError) {
-				fail(reply);
+				fail(UnavailableReason::TownLookupFailed, reply);
 				return;
 			}
 			_legacyCell = PrivacyWeather::ParseGeocodeResponse(reply->readAll(), {});
 			if (_legacyCell) {
 				ensureFresh();
 			} else {
-				fail(reply);
+				fail(UnavailableReason::TownLookupFailed, reply);
 			}
 		});
 	}
 
 	void fetch(const GeoPoint &cell) {
+		LOG(("Purple Weather: forecast request started, proxy mode %1").arg(
+			WeatherProxyMode(_proxy)));
 		const auto reply = _forecast = get(PrivacyWeather::BuildForecastUrl(
 			cell.latitude,
 			cell.longitude));
@@ -464,28 +532,39 @@ private:
 			}
 			_forecast = nullptr;
 			if (reply->error() != QNetworkReply::NoError) {
-				fail(reply);
+				fail(UnavailableReason::ForecastFailed, reply);
 				return;
 			}
 			auto snapshot = PrivacyWeather::ParseForecastResponse(reply->readAll(), {});
 			if (!snapshot) {
-				fail(reply);
+				fail(UnavailableReason::ForecastFailed, reply);
 				return;
 			}
 			_updated = QDateTime::currentMSecsSinceEpoch();
 			_nextAttempt = _updated + PrivacyWeather::kRefreshIntervalMs;
-			_failed = false;
+			_failure.reset();
 			_snapshot = std::move(snapshot);
+			LOG(("Purple Weather: forecast loaded"));
 			WeatherChanges.fire({});
 		});
 	}
 
-	void fail(not_null<QNetworkReply*> reply) {
+	void fail(UnavailableReason reason, QNetworkReply *reply = nullptr) {
+		const auto retryAfter = reply ? reply->rawHeader("Retry-After") : QByteArray();
+		const auto operation = (reason == UnavailableReason::TownLookupFailed)
+			? u"town lookup"_q : u"forecast"_q;
+		if (reply) {
+			const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+			LOG(("Purple Weather: %1 failed, network error %2, HTTP status %3, proxy mode %4"
+				).arg(operation).arg(int(reply->error())).arg(status).arg(WeatherProxyMode(_proxy)));
+		} else {
+			LOG(("Purple Weather: no saved town to look up"));
+		}
 		auto ok = false;
-		const auto retrySeconds = reply->rawHeader("Retry-After").toLongLong(&ok);
+		const auto retrySeconds = retryAfter.toLongLong(&ok);
 		const auto now = QDateTime::currentMSecsSinceEpoch();
 		const auto parsedDate = QDateTime::fromString(
-			QString::fromLatin1(reply->rawHeader("Retry-After")),
+			QString::fromLatin1(retryAfter),
 			Qt::RFC2822Date);
 		const auto retry = ok
 			? std::clamp(retrySeconds, qint64(0), qint64(86400)) * 1000
@@ -493,7 +572,7 @@ private:
 			? parsedDate.toMSecsSinceEpoch() - now
 			: 0;
 		_nextAttempt = now + std::max(PrivacyWeather::kFailureBackoffMs, retry);
-		_failed = true;
+		_failure = reply ? PrivacyWeather::RequestFailureReason(reply->error(), reason) : reason;
 		WeatherChanges.fire({});
 	}
 
@@ -503,11 +582,12 @@ private:
 	std::optional<GeoPoint> _currentCell;
 	std::optional<GeoPoint> _legacyCell;
 	std::optional<WeatherSnapshot> _snapshot;
-	qint64 _lastLocationAttempt = 0;
+	qint64 _nextLocationAttempt = 0;
+	int _locationFailures = 0;
 	qint64 _nextAttempt = 0;
 	qint64 _updated = 0;
 	uint64 _generation = 0;
-	bool _failed = false;
+	std::optional<UnavailableReason> _failure;
 	std::optional<LocationAccess> _locationIssue;
 	bool _locating = false;
 #ifdef Q_OS_MAC
@@ -937,6 +1017,12 @@ void PrivacyBackdropWidget::resizeEvent(QResizeEvent *event) {
 
 void PrivacyBackdropWidget::showEvent(QShowEvent *event) {
 	RpWidget::showEvent(event);
+	_weatherLoading.start();
+	QTimer::singleShot(PrivacyWeather::kLoadingDelayMs, Qt::PreciseTimer, this, [this] {
+		if (isVisible()) {
+			refreshCanvas();
+		}
+	});
 	refreshCanvas();
 	refreshWeatherIfConfigured();
 }
@@ -956,6 +1042,8 @@ void PrivacyBackdropWidget::refreshCanvas() {
 	const auto &weather = WeatherStore::Instance();
 	const auto forecast = weather.snapshot(ms);
 	const auto fresh = weather.fresh(ms);
+	const auto weatherEnabled = (WeatherSource() != "off");
+	const auto elapsed = _weatherLoading.isValid() ? _weatherLoading.elapsed() : 0;
 	const auto localDay = local.time().hour() >= 7 && local.time().hour() < 19;
 	auto flat = anim::Disabled();
 #ifdef Q_OS_MAC
@@ -966,10 +1054,11 @@ void PrivacyBackdropWidget::refreshCanvas() {
 		.locale = locale,
 		.clocks = PrivacyClocks::At(utc, zone, ActiveSettings().worldClocks),
 		.weather = forecast ? std::make_optional(*forecast) : std::nullopt,
-		.update = weather.status(local),
+		.update = weather.status(local, weatherEnabled, elapsed),
 		.hint = _hint,
 		.controlsTop = _controlsTop,
 		.motifCode = fresh ? forecast->code : 0,
+		.weatherEnabled = weatherEnabled,
 		.dark = st::windowBg->c.lightness() < 128,
 		.day = fresh ? forecast->isDay.value_or(localDay) : localDay,
 		.flat = flat,
@@ -1149,6 +1238,63 @@ void ShowPrivacyWeatherSettings(not_null<Window::SessionController*> controller)
 		const auto results = box->addRow(object_ptr<Ui::VerticalLayout>(box));
 		const auto weak = QPointer(box.get());
 		const auto generation = box->lifetime().make_state<int>(0);
+		const auto choices = box->lifetime().make_state<std::vector<Ui::RoundButton*>>();
+		const auto enableKeyboard = [](not_null<Ui::RoundButton*> button) {
+			button->setFocusPolicy(Qt::StrongFocus);
+			base::install_event_filter(button, [=](not_null<QEvent*> event) {
+				if (event->type() == QEvent::FocusIn) {
+					button->setBrushOverride(QBrush(button->st().textBgOver->c));
+				} else if (event->type() == QEvent::FocusOut) {
+					button->setBrushOverride(std::nullopt);
+				}
+				return base::EventFilterResult::Continue;
+			});
+		};
+		const auto navigate = [=](int index, not_null<QEvent*> event) {
+			using Result = base::EventFilterResult;
+			if (event->type() != QEvent::KeyPress || choices->empty()) {
+				return Result::Continue;
+			}
+			const auto press = static_cast<QKeyEvent*>(event.get());
+			if (press->modifiers() & ~Qt::KeypadModifier) {
+				return Result::Continue;
+			}
+			const auto key = ModalPhysicalKey(*press);
+			const auto modal = index >= 0 && ModalKeysEnabled();
+			const auto forward = key == Qt::Key_Down || (modal && key == Qt::Key_J);
+			const auto backward = index >= 0
+				&& (key == Qt::Key_Up || (modal && key == Qt::Key_K));
+			if (!forward && !backward) {
+				return Result::Continue;
+			}
+			if (index < 0) {
+				const auto layout = field->textCursor().block().layout();
+				if (layout && !layout->preeditAreaText().isEmpty()) {
+					return Result::Continue;
+				}
+			}
+			const auto next = index + (forward ? 1 : -1);
+			if (next < 0) {
+				field->setFocusFast();
+				box->scrollToWidget(field);
+			} else if (next < int(choices->size())) {
+				(*choices)[next]->setFocus(Qt::TabFocusReason);
+			}
+			return Result::Cancel;
+		};
+		base::install_event_filter(field->rawTextEdit(), [=](not_null<QEvent*> event) {
+			return navigate(-1, event);
+		});
+		box->setFocusCallback([=] { field->setFocusFast(); });
+		const auto clearResults = [=] {
+			choices->clear();
+			results->clear();
+		};
+		field->changes() | rpl::on_next([=] {
+			++*generation;
+			clearResults();
+			status->setText(WeatherStore::Instance().locationStatusText());
+		}, field->lifetime());
 		const auto accept = [=](const GeoPoint &cell) {
 			if (weak && WeatherSettingsVisible()) {
 				ChangeWeatherSource("place", cell);
@@ -1158,6 +1304,15 @@ void ShowPrivacyWeatherSettings(not_null<Window::SessionController*> controller)
 		const auto addResult = [=](QString title, GeoPoint cell) {
 			const auto choice = results->add(object_ptr<Ui::RoundButton>(
 				results, rpl::single(std::move(title)), st::defaultLightButton));
+			const auto index = int(choices->size());
+			choices->push_back(choice);
+			enableKeyboard(choice);
+			base::install_event_filter(choice, [=](not_null<QEvent*> event) {
+				if (event->type() == QEvent::FocusIn) {
+					box->scrollToWidget(choice);
+				}
+				return navigate(index, event);
+			});
 			choice->setClickedCallback([=] { accept(cell); });
 		};
 		const auto search = [=] {
@@ -1169,7 +1324,7 @@ void ShowPrivacyWeatherSettings(not_null<Window::SessionController*> controller)
 				return;
 			}
 			const auto serial = ++*generation;
-			results->clear();
+			clearResults();
 			status->setText(u"Looking up places…"_q);
 			WeatherStore::Instance().findPlaces(query, [=] {
 				return weak && serial == *generation && WeatherSettingsVisible();
@@ -1187,18 +1342,20 @@ void ShowPrivacyWeatherSettings(not_null<Window::SessionController*> controller)
 			field->lifetime());
 		const auto lookup = box->addRow(object_ptr<Ui::RoundButton>(
 			box, rpl::single(u"Search towns"_q), st::defaultLightButton));
+		enableKeyboard(lookup);
 		lookup->setClickedCallback(search);
 #ifdef Q_OS_MAC
 		const auto address = box->addRow(object_ptr<Ui::RoundButton>(
 			box, rpl::single(u"Resolve street address with Apple"_q),
 			st::defaultLightButton));
+		enableKeyboard(address);
 		address->setClickedCallback([=] {
 			const auto query = field->getLastText().trimmed();
 			if (query.isEmpty() || !WeatherSettingsVisible()) {
 				return;
 			}
 			const auto serial = ++*generation;
-			results->clear();
+			clearResults();
 			status->setText(u"Apple receives the address you submit. Looking it up…"_q);
 			Platform::ResolveWeatherAddress(query, [=](Core::GeoLocation location) {
 				if (!weak || serial != *generation || !WeatherSettingsVisible()) {
@@ -1227,6 +1384,7 @@ void ShowPrivacyWeatherSettings(not_null<Window::SessionController*> controller)
 		const auto units = box->addRow(object_ptr<Ui::RoundButton>(box,
 			rpl::single(unitsText()) | rpl::then(WeatherChanges.events() | rpl::map(unitsText)),
 			st::defaultLightButton));
+		enableKeyboard(units);
 		units->setClickedCallback([] {
 			const auto units = WeatherPref(kWeatherUnitsPref);
 			Core::App().settings().writePref<QByteArray>(kWeatherUnitsPref,
@@ -1234,18 +1392,21 @@ void ShowPrivacyWeatherSettings(not_null<Window::SessionController*> controller)
 			Core::App().saveSettingsDelayed();
 			WeatherChanges.fire({});
 		});
-		box->addButton(rpl::single(u"Use approximate location"_q), [=] {
+		const auto current = box->addButton(rpl::single(u"Use approximate location"_q), [=] {
 			if (!WeatherSettingsVisible()) {
 				return;
 			}
 			ChangeWeatherSource("current");
 			box->closeBox();
 		});
-		box->addButton(rpl::single(u"Turn off"_q), [=] {
+		const auto off = box->addButton(rpl::single(u"Turn off"_q), [=] {
 			ChangeWeatherSource("off");
 			box->closeBox();
 		});
-		box->addButton(rpl::single(u"Close"_q), [=] { box->closeBox(); });
+		const auto close = box->addButton(rpl::single(u"Close"_q), [=] { box->closeBox(); });
+		enableKeyboard(current.data());
+		enableKeyboard(off.data());
+		enableKeyboard(close.data());
 	}));
 }
 

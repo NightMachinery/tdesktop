@@ -66,6 +66,8 @@ the numbers.
   `platform/mac/current_geo_location_mac.mm`, and `Telegram.plist`: expose
   the macOS location permission status and one-shot lookup for the privacy
   cover, a separate explicit address lookup, and the location-use explanation.
+  The macOS adapter accepts both authorized states and bounds the one-shot
+  request to 30 seconds.
 - `window/window_session_controller.cpp`: records chat visits for the local
   recency palette. `boxes/peer_list_box.*` allows the palette to sort search
   results while preserving the selected row.

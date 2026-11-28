@@ -9,9 +9,25 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/platform/mac/base_utilities_mac.h"
 #include "core/current_geo_location.h"
+#include "logs.h"
 #include "purple/purple_privacy_weather_location.h"
 
 #include <CoreLocation/CoreLocation.h>
+
+#include <utility>
+
+namespace {
+
+using Purple::PrivacyWeather::LocationAccess;
+using Purple::PrivacyWeather::MacLocationAccess;
+
+constexpr auto kWeatherLocationTimeoutSeconds = 30;
+static_assert(kCLAuthorizationStatusNotDetermined == 0);
+static_assert(kCLAuthorizationStatusRestricted == 1);
+static_assert(kCLAuthorizationStatusDenied == 2);
+static_assert(kCLAuthorizationStatusAuthorizedAlways == 3);
+
+} // namespace
 
 @interface LocationDelegate : NSObject<CLLocationManagerDelegate>
 
@@ -20,12 +36,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 - (void) locationManager:(CLLocationManager *)manager didUpdateLocations:(NSArray<CLLocation *> *)locations;
 - (void) locationManager:(CLLocationManager *)manager didFailWithError:(NSError *)error;
 - (void) locationManager:(CLLocationManager *) manager didChangeAuthorizationStatus:(CLAuthorizationStatus) status;
+- (void) locationManagerDidChangeAuthorization:(CLLocationManager *)manager API_AVAILABLE(macos(11.0));
 - (void) dealloc;
 
 @end
 
 @implementation LocationDelegate {
 CLLocationManager *_manager;
+NSTimer *_timeout;
 Fn<void(Core::GeoLocation)> _callback;
 BOOL _allowPrompt;
 BOOL _once;
@@ -33,18 +51,36 @@ BOOL _requestedAuthorization;
 BOOL _requestedLocation;
 }
 
-- (void) fail {
+- (void) finish:(Core::GeoLocation)result {
+	auto onstack = std::exchange(_callback, {});
+	if (!onstack) {
+		return;
+	}
+	[_timeout invalidate];
+	_timeout = nil;
+	_manager.delegate = nil;
 	[_manager stopUpdatingLocation];
 
-	const auto onstack = _callback;
 	[self release];
 
-	onstack({});
+	onstack(result);
+}
+
+- (void) fail {
+	[self finish:Core::GeoLocation()];
+}
+
+- (void) timedOut:(NSTimer *)timer {
+	LOG(("Purple Weather: location request timed out"));
+	[self fail];
 }
 
 - (void) processWithStatus:(CLAuthorizationStatus)status {
-	switch (status) {
-	case kCLAuthorizationStatusNotDetermined:
+	if (_once) {
+		LOG(("Purple Weather: location delegate authorization status %1").arg(int(status)));
+	}
+	switch (MacLocationAccess(int(status))) {
+	case LocationAccess::NotDetermined:
 		if (!_allowPrompt) {
 			[self fail];
 			return;
@@ -59,7 +95,7 @@ BOOL _requestedLocation;
 			[_manager startUpdatingLocation];
 		}
 		break;
-	case kCLAuthorizationStatusAuthorizedAlways:
+	case LocationAccess::Authorized:
 		if (_once) {
 			if (!_requestedLocation) {
 				_requestedLocation = YES;
@@ -69,8 +105,6 @@ BOOL _requestedLocation;
 			[_manager startUpdatingLocation];
 		}
 		return;
-	case kCLAuthorizationStatusRestricted:
-	case kCLAuthorizationStatusDenied:
 	default:
 		[self fail];
 		return;
@@ -85,6 +119,11 @@ BOOL _requestedLocation;
 		_callback = std::move(callback);
 		_manager = [[CLLocationManager alloc] init];
 		_manager.desiredAccuracy = kCLLocationAccuracyThreeKilometers;
+		if (_once) {
+			_timeout = [NSTimer timerWithTimeInterval:kWeatherLocationTimeoutSeconds
+				target:self selector:@selector(timedOut:) userInfo:nil repeats:NO];
+			[[NSRunLoop mainRunLoop] addTimer:_timeout forMode:NSRunLoopCommonModes];
+		}
 		_manager.delegate = self;
 		if ([CLLocationManager locationServicesEnabled]) {
 			if (@available(macOS 11, *)) {
@@ -100,8 +139,6 @@ BOOL _requestedLocation;
 }
 
 - (void) locationManager:(CLLocationManager *)manager didUpdateLocations:(NSArray<CLLocation*>*)locations {
-	[_manager stopUpdatingLocation];
-
 	auto result = Core::GeoLocation();
 	if ([locations count] > 0) {
 		const auto coordinate = [locations lastObject].coordinate;
@@ -109,13 +146,13 @@ BOOL _requestedLocation;
 		result.point = QPointF(coordinate.latitude, coordinate.longitude);
 	}
 
-	const auto onstack = _callback;
-	[self release];
-
-	onstack(result);
+	[self finish:result];
 }
 
 - (void) locationManager:(CLLocationManager *)manager didFailWithError:(NSError *)error {
+	if (_once) {
+		LOG(("Purple Weather: Core Location error %1").arg(qlonglong(error.code)));
+	}
 	if (_once || error.code != kCLErrorLocationUnknown) {
 		[self fail];
 	}
@@ -123,6 +160,10 @@ BOOL _requestedLocation;
 
 - (void) locationManager:(CLLocationManager *) manager didChangeAuthorizationStatus:(CLAuthorizationStatus) status {
 	[self processWithStatus:status];
+}
+
+- (void) locationManagerDidChangeAuthorization:(CLLocationManager *)manager {
+	[self processWithStatus:manager.authorizationStatus];
 }
 
 - (void) dealloc {
@@ -143,10 +184,6 @@ void ResolveCurrentExactLocation(Fn<void(Core::GeoLocation)> callback) {
 }
 
 Purple::PrivacyWeather::LocationAccess CurrentWeatherLocationAccess() {
-	using Purple::PrivacyWeather::LocationAccess;
-	if (![CLLocationManager locationServicesEnabled]) {
-		return LocationAccess::Disabled;
-	}
 	const auto status = [] {
 		if (@available(macOS 11, *)) {
 			auto manager = [[CLLocationManager alloc] init];
@@ -156,13 +193,10 @@ Purple::PrivacyWeather::LocationAccess CurrentWeatherLocationAccess() {
 		}
 		return [CLLocationManager authorizationStatus];
 	}();
-	switch (status) {
-	case kCLAuthorizationStatusAuthorizedAlways: return LocationAccess::Authorized;
-	case kCLAuthorizationStatusNotDetermined: return LocationAccess::NotDetermined;
-	case kCLAuthorizationStatusDenied: return LocationAccess::Denied;
-	case kCLAuthorizationStatusRestricted: return LocationAccess::Restricted;
-	default: return LocationAccess::Unavailable;
-	}
+	const auto enabled = [CLLocationManager locationServicesEnabled];
+	LOG(("Purple Weather: authorization status %1, Location Services %2")
+		.arg(int(status)).arg(enabled ? u"on"_q : u"off"_q));
+	return enabled ? MacLocationAccess(int(status)) : LocationAccess::Disabled;
 }
 
 void ResolveCurrentWeatherLocation(

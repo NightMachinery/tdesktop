@@ -70,6 +70,7 @@ Frame Fixture(bool dark, bool day, const QLocale &locale) {
 		.update = day ? QStringLiteral("Updated 09:30 · Open-Meteo") : QStringLiteral("Updated 22:00 · Open-Meteo"),
 		.hint = QStringLiteral("Press Esc or q to return"),
 		.motifCode = day ? 61 : 0,
+		.weatherEnabled = true,
 		.dark = dark,
 		.day = day,
 		.labels = {
@@ -397,7 +398,23 @@ int main(int argc, char **argv) {
 		"current-only layout keeps its status");
 	current.weather.reset();
 	current.update.clear();
-	Render(output, QStringLiteral("timeline-clocks-only"), { 1270, 810 }, current, 14);
+	current.weatherEnabled = false;
+	desc = Render(output, QStringLiteral("timeline-clocks-only"), { 1270, 810 }, current, 14);
+	Check(!desc.contains(QStringLiteral("weather")), "weather off has no accessible weather text");
+	current.weatherEnabled = true;
+	Render(output, QStringLiteral("weather-waiting"), { 1270, 810 }, current, 14);
+	current.update = QStringLiteral("Location denied");
+	desc = Render(output, QStringLiteral("weather-denied"), { 1270, 810 }, current, 14);
+	Check(desc.endsWith(current.update), "missing weather reason is accessible");
+	const auto waiting = QImage(output.filePath(QStringLiteral("weather-waiting.png")));
+	const auto denied = QImage(output.filePath(QStringLiteral("weather-denied.png")));
+	const auto clockArea = QRect(0, 0, waiting.width() / 2, waiting.height());
+	Check(waiting.copy(clockArea) == denied.copy(clockArea), "adding a reason holds the clocks in place");
+	current.dark = true;
+	current.locale = rtl.locale;
+	current.update = QStringLiteral("دسترسی به مکان داده نشده است");
+	desc = Render(output, QStringLiteral("weather-denied-rtl"), { 360, 360 }, current, 17);
+	Check(desc.endsWith(current.update), "narrow RTL cover keeps the full accessible reason");
 
 	auto resized = Canvas();
 	resized.resize(1512, 982);

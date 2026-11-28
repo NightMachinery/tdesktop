@@ -363,12 +363,15 @@ on the modal status line and cheatsheet footer.
   - **Weather.** The cover shows current conditions beside the clocks and a
     24-hour temperature and precipitation timeline above the next three days.
     Narrow or short covers show up to 12 hours. It uses approximate current location by default
-    and waits until the cover is shown to request it. When system location
-    is denied, restricted, or unavailable, the cover shows only its
-    non-weather content. **Settings → Purple → Privacy screen weather** shows
-    the reason and lets you choose a town or postal code, look up a street
+    and waits until the cover is shown to request it. If a forecast is
+    missing, the current-conditions slot shows a short reason. Loading
+    appears after three seconds. Weather Off leaves the cover free of
+    weather status. **Settings → Purple → Privacy screen weather** shows
+    location status and lets you choose a town or postal code, look up a street
     address with Apple on macOS, or turn weather off. Weather source and
-    temperature units are device settings. The cover uses a generic location
+    temperature units are device settings. In the town picker press Down to
+    enter the results, then use Up/Down or `k`/`j` in modal mode. Press Return
+    to choose the focused place. The cover uses a generic location
     label. Forecasts send the rounded area to
     Open-Meteo. Town searches send the text you submit. Both requests use an
     enabled SOCKS5 or HTTP app proxy, follow Qt's system proxy settings in
