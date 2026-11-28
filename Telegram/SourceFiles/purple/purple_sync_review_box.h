@@ -19,6 +19,8 @@ class GenericBox;
 
 namespace Purple {
 
+class SyncPage;
+
 struct SyncConfigReviewBoxArgs {
 	SyncConfigReview review;
 	QString accountCaption;
@@ -29,14 +31,14 @@ struct SyncConfigReviewBoxArgs {
 };
 
 void SyncConfigReviewBox(
-	not_null<Ui::GenericBox*> box,
+	not_null<SyncPage*> box,
 	SyncConfigReviewBoxArgs args);
 
 using SyncHistoryReview = Fn<std::optional<AccountTransferReview>(const QByteArray&)>;
 using SyncHistoryRestore = Fn<bool(const SyncConfigHistoryEntry&, const AccountTransferReview&)>;
 
 void SyncConfigHistoryEntryBox(
-	not_null<Ui::GenericBox*> box,
+	not_null<SyncPage*> box,
 	SyncHistoryAccess access,
 	SyncConfigHistoryEntry entry,
 	SyncHistoryReview review,
@@ -46,7 +48,7 @@ void SyncConfigHistoryEntryBox(
 	QString confirmText);
 
 void SyncConfigHistoryBox(
-	not_null<Ui::GenericBox*> box,
+	not_null<SyncPage*> box,
 	SyncHistoryAccess access,
 	SyncHistoryReview review,
 	SyncHistoryRestore restore,

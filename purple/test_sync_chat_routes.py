@@ -13,7 +13,8 @@ files = {name: (purple / name).read_text() for name in [
     'purple_sync_auto_transport.cpp', 'purple_sync_chat_write.cpp',
     'purple_sync_config_upload.cpp', 'purple_sync_config_post.cpp', 'purple_sync_config_publish.cpp', 'purple_sync_config_publish_flow.cpp', 'purple_account_config.cpp',
     'purple_sync_magic_service.cpp', 'purple_sync_magic_box.cpp', 'purple_sync_magic_telegram.cpp', 'purple_sync_config_review.cpp', 'purple_settings_section.cpp',
-    'purple_sync_config_apply.cpp', 'purple_sync_review_box.cpp']}
+    'purple_sync_config_apply.cpp', 'purple_sync_review_box.cpp',
+    'purple_sync_panel.cpp', 'purple_settings_customize.cpp']}
 
 files['main_account.cpp'] = (purple.parent / 'main/main_account.cpp').read_text()
 
@@ -258,19 +259,36 @@ def inspect(values):
         and 'NoticeUnlinkedSyncSettings(session);' in discovery)
     merge = values['purple_sync_review_box.cpp'].split('void ConfirmSettingsMerge(', 1)[-1].split('void SyncConfigHistoryEntryBox(', 1)[0]
     require('merge-explicit-confirmation', 'u"Apply merge"_q' in merge
-        and 'showBox(Box(ConfirmSettingsMerge,' in merge
+        and 'pushPage(ConfirmSettingsMerge,' in merge
         and 'WriteSettingsWithHistory' not in merge)
     apply = values['purple_sync_config_apply.cpp'].split('if (merging) {', 1)[-1].split('const auto anticipated', 1)[0]
     require('merge-guarded-local-write', 'if (!plan.source || plan.source->newerSchema)' in apply
         and 'WriteSettingsWithHistory' in apply
         and 'NoteSettingsImported' in apply and 'return Stop(result, write.status);' in apply)
+    panel = values['purple_sync_panel.cpp']
+    require('sync-panel-input-scope', '!page->isAncestorOf(widget)' in panel
+        and '!_box->isBoxShown()' in panel
+        and 'QApplication::activePopupWidget()' in panel
+        and '!_box->isActiveWindow()' in panel)
+    require('sync-panel-repeat-admission', 'AllowModalLayerKey(*key, page, motion)' in panel
+        and '(key->isAutoRepeat() && !motion)' in panel)
+    require('sync-filter-empty-activation', 'visibleActions(keyContext(ModalKeysEnabled()).editing)' in panel
+        and 'button->property(kFilterChoice).toBool()' in panel)
+    customize = values['purple_settings_customize.cpp'].split('const auto sync = Button', 1)[-1]
+    require('sync-customize-origin', 'if (!visibleContent() || !_window)' in customize
+        and '&owner->session() == _session.get()' in customize
+        and 'Box(SyncSetupBoxAtAccount, &owner->session())' in customize)
     return failures
 
 assert not inspect(files), inspect(files)
 negative = [
+    ('purple_sync_panel.cpp', '!page->isAncestorOf(widget)', 'false', 'sync-panel-input-scope'),
+    ('purple_sync_panel.cpp', 'AllowModalLayerKey(*key, page, motion)', 'true', 'sync-panel-repeat-admission'),
+    ('purple_sync_panel.cpp', 'button->property(kFilterChoice).toBool()', 'true', 'sync-filter-empty-activation'),
+    ('purple_settings_customize.cpp', '&owner->session() == _session.get()', 'true', 'sync-customize-origin'),
     ('purple_settings_section.cpp', 'AccountSyncBindingChanges()', 'rpl::never<>()', 'unlinked-join-row'),
     ('purple_sync_magic_box.cpp', 'if (shown || !controller', 'if (!controller', 'unlinked-launch-notice'),
-    ('purple_sync_review_box.cpp', 'showBox(Box(ConfirmSettingsMerge,', 'showBox(Box(SettingsMergeBox,', 'merge-explicit-confirmation'),
+    ('purple_sync_review_box.cpp', 'pushPage(ConfirmSettingsMerge,', 'pushPage(SettingsMergeBox,', 'merge-explicit-confirmation'),
     ('purple_sync_config_apply.cpp', 'if (!plan.source || plan.source->newerSchema)', 'if (!plan.source)', 'merge-guarded-local-write'),
     ('purple_settings_section.cpp', 'session && AutomaticSettingsSyncEnabled(session)', 'false', 'advanced-sync-enabled'),
     ('purple_settings_section.cpp', '| rpl::then(AutomaticSettingsSyncChanges())', '| rpl::then(rpl::never<>())', 'advanced-sync-enabled'),

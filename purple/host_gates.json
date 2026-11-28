@@ -712,6 +712,14 @@
       ]
     },
     {
+      "name": "test_sync_panel",
+      "driver": "purple/test_sync_panel.sh",
+      "compiles": true,
+      "fixtures": [
+        "purple/test_sync_panel.cpp"
+      ]
+    },
+    {
       "name": "test_sync_history_page",
       "driver": "purple/test_sync_history_page.sh",
       "compiles": true,

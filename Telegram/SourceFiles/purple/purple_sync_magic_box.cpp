@@ -1,5 +1,8 @@
 #include "purple/purple_sync_magic_box.h"
 
+#include "purple/purple_sync_panel.h"
+#include "purple/purple_keys.h"
+
 #include "base/unixtime.h"
 #include "core/application.h"
 #include "data/data_channel.h"
@@ -25,6 +28,8 @@
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/labels.h"
+#include "ui/widgets/fields/input_field.h"
+#include "ui/wrap/slide_wrap.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
 #include "styles/style_layers.h"
@@ -83,7 +88,7 @@ void AddChoices(
 }
 
 void ChooseChatBox(
-		not_null<Ui::GenericBox*> box,
+		not_null<SyncPage*> box,
 		not_null<Main::Session*> session,
 		Fn<bool()> current,
 		Fn<void(PeerToken)> chosen) {
@@ -92,31 +97,52 @@ void ChooseChatBox(
 		box,
 		tr::lng_purple_magic_choose_about(tr::now),
 		st::boxDividerLabel));
-	const auto container = box->verticalLayout();
-	const auto add = [=](const QString &name, PeerToken chat) {
-		::Settings::AddButtonWithIcon(
-			container,
-			rpl::single(name),
-			st::settingsButtonNoIcon
-		)->setClickedCallback([=] {
+	struct Choice {
+		QString label;
+		PeerToken chat;
+		not_null<Ui::SlideWrap<Ui::SettingsButton>*> row;
+	};
+	const auto filter = box->add(object_ptr<Ui::InputField>(
+		box,
+		st::defaultInputField,
+		Ui::InputField::Mode::SingleLine,
+		rpl::single(ModalKeysEnabled())
+			| rpl::then(ModalKeysEnabledChanges())
+			| rpl::map([](bool modal) {
+				return modal ? u"i or / to filter"_q : u"Filter sync chats…"_q;
+			})), st::boxRowPadding);
+	box->setFilter(filter);
+	const auto status = box->add(object_ptr<Ui::FlatLabel>(
+		box, QString(), st::boxDividerLabel), st::boxRowPadding);
+	auto choices = std::vector<Choice>();
+	const auto add = [&](QString name, PeerToken chat) {
+		if (std::any_of(begin(choices), end(choices), [&](const Choice &choice) {
+			return choice.chat == chat;
+		})) {
+			return;
+		}
+		const auto row = box->add(
+			object_ptr<Ui::SlideWrap<Ui::SettingsButton>>(
+				box,
+				::Settings::CreateButtonWithIcon(
+					box,
+					rpl::single(name),
+					st::settingsButtonNoIcon)));
+		choices.push_back({ std::move(name), chat, row });
+		box->markFilterChoice(row->entity());
+		row->entity()->setClickedCallback([=] {
 			if (!current()) {
 				box->closeBox();
 				return;
 			}
 			const auto refusal = PickRefusal(SyncMagicPickOf(chat, LocalOf(session, chat)));
 			if (!refusal.isEmpty()) {
-				const auto show = box->uiShow();
-				ShowPurpleAck({
-					.session = session,
-					.scope = u"Sync chat"_q,
-					.text = refusal,
-					.severity = ModalNotices::NoticeSeverity::Error,
-					.fallbackToast = [=] { if (show && show->valid()) { show->showToast(refusal); } },
-				});
+				status->setText(refusal);
 				return;
 			}
+			const auto done = chosen;
 			box->closeBox();
-			chosen(chat);
+			done(chat);
 		});
 	};
 	add(tr::lng_purple_chat_self(tr::now), PeerToken{});
@@ -131,30 +157,33 @@ void ChooseChatBox(
 			PeerTokenKind::Channel,
 			peerToChannel(channel->id).bare });
 	}
+	filter->changes() | rpl::on_next([=] {
+		const auto query = filter->getLastText().trimmed();
+		auto any = false;
+		for (const auto &choice : choices) {
+			const auto visible = choice.label.contains(query, Qt::CaseInsensitive);
+			choice.row->toggle(visible, anim::type::instant);
+			any = any || visible;
+		}
+		status->setText(any ? QString() : u"No matching sync chats."_q);
+		box->refreshFilterSelection();
+	}, box->lifetime());
 	box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
 }
 
-void OpenChat(
+bool OpenChat(
 		not_null<Main::Session*> session,
-		PeerToken chat,
-		std::shared_ptr<Ui::Show> show) {
+		PeerToken chat) {
 	const auto window = Core::App().activeWindow();
 	const auto controller = window ? window->sessionController() : nullptr;
 	const auto peer = (chat.kind == PeerTokenKind::Channel)
 		? session->data().channelLoaded(ChannelId(chat.id))
 		: nullptr;
 	if (!controller || &controller->session() != session || !peer) {
-		const auto msg = tr::lng_purple_magic_open_failed(tr::now);
-		ShowPurpleAck({
-			.session = session,
-			.scope = u"Sync chat"_q,
-			.text = msg,
-			.severity = ModalNotices::NoticeSeverity::Error,
-			.fallbackToast = [=] { if (show && show->valid()) { show->showToast(msg); } },
-		});
-		return;
+		return false;
 	}
 	controller->showPeerHistory(peer);
+	return true;
 }
 
 } // namespace
@@ -182,19 +211,29 @@ QString SyncMagicProblemText(SyncChatProblem problem) {
 	return QString();
 }
 
+QString SyncMagicChatCaption(
+		not_null<Main::Session*> session,
+		const SyncMagicFrame &frame) {
+	if (!frame.chat) {
+		return {};
+	}
+	if (frame.savedMessages()) {
+		return tr::lng_purple_chat_self(tr::now);
+	}
+	if (frame.manual) {
+		if (const auto local = LocalOf(session, *frame.chat)) {
+			return local->title;
+		}
+	}
+	return tr::lng_purple_magic_magic_chat(tr::now);
+}
+
 QString SyncMagicStatusText(
 		not_null<Main::Session*> session,
 		const SyncMagicFrame &frame) {
 	switch (frame.line) {
 	case SyncMagicFrame::Line::Using: {
-		const auto name = frame.savedMessages()
-			? tr::lng_purple_chat_self(tr::now)
-			: frame.manual
-			? [&] {
-				const auto local = LocalOf(session, *frame.chat);
-				return local ? local->title : tr::lng_purple_magic_magic_chat(tr::now);
-			}()
-			: tr::lng_purple_magic_magic_chat(tr::now);
+		const auto name = SyncMagicChatCaption(session, frame);
 		const auto line = tr::lng_purple_magic_using(tr::now, lt_chat, name);
 		return frame.manual
 			? (line + u' ' + tr::lng_purple_magic_picked(tr::now))
@@ -223,16 +262,12 @@ QString SyncMagicStatusText(
 	return tr::lng_purple_magic_looking(tr::now);
 }
 
-void ShowSyncMagicProblemOnce(
+void AcknowledgeSyncMagicProblem(
 		not_null<Main::Session*> session,
-		std::shared_ptr<Ui::Show> show) {
-	const auto chat = SyncMagicChatOf(session);
-	const auto frame = FrameOf(session);
-	if (!chat || !frame.showProblem || !show) {
-		return;
+		const SyncMagicFrame &frame) {
+	if (const auto chat = frame.showProblem ? SyncMagicChatOf(session) : nullptr) {
+		chat->shown();
 	}
-	chat->shown();
-	show->showBox(Ui::MakeInformBox(SyncMagicStatusText(session, frame)));
 }
 
 void ToastSyncMagicProblem(not_null<Main::Session*> session) {
@@ -302,12 +337,11 @@ void NoticeUnlinkedSyncSettings(not_null<Main::Session*> session) {
 	});
 }
 
-void SyncMagicChatBox(
-		not_null<Ui::GenericBox*> box,
+void BuildSyncMagicPage(
+		not_null<SyncPage*> box,
 		not_null<Main::Session*> session,
 		Fn<bool()> current) {
 	box->setTitle(tr::lng_purple_chat_title());
-	box->setWidth(st::boxWideWidth);
 	const auto weak = base::make_weak(session);
 	const auto live = [=] {
 		return weak.get() && current && current() && SyncMagicChatOf(session);
@@ -366,19 +400,11 @@ void SyncMagicChatBox(
 		listed->setChecked(frame.listed, Ui::Checkbox::NotifyAboutChange::DontNotify);
 		useDefault->setVisible(frame.canUseDefault());
 		join->setVisible(frame.canJoin());
-		ShowSyncMagicProblemOnce(session, box->uiShow());
+		AcknowledgeSyncMagicProblem(session, frame);
 	};
 	const auto edited = [=](SyncMagicResult result) {
 		if (result.kind == SyncMagicResult::Kind::Unavailable && live()) {
-			const auto msg = tr::lng_purple_magic_not_saved(tr::now);
-			const auto show = box->uiShow();
-			ShowPurpleAck({
-				.session = session,
-				.scope = u"Sync chat"_q,
-				.text = msg,
-				.severity = ModalNotices::NoticeSeverity::Error,
-				.fallbackToast = [=] { if (show && show->valid()) { show->showToast(msg); } },
-			});
+			status->setText(tr::lng_purple_magic_not_saved(tr::now));
 		}
 	};
 
@@ -389,8 +415,8 @@ void SyncMagicChatBox(
 	});
 	open->setClickedCallback([=] {
 		const auto frame = FrameOf(session);
-		if (live() && frame.canOpen()) {
-			OpenChat(session, *frame.chat, box->uiShow());
+		if (live() && frame.canOpen() && !OpenChat(session, *frame.chat)) {
+			status->setText(tr::lng_purple_magic_open_failed(tr::now));
 		}
 	});
 	listed->checkedChanges() | rpl::on_next([=](bool value) {
@@ -399,29 +425,22 @@ void SyncMagicChatBox(
 			return;
 		}
 		chat->list(value, crl::guard(box, [=](bool ok) {
-			if (!ok) {
-				const auto msg = tr::lng_purple_magic_not_saved(tr::now);
-				const auto show = box->uiShow();
-				ShowPurpleAck({
-					.session = session,
-					.scope = u"Sync chat"_q,
-					.text = msg,
-					.severity = ModalNotices::NoticeSeverity::Error,
-					.fallbackToast = [=] { if (show && show->valid()) { show->showToast(msg); } },
-				});
-			}
+			const auto weakStatus = QPointer(status);
 			update();
+			if (!ok && weakStatus) {
+				weakStatus->setText(tr::lng_purple_magic_not_saved(tr::now));
+			}
 		}));
 	}, box->lifetime());
 	choose->setClickedCallback([=] {
 		if (!live()) {
 			return;
 		}
-		box->uiShow()->showBox(Box(ChooseChatBox, session, live, [=](PeerToken chat) {
+		box->pushPage(ChooseChatBox, session, live, [=](PeerToken chat) {
 			if (const auto magic = live() ? SyncMagicChatOf(session) : nullptr) {
 				magic->choose(chat, crl::guard(box, edited));
 			}
-		}));
+		});
 	});
 	useDefault->setClickedCallback([=] {
 		if (const auto magic = live() ? SyncMagicChatOf(session) : nullptr) {
@@ -432,8 +451,8 @@ void SyncMagicChatBox(
 		if (!live()) {
 			return;
 		}
-		box->uiShow()->showBox(Ui::MakeConfirmBox({
-			.text = tr::lng_purple_magic_join_about(tr::now),
+		box->confirm({
+			.text = rpl::single(tr::lng_purple_magic_join_about(tr::now)),
 			.confirmed = crl::guard(box, [=](Fn<void()> close) {
 				close();
 				if (!live()) {
@@ -441,20 +460,12 @@ void SyncMagicChatBox(
 				}
 				SyncMagicJoin(session, crl::guard(box, [=](bool ok) {
 					if (!ok) {
-						const auto msg = tr::lng_purple_magic_join_failed(tr::now);
-						const auto show = box->uiShow();
-						ShowPurpleAck({
-							.session = session,
-							.scope = u"Sync chat"_q,
-							.text = msg,
-							.severity = ModalNotices::NoticeSeverity::Error,
-							.fallbackToast = [=] { if (show && show->valid()) { show->showToast(msg); } },
-						});
+						status->setText(tr::lng_purple_magic_join_failed(tr::now));
 					}
 				}));
 			}),
 			.confirmText = tr::lng_purple_magic_join(),
-		}));
+		});
 	});
 
 	SyncMagicChanges() | rpl::on_next([=](Main::Session *changed) {
@@ -467,6 +478,15 @@ void SyncMagicChatBox(
 	if (live()) {
 		SyncMagicLookup(session, SyncMagicTrigger::Screen, false);
 	}
+}
+
+void SyncMagicChatBox(
+		not_null<Ui::GenericBox*> box,
+		not_null<Main::Session*> session,
+		Fn<bool()> current) {
+	SyncPage::Show(box, [=, current = std::move(current)](not_null<SyncPage*> page) {
+		BuildSyncMagicPage(page, session, current);
+	});
 }
 
 } // namespace Purple

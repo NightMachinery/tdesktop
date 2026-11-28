@@ -21,18 +21,21 @@
 #include "purple/purple_settings_editor.h"
 #include "purple/purple_settings_focus.h"
 #include "purple/purple_settings_review_display.h"
+#include "purple/purple_sync_setup_box.h"
 #include "purple/purple_settings_draft.h"
 #include "purple/purple_settings_structures.h"
 #include "purple/purple_settings_tree.h"
 #include "styles/style_keys_legend.h"
 #include "styles/style_layers.h"
 #include "styles/style_widgets.h"
+#include "ui/layers/generic_box.h"
 #include "ui/layers/layer_widget.h"
 #include "ui/style/style_core.h"
 #include "ui/userpic_view.h"
 #include "window/window_controller.h"
 #include "window/window_lock_widgets.h"
 #include "window/window_separate_id.h"
+#include "window/window_session_controller.h"
 
 #include <QtCore/QPointer>
 #include <QtCore/QElapsedTimer>
@@ -581,6 +584,18 @@ private:
 			}
 		});
 		CustomizeLook::AppendAction(layout, weather);
+		const auto sync = Button(_browser, u"Settings sync"_q);
+		sync->installEventFilter(this);
+		connect(sync, &QPushButton::clicked, this, [this] {
+			if (!visibleContent() || !_window) {
+				return;
+			}
+			const auto owner = _window->controller().sessionController();
+			if (owner && &owner->session() == _session.get()) {
+				owner->show(Box(SyncSetupBoxAtAccount, &owner->session()));
+			}
+		});
+		CustomizeLook::AppendAction(layout, sync);
 		const auto footer = new CustomizeLook::Actions(_browser);
 		for (const auto button : { _edit, _reset, _undo, _reviewButton, _help }) {
 			footer->append(button);

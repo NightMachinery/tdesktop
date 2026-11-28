@@ -20,5 +20,6 @@ void NoteAutomaticSyncApply(not_null<Main::Session*> session, const SyncConfigAp
 
 void SyncSetupBox(not_null<Ui::GenericBox*> box);
 void SyncSetupBoxForAccount(not_null<Ui::GenericBox*> box, Main::Session *preferred);
+void SyncSetupBoxAtAccount(not_null<Ui::GenericBox*> box, not_null<Main::Session*> preferred);
 
 } // namespace Purple

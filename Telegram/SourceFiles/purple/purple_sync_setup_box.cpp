@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "purple/purple_sync_setup_box.h"
 
+#include "purple/purple_sync_panel.h"
+
 #include "purple/purple_sync_chat_service.h"
 #include "purple/purple_notices.h"
 #include "purple/purple_sync_chat_write.h"
@@ -110,6 +112,7 @@ struct SetupBoxState {
 	QDateTime checkedAt;
 	QString progressPrefix;
 	QString publishPrefix;
+	Ui::FlatLabel *activity = nullptr;
 	Ui::FlatLabel *status = nullptr;
 	Ui::RoundButton *check = nullptr;
 	Ui::RoundButton *close = nullptr;
@@ -343,6 +346,17 @@ void ClearReview(SetupBoxState &state) {
 }
 
 void SetStatus(SetupBoxState &state, const QString &text) {
+	using Activity = SyncPanel::Activity;
+	const auto session = state.selectedSession.get();
+	const auto activity = !session ? Activity::ChooseAccount
+		: Busy(state) && PendingSyncRequest(&session->mtp()) ? Activity::Waiting
+		: state.publishing ? Activity::Publishing
+		: state.running ? Activity::Checking
+		: (state.recovery || (state.review && state.review->status != SyncConfigReviewStatus::Ready))
+		? Activity::Paused
+		: (state.review && state.currentAction != Action::None) ? Activity::Review
+		: Activity::Ready;
+	state.activity->setText(u"●  "_q + SyncPanel::ActivityText(activity));
 	state.status->setText(text);
 	RefreshButtons(state);
 }
@@ -488,7 +502,7 @@ void ReviewAgain(SetupBoxState &state, const QString &prefix) {
 }
 
 void StartPublisher(
-		not_null<Ui::GenericBox*> box,
+		not_null<SyncPage*> box,
 		SetupBoxState *state,
 		SyncAccountInventoryResult inventory,
 		SyncConfigPublishRequest request,
@@ -533,18 +547,18 @@ void StartPublisher(
 }
 
 void StartCheck(
-		not_null<Ui::GenericBox*> box,
+		not_null<SyncPage*> box,
 		SetupBoxState *state,
 		CheckFollowup followup,
 		const QString &prefix = QString());
 
-void ConfirmRecovery(not_null<Ui::GenericBox*> box, SetupBoxState *state) {
+void ConfirmRecovery(not_null<SyncPage*> box, SetupBoxState *state) {
 	if (!state->recovery || Busy(*state) || !SelectedAvailable(*state)) { return; }
 	const auto review = *state->recovery;
 	const auto origin = state->selectedSession;
 	const auto relink = review.plan.status == SyncAccountRecoveryStatus::RootRelink && !review.journalPresent;
 	const auto name = AccountLabel(origin.get());
-	box->uiShow()->showBox(Box([=](not_null<Ui::GenericBox*> confirm) {
+	box->push([=](not_null<SyncPage*> confirm) {
 		confirm->setTitle(rpl::single(relink ? tr::lng_purple_sync_relink(tr::now) : tr::lng_purple_sync_start_again(tr::now)));
 		confirm->addRow(object_ptr<Ui::FlatLabel>(confirm,
 			(relink ? tr::lng_purple_sync_relink_confirm(tr::now) : tr::lng_purple_sync_reset_confirm(tr::now)).arg(name), st::boxLabel));
@@ -563,11 +577,11 @@ void ConfirmRecovery(not_null<Ui::GenericBox*> box, SetupBoxState *state) {
 		}));
 		const auto cancel = confirm->addButton(tr::lng_cancel(), [=] { confirm->closeBox(); });
 		confirm->setFocusCallback([=] { cancel->setFocus(); });
-	}));
+	});
 }
 
 void PrepareApply(
-		not_null<Ui::GenericBox*> box,
+		not_null<SyncPage*> box,
 		SetupBoxState *state,
 		uint64_t generation,
 		Fn<void()> apply) {
@@ -611,7 +625,7 @@ void PrepareApply(
 }
 
 void RunAction(
-		not_null<Ui::GenericBox*> box,
+		not_null<SyncPage*> box,
 		SetupBoxState *state,
 		Action action,
 		bool prepared = false) {
@@ -705,7 +719,7 @@ void RunAction(
 }
 
 void ConfirmAction(
-		not_null<Ui::GenericBox*> box,
+		not_null<SyncPage*> box,
 		SetupBoxState *state,
 		Action action) {
 	if (!state->review) {
@@ -722,9 +736,9 @@ void ConfirmAction(
 		: (action == Action::Join && JoinsEmptyChat(*state))
 		? u"Join the selected sync chat? Nothing is sent now. "_q + SyncCloudDisclosureText()
 		: ConfirmText(action, *state->review);
-	box->uiShow()->showBox(Ui::MakeConfirmBox({
-		.text = Joined(text,
-			tr::lng_purple_chat_settings_disclosure(tr::now).arg(PublishDestination(*state))),
+	box->confirm({
+		.text = rpl::single(Joined(text,
+			tr::lng_purple_chat_settings_disclosure(tr::now).arg(PublishDestination(*state)))),
 		.confirmed = crl::guard(box, [=](Fn<void()> close) {
 			close();
 			if (!origin || origin.get() != state->selectedSession.get()
@@ -737,12 +751,12 @@ void ConfirmAction(
 				RunAction(box, state, action);
 			}
 		}),
-		.confirmText = SyncConfigBoxActionText(action),
-	}));
+		.confirmText = rpl::single(SyncConfigBoxActionText(action)),
+	});
 }
 
 void RunFirstUse(
-		not_null<Ui::GenericBox*> box,
+		not_null<SyncPage*> box,
 		SetupBoxState *state,
 		SyncFirstUseChoice choice) {
 	const auto session = state->selectedSession.get();
@@ -775,7 +789,7 @@ void RunFirstUse(
 }
 
 [[nodiscard]] bool FirstUse(
-		not_null<Ui::GenericBox*> box,
+		not_null<SyncPage*> box,
 		SetupBoxState *state,
 		const SyncAccountInventoryResult &inventory) {
 	const auto session = state->selectedSession.get();
@@ -798,7 +812,7 @@ void RunFirstUse(
 }
 
 void OnInventory(
-		not_null<Ui::GenericBox*> box,
+		not_null<SyncPage*> box,
 		SetupBoxState *state,
 		SyncAccountInventoryResult result,
 		CheckFollowup followup) {
@@ -855,7 +869,7 @@ void OnInventory(
 }
 
 void StartCheck(
-		not_null<Ui::GenericBox*> box,
+		not_null<SyncPage*> box,
 		SetupBoxState *state,
 		CheckFollowup followup,
 		const QString &prefix) {
@@ -927,7 +941,7 @@ void StartCheck(
 }
 
 void ApplyChoice(
-		not_null<Ui::GenericBox*> box,
+		not_null<SyncPage*> box,
 		SetupBoxState *state,
 		uint64_t generation,
 		std::optional<QString> key,
@@ -1024,7 +1038,7 @@ void ApplyChoice(
 	ReviewAgain(*state, prefix);
 }
 
-void OpenReview(not_null<Ui::GenericBox*> box, SetupBoxState *state) {
+void OpenReview(not_null<SyncPage*> box, SetupBoxState *state) {
 	if (!state->review || Busy(*state)) {
 		return;
 	}
@@ -1039,7 +1053,7 @@ void OpenReview(not_null<Ui::GenericBox*> box, SetupBoxState *state) {
 		SetStatus(*state, tr::lng_purple_transfer_unavailable(tr::now));
 		return;
 	}
-	box->uiShow()->showBox(Box(SyncConfigReviewBox, SyncConfigReviewBoxArgs{
+	box->pushPage(SyncConfigReviewBox, SyncConfigReviewBoxArgs{
 		.review = *state->review,
 		.accountCaption = AccountLabel(origin.get()),
 		.listNotes = CaptureOwnListPreviewNotes(origin.get()),
@@ -1054,11 +1068,11 @@ void OpenReview(not_null<Ui::GenericBox*> box, SetupBoxState *state) {
 				|| !ValidateAccountSettingsOpenTarget(origin.get(), *target)) { return; }
 			ApplyChoice(box, state, generation, std::move(key), chosen, false, SyncConfigChoiceMode::Merge);
 		}),
-	}));
+	});
 }
 
 [[nodiscard]] SyncHistoryReview HistoryReviewFor(
-		not_null<Ui::GenericBox*> box,
+		not_null<SyncPage*> box,
 		SetupBoxState *state) {
 	const auto origin = state->selectedSession;
 	const auto opening = origin ? AccountSettingsOpenTargetFor(origin.get(), SettingsOpenRole::Own) : std::nullopt;
@@ -1069,7 +1083,7 @@ void OpenReview(not_null<Ui::GenericBox*> box, SetupBoxState *state) {
 	});
 }
 
-void ConfirmUndo(not_null<Ui::GenericBox*> box, SetupBoxState *state) {
+void ConfirmUndo(not_null<SyncPage*> box, SetupBoxState *state) {
 	if (!LastUndoFor(*state) || Busy(*state) || !SelectedAvailable(*state)) { return; }
 	const auto undo = *LastUndoFor(*state);
 	const auto origin = state->selectedSession;
@@ -1080,7 +1094,7 @@ void ConfirmUndo(not_null<Ui::GenericBox*> box, SetupBoxState *state) {
 		return value.id == undo.historyId;
 	});
 	if (entry == entries.end()) { return; }
-	box->uiShow()->showBox(Box(SyncConfigHistoryEntryBox, access, *entry,
+	box->pushPage(SyncConfigHistoryEntryBox, access, *entry,
 		HistoryReviewFor(box, state),
 		crl::guard(box, [=](const SyncConfigHistoryEntry &entry, const AccountTransferReview &replacement) {
 			if (!origin || origin.get() != state->selectedSession.get() || Busy(*state)
@@ -1105,11 +1119,11 @@ void ConfirmUndo(not_null<Ui::GenericBox*> box, SetupBoxState *state) {
 				SetStatus(*state, SyncConfigRestoreText(result, entry));
 			}
 			return true;
-		}), Fn<void()>(), CaptureOwnListPreviewNotes(origin.get()), u"Undo"_q));
+		}), Fn<void()>(), CaptureOwnListPreviewNotes(origin.get()), u"Undo"_q);
 }
 
 [[nodiscard]] bool RestoreFromHistory(
-		not_null<Ui::GenericBox*> box,
+		not_null<SyncPage*> box,
 		SetupBoxState *state,
 		const SyncConfigHistoryEntry &entry,
 		const AccountTransferReview &replacement) {
@@ -1148,7 +1162,7 @@ void ConfirmUndo(not_null<Ui::GenericBox*> box, SetupBoxState *state) {
 	return true;
 }
 
-void RunCurrentAction(not_null<Ui::GenericBox*> box, SetupBoxState *state) {
+void RunCurrentAction(not_null<SyncPage*> box, SetupBoxState *state) {
 	if (!state->review || Busy(*state)) {
 		return;
 	} else if (!SelectedAvailable(*state)) {
@@ -1188,13 +1202,11 @@ void NoteAutomaticSyncApply(not_null<Main::Session*> session, const SyncConfigAp
 	}
 }
 
-void SyncSetupBox(not_null<Ui::GenericBox*> box) {
-	SyncSetupBoxForAccount(box, nullptr);
-}
-
-void SyncSetupBoxForAccount(not_null<Ui::GenericBox*> box, Main::Session *preferred) {
+void BuildSyncSetupPage(
+		not_null<SyncPage*> box,
+		Main::Session *preferred,
+		bool explicitJoin) {
 	box->setTitle(rpl::single(u"Sync across devices"_q));
-	box->setWidth(st::boxWideWidth);
 	const auto container = box->verticalLayout();
 	container->add(
 		object_ptr<Ui::FlatLabel>(
@@ -1204,7 +1216,7 @@ void SyncSetupBoxForAccount(not_null<Ui::GenericBox*> box, Main::Session *prefer
 		st::boxRowPadding);
 
 	const auto state = box->lifetime().make_state<SetupBoxState>();
-	state->explicitJoin = preferred != nullptr;
+	state->explicitJoin = explicitJoin;
 	SyncRequestChanges() | rpl::on_next([=](MTP::Instance *instance) {
 		const auto session = state->selectedSession.get();
 		if (session && &session->mtp() == instance && (state->publishing || state->running)) {
@@ -1218,22 +1230,14 @@ void SyncSetupBoxForAccount(not_null<Ui::GenericBox*> box, Main::Session *prefer
 	const auto &domain = Core::App().domain();
 	for (const auto &[index, account] : domain.accounts()) {
 		if (const auto session = account->maybeSession()) {
-			if (!preferred) {
+			if (!preferred || (!explicitJoin && session == preferred)) {
 				EnsureSyncChatResolved(session, true);
 			}
-			const auto choice = int(state->choices.size());
 			state->choices.push_back({
 				base::make_weak(account.get()),
 				base::make_weak(session),
 			});
-			container->add(
-				object_ptr<Ui::Radiobutton>(
-					container,
-					group,
-					choice,
-					AccountLabel(session),
-					st::defaultCheckbox),
-				st::boxRowPadding);
+
 		}
 	}
 
@@ -1246,15 +1250,41 @@ void SyncSetupBoxForAccount(not_null<Ui::GenericBox*> box, Main::Session *prefer
 		state->selectedIndex = index;
 		state->selectedAccount = state->choices[index].account;
 		state->selectedSession = state->choices[index].session;
-	} else if (state->choices.size() > 1) {
-		container->add(
-			object_ptr<Ui::FlatLabel>(
-				container,
-				u"Choose an account to check. No account is selected yet."_q,
-				st::boxDividerLabel),
-			st::boxRowPadding);
 	}
 
+	const auto chooseAccount = [=] {
+		box->push([=](not_null<SyncPage*> page) {
+			page->setTitle(rpl::single(u"Choose an account"_q));
+			page->setContext(QString(), QString());
+			for (auto i = 0; i != int(state->choices.size()); ++i) {
+				const auto session = state->choices[i].session.get();
+				if (!session) {
+					continue;
+				}
+				const auto button = ::Settings::AddButtonWithIcon(
+					page,
+					rpl::single(AccountLabel(session)),
+					st::settingsButtonNoIcon);
+				button->setClickedCallback([=] {
+					const auto choose = state->group;
+					const auto weak = QPointer(box.get());
+					page->closeBox();
+					if (weak) {
+						choose->setValue(i);
+					}
+				});
+			}
+			page->addButton(tr::lng_cancel(), [=] { page->closeBox(); });
+		});
+	};
+	if (state->choices.size() > 1) {
+		::Settings::AddButtonWithIcon(
+			container,
+			rpl::single(u"Choose an account"_q),
+			st::settingsButtonNoIcon)->setClickedCallback(chooseAccount);
+	}
+
+	const auto statusIndex = container->count();
 	const auto chatStatus = container->add(object_ptr<Ui::FlatLabel>(container,
 		QString(), st::boxLabel), st::boxRowPadding);
 	const auto chatButton = ::Settings::AddButtonWithIcon(container,
@@ -1263,6 +1293,7 @@ void SyncSetupBoxForAccount(not_null<Ui::GenericBox*> box, Main::Session *prefer
 		const auto session = state->selectedSession.get();
 		chatButton->setDisabled(!session || Busy(*state) || !SelectedAvailable(*state));
 		if (!session) {
+			box->setContext(QString(), QString());
 			chatStatus->setText(tr::lng_purple_chat_select_account(tr::now));
 			return;
 		}
@@ -1270,8 +1301,9 @@ void SyncSetupBoxForAccount(not_null<Ui::GenericBox*> box, Main::Session *prefer
 		const auto frame = magic
 			? SyncMagicFrameOf(magic->last(), magic->binding())
 			: SyncMagicFrame();
+		box->setContext(AccountLabel(session), SyncMagicChatCaption(session, frame));
 		chatStatus->setText(SyncMagicStatusText(session, frame));
-		ShowSyncMagicProblemOnce(session, box->uiShow());
+		AcknowledgeSyncMagicProblem(session, frame);
 	};
 	SyncChatStatusChanges() | rpl::on_next([=](Main::Session*) {
 		updateChat();
@@ -1281,11 +1313,11 @@ void SyncSetupBoxForAccount(not_null<Ui::GenericBox*> box, Main::Session *prefer
 			return;
 		}
 		const auto origin = state->selectedSession;
-		const auto weak = QPointer<Ui::GenericBox>(box.get());
-		box->uiShow()->showBox(Box(SyncMagicChatBox, origin.get(), [=] {
+		const auto weak = QPointer<SyncPage>(box.get());
+		box->pushPage(BuildSyncMagicPage, origin.get(), [=] {
 			return weak && origin && state->selectedSession.get() == origin.get()
 				&& SelectedAvailable(*state) && !Busy(*state);
-		}));
+		});
 	});
 	updateChat();
 
@@ -1316,7 +1348,17 @@ void SyncSetupBoxForAccount(not_null<Ui::GenericBox*> box, Main::Session *prefer
 	updateAutomatic();
 	state->refreshAuxiliary = [=] { updateAutomatic(); updateChat(); };
 
-	state->status = container->add(
+	state->activity = container->insert(
+		statusIndex,
+		object_ptr<Ui::FlatLabel>(
+			container,
+			u"●  "_q + SyncPanel::ActivityText(state->selectedIndex < 0
+				? SyncPanel::Activity::ChooseAccount
+				: SyncPanel::Activity::Ready),
+			st::boxLabel),
+		st::boxRowPadding);
+	state->status = container->insert(
+		statusIndex + 1,
 		object_ptr<Ui::FlatLabel>(
 			container,
 			state->choices.empty()
@@ -1378,7 +1420,7 @@ void SyncSetupBoxForAccount(not_null<Ui::GenericBox*> box, Main::Session *prefer
 		const auto origin = state->selectedSession;
 		const auto target = AccountSyncInspectionTarget(origin.get());
 		if (!target) { return; }
-		box->uiShow()->showBox(Box(
+		box->pushPage(
 			SyncConfigHistoryBox,
 			AccountSyncHistoryAccess(state->selectedSession.get(), *target),
 			HistoryReviewFor(box, state),
@@ -1387,7 +1429,7 @@ void SyncSetupBoxForAccount(not_null<Ui::GenericBox*> box, Main::Session *prefer
 				return origin && live == origin.get() && ValidateAccountSyncTarget(live, *target)
 					&& RestoreFromHistory(box, state, entry, replacement);
 			}),
-			CaptureOwnListPreviewNotes(state->selectedSession.get())));
+			CaptureOwnListPreviewNotes(state->selectedSession.get()));
 	});
 
 	group->setChangedCallback([=](int value) {
@@ -1445,6 +1487,13 @@ void SyncSetupBoxForAccount(not_null<Ui::GenericBox*> box, Main::Session *prefer
 		}
 	});
 	RefreshButtons(*state);
+	if (state->selectedIndex < 0 && state->choices.size() > 1) {
+		crl::on_main(box, [=] {
+			if (state->selectedIndex < 0 && box->isVisible()) {
+				chooseAccount();
+			}
+		});
+	}
 	if (state->explicitJoin && state->selectedSession.get() == preferred) {
 		crl::on_main(box, [=] {
 			if (state->selectedSession.get() == preferred && !Busy(*state)) {
@@ -1486,6 +1535,26 @@ void SyncSetupBoxForAccount(not_null<Ui::GenericBox*> box, Main::Session *prefer
 			state->publisher->Cancel();
 		}
 	}, box->lifetime());
+}
+
+void SyncSetupBox(not_null<Ui::GenericBox*> box) {
+	SyncPage::Show(box, [](not_null<SyncPage*> page) {
+		BuildSyncSetupPage(page, nullptr, false);
+	});
+}
+
+void SyncSetupBoxForAccount(not_null<Ui::GenericBox*> box, Main::Session *preferred) {
+	SyncPage::Show(box, [=](not_null<SyncPage*> page) {
+		BuildSyncSetupPage(page, preferred, preferred != nullptr);
+	});
+}
+
+void SyncSetupBoxAtAccount(
+		not_null<Ui::GenericBox*> box,
+		not_null<Main::Session*> preferred) {
+	SyncPage::Show(box, [=](not_null<SyncPage*> page) {
+		BuildSyncSetupPage(page, preferred.get(), false);
+	});
 }
 
 } // namespace Purple

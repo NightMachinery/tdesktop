@@ -12,11 +12,21 @@ the wait belongs to Work Mode UI actions on the initiating device. A changed
 capture cancels pending local work. See [Work Mode waits](work_mode_wait.md).
 
 For the account-backed sync flow for settings and future playlists, see
-[account_sync_plan.md](account_sync_plan.md). Desktop's **Sync across devices**
-box offers manual review and a separate automatic switch for each account. **Check Saved Messages**
-reads every sync record in that account's Saved Messages, reviews them against
-the local file and this device's sync state, and shows one status line with at
-most one next step:
+[account_sync_plan.md](account_sync_plan.md). Open **Sync across devices** in
+**Settings → Purple → Accounts, files & sync** or choose **Settings sync** in
+Customize. The panel keeps the account and sync chat visible as you review,
+change the destination, or open History. Automatic sync is set per account.
+
+Use arrows or j/k to move and Return to activate. Escape or q goes back. In
+**Use another chat**, click the field or press i, a or slash to filter. Escape
+returns to the rows with the query intact. Press Escape again to clear the
+query, then once more to go back. The footer shows available keys. With modal
+shortcuts off, use the field, arrow keys, Return, Tab and Escape.
+
+**Check sync chat** reads the selected destination, reviews its records against
+the local file and this device's sync state, and shows the result above the
+available actions. A wait includes the next retry time when Telegram supplies
+it. Review, confirmation, and history use the same panel.
 
 - **Publish settings** when the sync space has no settings records yet. It
   checks again, confirms with the cloud disclosure, and sends this device's

@@ -449,6 +449,9 @@ PRIVATE
     purple/purple_sync_write_gate.h
     purple/purple_sync_local_store.cpp
     purple/purple_sync_local_store.h
+    purple/purple_sync_panel.cpp
+    purple/purple_sync_panel.h
+    purple/purple_sync_panel_state.h
     purple/purple_sync_review_box.cpp
     purple/purple_sync_review_box.h
     purple/purple_sync_merge.cpp

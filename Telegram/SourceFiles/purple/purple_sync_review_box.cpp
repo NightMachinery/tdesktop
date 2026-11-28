@@ -7,8 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "purple/purple_sync_review_box.h"
 
+#include "purple/purple_sync_panel.h"
+
 #include "lang/lang_keys.h"
 #include "purple/purple_config.h"
+#include "purple/purple_settings_review_display.h"
 #include "purple/purple_sync_config_text.h"
 #include "purple/purple_sync_merge.h"
 #include "settings/settings_common.h"
@@ -85,6 +88,7 @@ Ui::FlatLabel *AddLabel(
 [[nodiscard]] ChangePreview AddChangePreview(
 		not_null<Ui::VerticalLayout*> container,
 		AccountListPreviewNotes listNotes) {
+	const auto effects = container->add(object_ptr<Ui::VerticalLayout>(container));
 	const auto summary = AddLabel(container, QString());
 	const auto toggle = container->add(
 		object_ptr<Ui::LinkButton>(container, u"Show lines"_q),
@@ -108,9 +112,47 @@ Ui::FlatLabel *AddLabel(
 	});
 	return [=](const QByteArray &before, const QByteArray &after) {
 		state->diff = DiffConfigText(before, after);
-		auto changes = SyncConfigChangeLines(
-			SummarizeConfigChange(before, after),
-			state->diff);
+		const auto detail = SummarizeConfigChange(before, after);
+		effects->clear();
+		auto changes = std::vector<QString>();
+		if (!detail.parsed || detail.entries.empty()) {
+			changes = SyncConfigChangeLines(detail, state->diff);
+		} else {
+			const auto flattened = SettingsReviewDisplay::Flatten(detail);
+			auto remaining = 0;
+			auto shown = 0;
+			for (const auto &[address, labels] : flattened) {
+				for (const auto &[label, values] : labels) {
+					for (const auto &value : values) {
+						if (shown == kSyncConfigSummaryLimit) {
+							++remaining;
+							continue;
+						}
+						++shown;
+						const auto heading = AddLabel(effects, QString());
+						heading->setMarkedText(tr::bold(SettingsReviewDisplay::Heading(
+							address, label, labels.size() > 1)));
+						heading->setBreakEverywhere(true);
+						const auto previous = AddLabel(effects, u"− "_q
+							+ SettingsReviewDisplay::Value(value.before));
+						const auto next = AddLabel(effects, u"+ "_q
+							+ SettingsReviewDisplay::Value(value.after));
+						previous->setBreakEverywhere(true);
+						next->setBreakEverywhere(true);
+						const auto colors = [=] {
+							const auto ink = SettingsReviewDisplay::InkFor(st::boxBg->c);
+							previous->setTextColorOverride(ink.removed);
+							next->setTextColorOverride(ink.added);
+						};
+						colors();
+						style::PaletteChanged() | rpl::on_next(colors, previous->lifetime());
+					}
+				}
+			}
+			if (remaining) {
+				changes.push_back(u"and %1 more"_q.arg(remaining));
+			}
+		}
 		if (listNotes) {
 			const auto notes = listNotes(before, after);
 			if (!notes.isEmpty()) { changes.push_back(notes); }
@@ -193,12 +235,11 @@ void SelectReviewOption(not_null<ReviewBoxState*> state, int index) {
 }
 
 void ConfirmSettingsMerge(
-		not_null<Ui::GenericBox*> box,
+		not_null<SyncPage*> box,
 		AccountTransferReview replacement,
 		AccountListPreviewNotes listNotes,
 		Fn<void(AccountTransferReview)> apply) {
 	box->setTitle(rpl::single(u"Review merged settings"_q));
-	box->setWidth(st::boxWideWidth);
 	const auto container = box->verticalLayout();
 	AddLabel(container, replacement.destination.file.path);
 	AddLabel(container, u"Apply saves the merged file on this device. The original file, "
@@ -220,7 +261,7 @@ void ConfirmSettingsMerge(
 }
 
 void SettingsMergeBox(
-		not_null<Ui::GenericBox*> box,
+		not_null<SyncPage*> box,
 		SyncMergeReview review,
 		QString device,
 		AccountTransferReview replacement,
@@ -229,7 +270,6 @@ void SettingsMergeBox(
 	using Choice = SyncMergeChoice;
 	using Kind = SyncMergeDifference::Kind;
 	box->setTitle(rpl::single(u"Merge settings with %1"_q.arg(device)));
-	box->setWidth(st::boxWideWidth);
 	const auto container = box->verticalLayout();
 	AddLabel(container, u"Shared values are kept. Choose the values and list items to keep."_q);
 	const auto choices = box->lifetime().make_state<std::vector<Choice>>(
@@ -287,12 +327,12 @@ void SettingsMergeBox(
 			status->setText(tr::lng_purple_transfer_unavailable(tr::now));
 			return;
 		}
-		box->uiShow()->showBox(Box(ConfirmSettingsMerge, std::move(proposed), listNotes,
+		box->pushPage(ConfirmSettingsMerge, std::move(proposed), listNotes,
 			crl::guard(box, [=](AccountTransferReview confirmed) {
 				const auto done = apply;
 				box->closeBox();
 				done(std::move(confirmed));
-			})), Ui::LayerOption::KeepOther);
+			}));
 	});
 	const auto cancel = box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
 	box->setFocusCallback([=] { cancel->setFocus(); });
@@ -301,7 +341,7 @@ void SettingsMergeBox(
 } // namespace
 
 void SyncConfigHistoryEntryBox(
-		not_null<Ui::GenericBox*> box,
+		not_null<SyncPage*> box,
 		SyncHistoryAccess access,
 		SyncConfigHistoryEntry entry,
 		SyncHistoryReview review,
@@ -310,7 +350,6 @@ void SyncConfigHistoryEntryBox(
 		AccountListPreviewNotes listNotes,
 		QString confirmText) {
 	box->setTitle(rpl::single(u"Saved settings"_q));
-	box->setWidth(st::boxWideWidth);
 	const auto container = box->verticalLayout();
 	AddLabel(container, SyncConfigHistoryRowText(entry));
 	const auto text = entry.existed ? ReadSyncConfigHistory(access, entry.id) : std::nullopt;
@@ -343,7 +382,7 @@ void SyncConfigHistoryEntryBox(
 }
 
 void SyncConfigReviewBox(
-		not_null<Ui::GenericBox*> box,
+		not_null<SyncPage*> box,
 		SyncConfigReviewBoxArgs args) {
 	const auto state = box->lifetime().make_state<ReviewBoxState>();
 	state->review = std::move(args.review);
@@ -361,7 +400,6 @@ void SyncConfigReviewBox(
 		: review.bound
 		? u"Choose settings"_q
 		: u"Join sync"_q));
-	box->setWidth(st::boxWideWidth);
 	const auto container = box->verticalLayout();
 	AddLabel(container, args.accountCaption);
 	AddLabel(container, state->replacement.context.role == ConfigImpactFileRole::Global
@@ -420,11 +458,11 @@ void SyncConfigReviewBox(
 				? ReviewSyncMerge(state->review.local.text, record->text)
 				: std::nullopt;
 			if (!mergeReview) {
-				box->uiShow()->showToast(u"These settings have no mergeable differences, "
+				state->compare->setText(u"These settings have no mergeable differences, "
 					"use different schemas, or have too many differences to review."_q);
 				return;
 			}
-			box->uiShow()->showBox(Box(SettingsMergeBox, *mergeReview,
+			box->pushPage(SettingsMergeBox, *mergeReview,
 				SyncDeviceName(*record), state->replacement, listNotes,
 				crl::guard(box, [=](AccountTransferReview confirmed) {
 					const auto done = merge;
@@ -432,7 +470,7 @@ void SyncConfigReviewBox(
 					state->done = true;
 					box->closeBox();
 					done(source, std::move(confirmed));
-				})), Ui::LayerOption::KeepOther);
+				}));
 		});
 	}
 	state->newer = AddHiddenLabel(
@@ -471,13 +509,12 @@ void SyncConfigReviewBox(
 }
 
 void SyncConfigHistoryBox(
-		not_null<Ui::GenericBox*> box,
+		not_null<SyncPage*> box,
 		SyncHistoryAccess access,
 		SyncHistoryReview review,
 		SyncHistoryRestore restore,
 		AccountListPreviewNotes listNotes) {
 	box->setTitle(rpl::single(u"Settings History"_q));
-	box->setWidth(st::boxWideWidth);
 	const auto container = box->verticalLayout();
 	AddLabel(container, u"Copies of settings.toml kept before sync, a "
 		"restore or an undo replaced it, newest first. Up to 30 are "
@@ -494,7 +531,7 @@ void SyncConfigHistoryBox(
 			rpl::single(SyncConfigHistoryRowText(entry)),
 			st::settingsButtonNoIcon);
 		row->setClickedCallback([=] {
-			box->uiShow()->showBox(Box(
+			box->pushPage(
 				SyncConfigHistoryEntryBox,
 				access,
 				entry,
@@ -502,7 +539,7 @@ void SyncConfigHistoryBox(
 				restore,
 				closeList,
 				listNotes,
-				u"Restore"_q));
+				u"Restore"_q);
 		});
 	}
 	box->addButton(tr::lng_close(), [=] { box->closeBox(); });
