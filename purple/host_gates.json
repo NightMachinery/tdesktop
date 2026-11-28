@@ -14,6 +14,7 @@
       "--music-index": "purple/test_music_index.cpp"
     },
     "purple/test_cases.py": {
+      "delete-mine": "Telegram/SourceFiles/purple/tests/delete_mine_cases.cpp",
       "chat-palette": "Telegram/SourceFiles/purple/tests/chat_palette_cases.cpp",
       "sync-merge": "Telegram/SourceFiles/purple/tests/sync_merge_cases.cpp",
       "copy-article": "Telegram/SourceFiles/purple/tests/copy_article_cases.cpp",
@@ -60,6 +61,22 @@
     }
   },
   "gates": [
+    {
+      "name": "cases-delete-mine",
+      "driver": "purple/test_cases.py",
+      "compiles": true,
+      "args": [
+        "--build-dir",
+        "{build}",
+        "--case",
+        "delete-mine",
+        "--output-dir",
+        "{out}"
+      ],
+      "fixtures": [
+        "Telegram/SourceFiles/purple/tests/delete_mine_cases.cpp"
+      ]
+    },
     {
       "name": "test_privacy_canvas",
       "driver": "purple/test_privacy_screen.sh",

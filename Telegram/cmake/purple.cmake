@@ -319,6 +319,10 @@ PRIVATE
     purple/hooks/round_recording.h
     purple/purple_recording_dock.cpp
     purple/purple_recording_dock_model.h
+    purple/purple_delete_mine.cpp
+    purple/purple_delete_mine.h
+    purple/purple_delete_mine_plan.h
+    purple/purple_delete_mine_ui.cpp
     purple/hooks/recording.h
     purple/purple_recording_settings.cpp
     purple/purple_recording_settings.h

@@ -1,0 +1,6 @@
+using "ui/basic.style";
+
+purpleDeleteMineStripHeight: 40px;
+purpleDeleteMineAvatarSize: 26px;
+purpleDeleteMineStripInset: 8px;
+purpleDeleteMineProgressLine: 2px;

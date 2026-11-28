@@ -1,0 +1,81 @@
+#include "purple/purple_delete_mine_plan.h"
+
+#include <cstdio>
+#include <numeric>
+
+int main() {
+	using namespace Purple;
+	auto checks = 0;
+	auto failures = 0;
+	const auto check = [&](bool passed, const char *label) {
+		++checks;
+		if (!passed) {
+			++failures;
+			std::printf("FAIL %s\n", label);
+		}
+	};
+
+	constexpr auto kNow = 1795881600;
+	constexpr auto kDay = 86400;
+	const auto all = DeleteMinePresetRange(DeleteMinePreset::All, kNow).value();
+	check(all.all(), "All time uses neither date limit");
+	for (const auto &[preset, days] : std::array{
+			std::pair(DeleteMinePreset::Day, 1),
+			std::pair(DeleteMinePreset::Week, 7),
+			std::pair(DeleteMinePreset::Month, 30),
+		}) {
+		const auto range = DeleteMinePresetRange(preset, kNow).value();
+		check(range.contains(kNow), "current second included");
+		check(!range.contains(kNow + 1), "next second excluded");
+		check(range.contains(kNow - days * kDay), "first second included");
+		check(!range.contains(kNow - days * kDay - 1), "preceding second excluded");
+	}
+
+	const auto zone = QTimeZone("Europe/Berlin");
+	const auto spring = QDate(2026, 3, 29);
+	const auto autumn = QDate(2026, 10, 25);
+	const auto start = int(spring.startOfDay(zone).toSecsSinceEpoch());
+	const auto end = int(spring.addDays(1).startOfDay(zone).toSecsSinceEpoch());
+	const auto day = DeleteMineCustomRange(spring, spring, zone).value();
+	check(day.contains(start) && !day.contains(start - 1), "local midnight begins range");
+	check(day.contains(end - 1) && !day.contains(end), "next local midnight ends range");
+	check(day.before - day.after - 1 == 23 * 3600, "spring day is 23 hours");
+	const auto fallback = DeleteMineCustomRange(autumn, autumn, zone).value();
+	check(fallback.before - fallback.after - 1 == 25 * 3600, "autumn day is 25 hours");
+	check(!DeleteMineCustomRange(autumn, spring, zone), "date order is validated");
+	check(!DeleteMineCustomRange({}, spring, zone), "invalid date is rejected");
+	check(!DeleteMineCustomRange(QDate(2039, 1, 1), QDate(2039, 1, 1), zone),
+		"unrepresentable MTProto time is rejected");
+
+	check(ChooseDeleteMinePath(false, true, all) == DeleteMinePath::GroupBatch,
+		"basic group admin uses revoking batches");
+	check(ChooseDeleteMinePath(false, false, day) == DeleteMinePath::GroupBatch,
+		"basic group member uses revoking batches");
+	check(ChooseDeleteMinePath(true, true, all) == DeleteMinePath::ChannelAdmin,
+		"all-time supergroup admin uses participant history");
+	check(ChooseDeleteMinePath(true, true, day) == DeleteMinePath::ChannelBatch,
+		"date-limited supergroup admin uses batches");
+	check(ChooseDeleteMinePath(true, false, all) == DeleteMinePath::ChannelBatch,
+		"supergroup member uses batches");
+
+	auto ids = std::vector<int>(201);
+	std::iota(ids.begin(), ids.end(), 1);
+	const auto batches = DeleteMineBatches(ids);
+	check(batches.size() == 3, "201 IDs produce three batches");
+	check(batches[0].size() == 100 && batches[1].size() == 100 && batches[2].size() == 1,
+		"request batches follow the 100-ID limit");
+	check(batches[0].front() == 1 && batches[1].front() == 101 && batches[2].front() == 201,
+		"batches cover the original order");
+	check(DeleteMineBatches({}).empty(), "empty page produces no writes");
+	const auto halves = SplitDeleteMineBatch({ 1, 2, 3, 4, 5 });
+	check(halves[0] == std::vector<int>{ 1, 2 } && halves[1] == std::vector<int>{ 3, 4, 5 },
+		"failed request splits into two disjoint retries");
+	constexpr auto kLongWait = qint64(std::numeric_limits<int>::max()) + 1000;
+	check(DeleteMineTimerSlice(kLongWait) == std::numeric_limits<int>::max(),
+		"long flood waits fit the timer's supported interval");
+	check(DeleteMineTimerSlice(4000) == 4000, "ordinary flood waits keep their interval");
+	check(DeleteMineTimerSlice(-1) == 0, "overdue timers can resume the request");
+
+	std::printf("DELETE_MINE_CHECKS=%d FAILURES=%d\n", checks, failures);
+	return failures ? 1 : 0;
+}

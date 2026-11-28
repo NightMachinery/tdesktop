@@ -106,7 +106,7 @@ with at most four strokes per chord:
     preview, `b s` scheduled, `b d` calendar, `b u` attach files, `b w`
     wallpaper toggle, `b t` switch topic, `b T` unread topics, `b n`/`b N`
     next/previous topic, `b l` last topic, `b c` new topic or bot message,
-    `b h` topic list).
+    `b h` topic list, `b D` [Delete my messages](delete_my_messages.md)).
   - `SPC o`: open views (`o s` Settings, `o S` Saved Messages, `o a` Archive,
     `o c` Contacts, `o p` Calls, `o d` Downloads, `o m` Main Menu, `o u` Music,
     `o l` Playlists).
@@ -127,7 +127,8 @@ with at most four strokes per chord:
     shortcuts, `h r` reload `keys.edn`).
 - **Localleader (`,` and `SPC m`):**
   - In a chat or topic (`:chat`): `, i` info, `, m` menu, `, p` pinned, `, s`
-    scheduled, `, d` calendar, `, a` attach, `, r` reply hint, `, e` edit hint,
+    scheduled, `, d` calendar, `, D` delete my messages, `, a` attach,
+    `, r` reply hint, `, e` edit hint,
     2-stroke shared media (`, v` media, `, u` music, `, f` files, `, l` links,
     `, o` voice/round, `, g` GIFs, `, q` polls), and topic commands (`, t`
     switch topic, `, T` unread topics, `, n`/`N` next/prev topic, `, b` last

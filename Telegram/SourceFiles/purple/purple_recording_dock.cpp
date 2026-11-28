@@ -3,6 +3,7 @@
 
 #include "purple/hooks/media_recording_capture.h"
 #include "purple/purple_config.h"
+#include "purple/purple_delete_mine.h"
 #include "purple/purple_recording.h"
 #include "purple/purple_recording_dock_model.h"
 #include "purple/purple_recording_store.h"
@@ -724,20 +725,30 @@ bool SendPinnedRecording(not_null<const HistoryView::Controls::VoiceRecordBar*> 
 	return true;
 }
 
-void AttachRecordingStrip(not_null<Ui::RpWidget*> parent, Fn<void()> relayout) {
-	new Strip(parent, std::move(relayout));
+void AttachActivityDock(
+		not_null<Ui::RpWidget*> parent,
+		not_null<Window::SessionController*> controller,
+		Fn<void()> relayout) {
+	new Strip(parent, relayout);
+	AttachDeleteMineStrip(parent, controller, std::move(relayout));
 }
 
-int RecordingStripHeight(not_null<const Ui::RpWidget*> parent) {
+int ActivityDockHeight(not_null<const Ui::RpWidget*> parent) {
 	const auto strip = FindStrip(parent);
-	return strip && !strip->isHidden() ? style::ConvertScale(40) : 0;
+	const auto recording = strip && !strip->isHidden() ? style::ConvertScale(40) : 0;
+	return recording + DeleteMineStripHeight(parent);
 }
 
-void PlaceRecordingStrip(not_null<Ui::RpWidget*> parent, int left, int top, int width) {
+void PlaceActivityDock(not_null<Ui::RpWidget*> parent, int left, int top, int width) {
 	if (const auto strip = FindStrip(parent)) {
-		strip->setGeometry(left, top, width, style::ConvertScale(40));
+		const auto height = style::ConvertScale(40);
+		strip->setGeometry(left, top, width, height);
 		strip->raise();
+		if (!strip->isHidden()) {
+			top += height;
+		}
 	}
+	PlaceDeleteMineStrip(parent, left, top, width);
 }
 
 } // namespace Purple

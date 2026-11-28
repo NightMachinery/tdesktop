@@ -4,6 +4,7 @@
 
 class MainWidget;
 namespace Ui { class RpWidget; }
+namespace Window { class SessionController; }
 namespace HistoryView::Controls { class VoiceRecordBar; struct VoiceToSend; }
 
 namespace Purple {
@@ -39,9 +40,12 @@ void BindRecordingLock(not_null<HistoryView::Controls::VoiceRecordBar*> bar, con
 void ToggleRoundRecordingPause(not_null<HistoryView::Controls::VoiceRecordBar*> bar);
 void RestoreFloatingRecording(not_null<HistoryView::Controls::VoiceRecordBar*> bar);
 [[nodiscard]] bool SendPinnedRecording(not_null<const HistoryView::Controls::VoiceRecordBar*> bar, const HistoryView::Controls::VoiceToSend &data);
-void AttachRecordingStrip(not_null<Ui::RpWidget*> parent, Fn<void()> relayout);
-[[nodiscard]] int RecordingStripHeight(not_null<const Ui::RpWidget*> parent);
-void PlaceRecordingStrip(
+void AttachActivityDock(
+	not_null<Ui::RpWidget*> parent,
+	not_null<Window::SessionController*> controller,
+	Fn<void()> relayout);
+[[nodiscard]] int ActivityDockHeight(not_null<const Ui::RpWidget*> parent);
+void PlaceActivityDock(
 	not_null<Ui::RpWidget*> parent,
 	int left,
 	int top,

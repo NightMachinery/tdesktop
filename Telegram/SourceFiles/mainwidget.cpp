@@ -289,7 +289,7 @@ MainWidget::MainWidget(
 	: nullptr)
 , _playerPlaylist(this, _controller)
 , _changelogs(Core::Changelogs::Create(&controller->session())) {
-	Purple::AttachRecordingStrip(this, [=] { updateControlsGeometry(); });
+	Purple::AttachActivityDock(this, _controller, [=] { updateControlsGeometry(); });
 	Purple::MusicHideChatsValue() | rpl::skip(1)
 		| rpl::on_next([=] { updateControlsGeometry(); }, lifetime());
 	if (_dialogs) {
@@ -2555,7 +2555,7 @@ void MainWidget::paintEvent(QPaintEvent *e) {
 
 int MainWidget::getMainSectionTop() const {
 	const auto playerHeight = _musicHidesSongPlayer ? 0 : _playerHeight;
-	return _callTopBarHeight + _exportTopBarHeight + playerHeight + Purple::RecordingStripHeight(this);
+	return _callTopBarHeight + _exportTopBarHeight + playerHeight + Purple::ActivityDockHeight(this);
 }
 
 int MainWidget::getThirdSectionTop() const {
@@ -2757,7 +2757,7 @@ void MainWidget::updateControlsGeometry() {
 			_player->resizeToWidth(dialogsWidth);
 			_player->moveToLeft(0, _callTopBarHeight + _exportTopBarHeight);
 		}
-		Purple::PlaceRecordingStrip(this, 0, _callTopBarHeight + _exportTopBarHeight + playerHeight, dialogsWidth);
+		Purple::PlaceActivityDock(this, 0, _callTopBarHeight + _exportTopBarHeight + playerHeight, dialogsWidth);
 		const auto mainSectionGeometry = QRect(
 			0,
 			mainSectionTop,
@@ -2822,7 +2822,7 @@ void MainWidget::updateControlsGeometry() {
 				dialogsWidth,
 				_callTopBarHeight + _exportTopBarHeight);
 		}
-		Purple::PlaceRecordingStrip(this, dialogsWidth, _callTopBarHeight + _exportTopBarHeight + playerHeight, mainSectionWidth);
+		Purple::PlaceActivityDock(this, dialogsWidth, _callTopBarHeight + _exportTopBarHeight + playerHeight, mainSectionWidth);
 		_history->setGeometryWithTopMoved(QRect(
 			dialogsWidth,
 			mainSectionTop,

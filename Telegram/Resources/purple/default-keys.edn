@@ -111,6 +111,7 @@
   "SPC b v" :preview-chat
   "SPC b s" :open-scheduled-messages
   "SPC b d" :history-open-calendar
+  "SPC b D" :delete-my-messages
   "SPC b u" :attach-files
   "SPC b w" :chat-backgrounds-visibility-toggle
   "SPC b t" :topic-palette
@@ -180,6 +181,7 @@
   "p" :open-pinned-messages
   "s" :open-scheduled-messages
   "d" :history-open-calendar
+  "D" :delete-my-messages
   "a" :attach-files
   "r" :message-hint-reply
   "e" :message-hint-edit

@@ -57,7 +57,7 @@ DOCK_HOOKS = [
     ('history/history_widget.cpp', 'bool HistoryWidget::preventsClose(', 'Purple::TryDockRecording('),
     ('history/view/controls/history_view_compose_controls.cpp', 'bool ComposeControls::preventsClose(', 'Purple::TryDockRecording('),
     ('history/view/controls/history_view_voice_record_bar.cpp', 'void VoiceRecordBar::startRecording()', 'Purple::PreventRecordingStart('),
-    ('mainwidget.cpp', 'int MainWidget::getMainSectionTop()', 'Purple::RecordingStripHeight('),
+    ('mainwidget.cpp', 'int MainWidget::getMainSectionTop()', 'Purple::ActivityDockHeight('),
     ('ui/controls/round_video_recorder.cpp', 'void RoundVideoRecorder::setup()', 'Purple::RoundRecorderFloats('),
     ('ui/controls/round_video_recorder.cpp', 'void RoundVideoRecorder::setup()', 'Purple::PaintRoundRecorder('),
 ]

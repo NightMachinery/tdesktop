@@ -64,6 +64,7 @@
 #include "purple/purple_music_section.h"
 #include "purple/purple_music_widgets.h"
 #include "purple/purple_chat_music.h"
+#include "purple/purple_delete_mine.h"
 #include "purple/purple_playlist_song_list.h"
 #include "purple/purple_notices.h"
 #include "purple/purple_peek_controls.h"
@@ -504,6 +505,8 @@ enum class Action {
 	OpenPinnedMessages,
 	AttachFiles,
 	OpenChatMenu,
+	DeleteMine,
+	CancelDeleteMine,
 	PreviewChat,
 	TogglePlayback,
 	StopPlayback,
@@ -769,6 +772,12 @@ const Command kCommands[] = {
 	{ Action::OpenChatMenu, "open-chat-menu", "chat", "Needs chat list or open chat",
 		"options actions context conversation",
 		[] { return tr::lng_shortcuts_show_chat_menu(tr::now); } },
+	{ Action::DeleteMine, "delete-my-messages", "chat", "Needs an open group",
+		"purge own group messages date range for everyone",
+		[] { return tr::lng_purple_delete_mine_title(tr::now); } },
+	{ Action::CancelDeleteMine, "cancel-deletion", "chat", "Needs an active deletion",
+		"stop deleting messages progress",
+		[] { return tr::lng_purple_delete_mine_cancel(tr::now); } },
 	{ Action::PreviewChat, "preview-chat", "chats", "J/K to pick a chat first",
 		"peek quick view conversation",
 		[] { return tr::lng_shortcuts_show_chat_preview(tr::now); } },
@@ -2006,6 +2015,9 @@ bool Available(Action action, const Target &target) {
 		return target.controller && Diagnostics::CanManage(&target.controller->window());
 	case Action::OpenScheduled: return target.chatActions;
 	case Action::OpenChatMenu: return target.list || target.chatActions;
+	case Action::DeleteMine: return CanDeleteMine(target.chat.peer());
+	case Action::CancelDeleteMine: return target.controller
+		&& DeleteMineCurrent(&target.controller->session()).active();
 	case Action::TogglePlayback:
 	case Action::StopPlayback:
 	case Action::PreviousTrack:
@@ -5056,6 +5068,14 @@ void Keys::dispatch(Action action, const Target &target, int count, ScrollPress 
 		break;
 	case Action::OpenChatMenu:
 		launch(Native::ShowChatMenu);
+		break;
+	case Action::DeleteMine:
+		clearPrefix();
+		ShowDeleteMine(current, target.chat.peer());
+		break;
+	case Action::CancelDeleteMine:
+		clearPrefix();
+		CancelDeleteMine(&current->session());
 		break;
 	case Action::TogglePlayback:
 		launch(Native::MediaPlayPause);

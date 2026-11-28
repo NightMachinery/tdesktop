@@ -20,6 +20,11 @@ from voice_queue_fixture import voice_queue_include
 
 CORE = 'purple_core'
 CASES = {
+    'delete-mine': {
+        'program': 'delete_mine_cases.cpp',
+        'units': [],
+        'frameworks': ['QtCore'],
+    },
     'chat-palette': {
         'program': 'chat_palette_cases.cpp',
         'units': [],

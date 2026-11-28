@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_top_bar_widget.h"
+#include "purple/purple_delete_mine.h"
 #include "purple/purple_keys.h"
 #include "purple/purple_last_seen_ui.h"
 
@@ -412,6 +413,7 @@ void TopBarWidget::showPeerMenu() {
 		_menu->addAction(label, [=] { Purple::ToggleZenChatList(_controller); });
 	}
 	Window::FillDialogsEntryMenu(_controller, _activeChat, addAction);
+	Purple::AddDeleteMineMenuAction(_controller, _activeChat, _menu);
 	if (_menu->empty()) {
 		closeMenu();
 	} else if (_narrowRatio > 0.) {

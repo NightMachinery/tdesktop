@@ -51,7 +51,7 @@ the numbers.
   is temporary. Each layout pass refreshes the modal status segments from
   the live widget bounds and divider positions.
 - `history/view/history_view_top_bar_widget.cpp`: adds the Zen chat list action
-  to the chat header menu.
+  and passes the live header menu to the Delete my messages action hook.
 - `window/window_adaptive.*`: uses normal bubble and date alignment in
   fullscreen. The measured layout still controls the availability of the
   saved adaptive setting.
@@ -1802,9 +1802,10 @@ consume typed text. Both history and topic compose implementations use the same
 compose activity hook. Their send contexts are frozen before capture starts and
 remain frozen after native handback.
 
-`mainwidget.cpp` attaches the recording strip, adds its height to the existing
-bar stack, and places it in both column layouts. Decisions and widget creation
-live in `purple_recording_dock.cpp`.
+`mainwidget.cpp` attaches the activity dock, adds its height to the existing
+bar stack, and places it in both column layouts.
+`purple_recording_dock.cpp` stacks the Delete my messages strip below any
+docked recording.
 
 `ui/controls/round_video_recorder.cpp` adds one geometry guard and two painting
 calls into `purple/hooks/round_recording.h`. Geometry alone cannot shrink the
