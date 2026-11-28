@@ -247,9 +247,16 @@ bool SyncPageHost::eventFilter(QObject *watch, QEvent *event) {
 	const auto page = active();
 	const auto widget = qobject_cast<QWidget*>(watch);
 	if (!page || !widget || (widget != _box.get() && widget != page
-		&& !page->isAncestorOf(widget))
-		|| !_box->isBoxShown()
-		|| QApplication::activePopupWidget()
+		&& !page->isAncestorOf(widget))) {
+		return false;
+	}
+	if (event->type() == QEvent::Show) {
+		if (const auto button = dynamic_cast<Ui::AbstractButton*>(widget)) {
+			button->setFocusPolicy(Qt::StrongFocus);
+		}
+		return false;
+	}
+	if (!_box->isBoxShown() || QApplication::activePopupWidget()
 		|| !_box->isActiveWindow()) {
 		return false;
 	}

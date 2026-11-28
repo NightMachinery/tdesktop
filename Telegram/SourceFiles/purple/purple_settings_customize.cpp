@@ -584,7 +584,9 @@ private:
 			}
 		});
 		CustomizeLook::AppendAction(layout, weather);
-		const auto sync = Button(_browser, u"Settings sync"_q);
+		const auto sync = Button(_browser, u"Settings sync"_q,
+			ModalKeysEnabled() ? u"Shift+S"_q : QString());
+		_syncButton = sync;
 		sync->installEventFilter(this);
 		connect(sync, &QPushButton::clicked, this, [this] {
 			if (!visibleContent() || !_window) {
@@ -948,11 +950,14 @@ private:
 
 	void changePanel(bool reverse) {
 		const auto focus = QApplication::focusWidget();
-		const auto index = focus == _tree || focus == _filter ? 0 : (focus == _inspector ? 1 : 2);
-		const auto next = (index + (reverse ? 2 : 1)) % 3;
+		const auto index = focus == _tree || focus == _filter ? 0
+			: focus == _inspector ? 1
+			: focus == _syncButton ? 3 : 2;
+		const auto next = (index + (reverse ? 3 : 1)) % 4;
 		if (next == 0) _tree->setFocus();
 		else if (next == 1) _inspector->setFocus();
-		else (_edit->isEnabled() ? _edit : _help)->setFocus();
+		else if (next == 2) (_edit->isEnabled() ? _edit : _help)->setFocus();
+		else _syncButton->setFocus();
 	}
 
 	void editShortcut(int key) {
@@ -1096,6 +1101,10 @@ private:
 			return true;
 		}
 		if (key == Qt::Key_F6) { if (once()) changePanel(mods.testFlag(Qt::ShiftModifier)); return true; }
+		if (object == _syncButton && enter && !mods) {
+			if (once()) _syncButton->click();
+			return true;
+		}
 		if (key == Qt::Key_Tab && !mods && object == _inspector) {
 			if (once()) _tree->setFocus();
 			return true;
@@ -1126,6 +1135,7 @@ private:
 		else if (key == Qt::Key_U && !mods) { if (once()) undo(); }
 		else if (key == Qt::Key_D && !mods) { if (once()) showReview(); }
 		else if (key == Qt::Key_A && mods == Qt::ShiftModifier) { if (once()) showAccounts(); }
+		else if (key == Qt::Key_S && mods == Qt::ShiftModifier) { if (once()) _syncButton->click(); }
 		else if (key == Qt::Key_Q && !mods) { if (once()) back(); }
 		else if (((key == Qt::Key_Y || key == Qt::Key_T || key == Qt::Key_Minus) && !mods)
 			|| (key == Qt::Key_Plus && (!mods || mods == Qt::ShiftModifier))) {
@@ -2272,6 +2282,7 @@ private:
 	QPushButton *_reset;
 	QPushButton *_undo;
 	QPushButton *_reviewButton;
+	QPushButton *_syncButton = nullptr;
 	QPushButton *_help;
 	QVBoxLayout *_sheetLayout;
 	SettingsEditorOpening _opening;

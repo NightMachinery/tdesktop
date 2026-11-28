@@ -278,10 +278,14 @@ def inspect(values):
     require('sync-customize-origin', 'if (!visibleContent() || !_window)' in customize
         and '&owner->session() == _session.get()' in customize
         and 'Box(SyncSetupBoxAtAccount, &owner->session())' in customize)
+    require('sync-customize-keyboard', 'object == _syncButton && enter && !mods' in customize
+        and 'key == Qt::Key_S && mods == Qt::ShiftModifier' in customize
+        and 'else _syncButton->setFocus();' in customize)
     return failures
 
 assert not inspect(files), inspect(files)
 negative = [
+    ('purple_settings_customize.cpp', 'object == _syncButton && enter && !mods', 'false', 'sync-customize-keyboard'),
     ('purple_sync_panel.cpp', '!page->isAncestorOf(widget)', 'false', 'sync-panel-input-scope'),
     ('purple_sync_panel.cpp', 'AllowModalLayerKey(*key, page, motion)', 'true', 'sync-panel-repeat-admission'),
     ('purple_sync_panel.cpp', 'button->property(kFilterChoice).toBool()', 'true', 'sync-filter-empty-activation'),

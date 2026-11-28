@@ -9,6 +9,7 @@
 #include "data/data_folder.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
+#include "data/data_user.h"
 #include "dialogs/dialogs_indexed_list.h"
 #include "dialogs/dialogs_main_list.h"
 #include "history/history.h"
@@ -355,52 +356,53 @@ void BuildSyncMagicPage(
 		container,
 		tr::lng_purple_magic_check(),
 		st::settingsButtonNoIcon);
-	const auto open = ::Settings::AddButtonWithIcon(
-		container,
-		tr::lng_purple_magic_open(),
-		st::settingsButtonNoIcon);
-	const auto listed = box->addRow(object_ptr<Ui::Checkbox>(
+	const auto wrapped = [=](rpl::producer<QString> text) {
+		return container->add(object_ptr<Ui::SlideWrap<Ui::SettingsButton>>(
+			container,
+			::Settings::CreateButtonWithIcon(
+				container,
+				std::move(text),
+				st::settingsButtonNoIcon)));
+	};
+	const auto openRow = wrapped(tr::lng_purple_magic_open());
+	const auto listedRow = container->add(object_ptr<Ui::SlideWrap<Ui::Checkbox>>(
 		box,
-		tr::lng_purple_magic_listed(tr::now),
-		false));
-	const auto listedAbout = box->addRow(object_ptr<Ui::FlatLabel>(
+		object_ptr<Ui::Checkbox>(box, tr::lng_purple_magic_listed(tr::now), false),
+		st::boxRowPadding));
+	const auto listed = listedRow->entity();
+	const auto listedAbout = container->add(object_ptr<Ui::SlideWrap<Ui::FlatLabel>>(
 		box,
-		tr::lng_purple_magic_listed_about(tr::now),
-		st::boxDividerLabel));
+		object_ptr<Ui::FlatLabel>(
+			box,
+			tr::lng_purple_magic_listed_about(tr::now),
+			st::boxDividerLabel),
+		st::boxRowPadding));
 	const auto choose = ::Settings::AddButtonWithIcon(
 		container,
 		tr::lng_purple_magic_choose(),
 		st::settingsButtonNoIcon);
-	const auto useDefault = ::Settings::AddButtonWithIcon(
-		container,
-		tr::lng_purple_magic_use_default(),
-		st::settingsButtonNoIcon);
-	const auto join = ::Settings::AddButtonWithIcon(
-		container,
-		tr::lng_purple_magic_join(),
-		st::settingsButtonNoIcon);
+	const auto useDefault = wrapped(tr::lng_purple_magic_use_default());
+	const auto join = wrapped(tr::lng_purple_magic_join());
 
 	const auto update = [=] {
-		if (!live()) {
-			status->setText(tr::lng_purple_chat_select_account(tr::now));
-			for (const auto button : { check, open, choose, useDefault, join }) {
-				button->setDisabled(true);
-			}
-			listed->setEnabled(false);
-			return;
-		}
-		const auto frame = FrameOf(session);
-		status->setText(SyncMagicStatusText(session, frame));
-		check->setDisabled(false);
-		choose->setDisabled(false);
-		open->setVisible(frame.canOpen());
-		listed->setVisible(frame.canList());
-		listedAbout->setVisible(frame.canList());
-		listed->setEnabled(true);
+		const auto available = live();
+		const auto frame = available ? FrameOf(session) : SyncMagicFrame();
+		box->setContext(available ? session->user()->name() : QString(),
+			available ? SyncMagicChatCaption(session, frame) : QString());
+		status->setText(available
+			? SyncMagicStatusText(session, frame)
+			: tr::lng_purple_chat_select_account(tr::now));
+		check->setDisabled(!available);
+		choose->setDisabled(!available);
+		openRow->toggle(available && frame.canOpen(), anim::type::instant);
+		listedRow->toggle(available && frame.canList(), anim::type::instant);
+		listedAbout->toggle(available && frame.canList(), anim::type::instant);
 		listed->setChecked(frame.listed, Ui::Checkbox::NotifyAboutChange::DontNotify);
-		useDefault->setVisible(frame.canUseDefault());
-		join->setVisible(frame.canJoin());
-		AcknowledgeSyncMagicProblem(session, frame);
+		useDefault->toggle(available && frame.canUseDefault(), anim::type::instant);
+		join->toggle(available && frame.canJoin(), anim::type::instant);
+		if (available) {
+			AcknowledgeSyncMagicProblem(session, frame);
+		}
 	};
 	const auto edited = [=](SyncMagicResult result) {
 		if (result.kind == SyncMagicResult::Kind::Unavailable && live()) {
@@ -413,7 +415,7 @@ void BuildSyncMagicPage(
 			SyncMagicLookup(session, SyncMagicTrigger::Manual, true);
 		}
 	});
-	open->setClickedCallback([=] {
+	openRow->entity()->setClickedCallback([=] {
 		const auto frame = FrameOf(session);
 		if (live() && frame.canOpen() && !OpenChat(session, *frame.chat)) {
 			status->setText(tr::lng_purple_magic_open_failed(tr::now));
@@ -442,12 +444,12 @@ void BuildSyncMagicPage(
 			}
 		});
 	});
-	useDefault->setClickedCallback([=] {
+	useDefault->entity()->setClickedCallback([=] {
 		if (const auto magic = live() ? SyncMagicChatOf(session) : nullptr) {
 			magic->useDefault(crl::guard(box, edited));
 		}
 	});
-	join->setClickedCallback([=] {
+	join->entity()->setClickedCallback([=] {
 		if (!live()) {
 			return;
 		}

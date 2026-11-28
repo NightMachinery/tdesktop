@@ -14,7 +14,9 @@ capture cancels pending local work. See [Work Mode waits](work_mode_wait.md).
 For the account-backed sync flow for settings and future playlists, see
 [account_sync_plan.md](account_sync_plan.md). Open **Sync across devices** in
 **Settings → Purple → Accounts, files & sync** or choose **Settings sync** in
-Customize. The panel keeps the account and sync chat visible as you review,
+Customize. From the settings tree, Shift+S opens Settings sync with modal
+shortcuts on. F6 can also move focus to the Settings sync button, where
+Return opens it. The panel keeps the account and sync chat visible as you review,
 change the destination, or open History. Automatic sync is set per account.
 
 Use arrows or j/k to move and Return to activate. Escape or q goes back. In
