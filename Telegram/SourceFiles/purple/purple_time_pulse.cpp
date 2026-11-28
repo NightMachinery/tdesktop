@@ -68,8 +68,8 @@ Window::Controller *ActiveWindow() {
 QString ElapsedLabel(Clock::Milliseconds elapsed) {
 	const auto seconds = elapsed / 1000;
 	return (seconds >= 60)
-		? tr::lng_purple_time_pulse_minutes(tr::now, lt_count, seconds / 60)
-		: tr::lng_purple_time_pulse_seconds(tr::now, lt_count, seconds);
+		? tr::lng_duration_minsec_minutes(tr::now, lt_count, seconds / 60)
+		: tr::lng_duration_minsec_seconds(tr::now, lt_count, seconds);
 }
 
 QString PreviewLabel(TimePulseLevel level) {
