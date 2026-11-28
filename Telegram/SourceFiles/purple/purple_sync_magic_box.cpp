@@ -30,6 +30,7 @@
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
 #include "styles/style_layers.h"
+#include "styles/style_purple_sync_panel.h"
 
 #include <QtCore/QLocale>
 
@@ -97,7 +98,7 @@ void ChooseChatBox(
 	};
 	const auto filter = box->add(object_ptr<Ui::InputField>(
 		box,
-		st::defaultInputField,
+		st::purpleSyncChatFilter,
 		Ui::InputField::Mode::SingleLine,
 		rpl::single(ModalKeysEnabled())
 			| rpl::then(ModalKeysEnabledChanges())

@@ -28,3 +28,15 @@ purpleSyncBox: Box(defaultBox) {
 	shadowIgnoreTopSkip: true;
 	shadowIgnoreBottomSkip: true;
 }
+
+purpleSyncChatFilter: InputField(defaultInputField) {
+	textBg: windowBgOver;
+	textBgActive: windowBgOver;
+	textMargins: margins(12px, 9px, 12px, 6px);
+	placeholderShift: 0px;
+	placeholderScale: 0.0;
+	borderRadius: 6px;
+	borderActive: 1px;
+	heightMin: 36px;
+	heightMax: 36px;
+}
