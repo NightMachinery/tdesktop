@@ -25,7 +25,7 @@ returns to the rows with the query intact. Press Escape again to clear the
 query, then once more to go back. The footer shows available keys. With modal
 shortcuts off, use the field, arrow keys, Return, Tab and Escape.
 
-**Check sync chat** reads the selected destination, reviews its records against
+**Check now** reads the selected destination, reviews its records against
 the local file and this device's sync state, and shows the result above the
 available actions. A wait includes the next retry time when Telegram supplies
 it. Review, confirmation, and history use the same panel.
@@ -736,3 +736,11 @@ and stream moves remain separate work.
 
 Typed read/download routes and chat-scoped ledger guards are documented in
 [typed sync-chat I/O](sync_chat_io.md).
+
+In Settings sync, use `j`/`k` or the arrows to move, Return to open,
+and Escape to leave. With modal input on, `c` checks, `s` opens the sync
+chat page, `a` toggles automatic sync, `p` reviews an available publish,
+`h` opens Settings history and `r` opens an available incoming review.
+Return or Space also toggles the Automatic sync row. Use `?` for About
+settings sync, including what gets sent to Telegram. In the destination
+picker, Escape returns to the list, clears the filter, then goes back.

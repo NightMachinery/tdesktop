@@ -255,7 +255,7 @@ docs/purple/upstream_hooks.md.
 "lng_purple_sync_first_failed_publish" = "This device's settings could not be sent to the sync chat, so nothing was changed. Check the sync chat again.";
 "lng_purple_sync_first_failed" = "Setting up sync did not finish. Check the sync chat again.";
 
-"lng_purple_auto_description" = "Settings sync through this account's sync chat. Check sync chat reviews the selected account. Automatic sync is off by default. When enabled, safe updates apply with History and saved changes publish after a fresh check. Conflicts, losses and account-link problems wait for your review. Settings can contain chat IDs and names; the sync chat is a Telegram cloud chat readable by your signed-in sessions. state.toml stays local.";
+"lng_purple_auto_description" = "Settings sync through this account's sync chat. Check now reviews the selected account. Automatic sync is off by default. When enabled, safe updates apply with History and saved changes publish after a fresh check. Conflicts, losses and account-link problems wait for your review. Settings can contain chat IDs and names; the sync chat is a Telegram cloud chat readable by your signed-in sessions. state.toml stays local.";
 "lng_purple_auto_enable" = "Automatically sync this account's settings";
 "lng_purple_auto_select" = "Select an account to see automatic sync.";
 "lng_purple_auto_owner" = "Choose which account owns settings.toml first.";
@@ -264,10 +264,10 @@ docs/purple/upstream_hooks.md.
 "lng_purple_auto_stopped" = "Automatic sync stopped after repeated failures. The next activation or save can try again.";
 "lng_purple_auto_retry" = "Automatic sync is waiting to retry. New changes join the existing retry.";
 "lng_purple_auto_chat" = "Sync chat not resolved. Check this account manually.";
-"lng_purple_auto_review" = "Automatic sync needs attention. Check sync chat to review the account, file or conflicting versions.";
+"lng_purple_auto_review" = "Automatic sync needs attention. Use Check now to review the account, file or conflicting versions.";
 "lng_purple_auto_running" = "Automatic sync is checking this account.";
 "lng_purple_auto_first_wait" = "Automatic sync is waiting for a device with your settings.";
-"lng_purple_auto_first_ask" = "Automatic sync needs one choice: open Sync across devices and choose the synced settings or this device's.";
+"lng_purple_auto_first_ask" = "Automatic sync needs one choice: open Settings sync and choose the synced settings or this device's.";
 "lng_purple_auto_ready" = "Automatic sync is on. Safe updates and saved changes sync on activation or save.";
 "lng_purple_auto_remote" = "another device";
 
@@ -486,7 +486,7 @@ docs/purple/upstream_hooks.md.
 "lng_purple_chat_check_failed" = "The check could not finish safely. Posting stays held. Reopen Sync chat after checking again.";
 "lng_purple_chat_original_readers" = "When you chose this chat: %1 other members and %2 other admins.";
 "lng_purple_chat_unknown_count" = "unknown";
-"lng_purple_chat_check_again" = "Check sync chat again";
+"lng_purple_chat_check_again" = "Check now";
 "lng_purple_chat_update_required" = "A newer Purple chose a sync chat. Update Purple before posting.";
 
 "lng_purple_sync_telegram_wait" = "Telegram asked to wait. Retrying at %1.";

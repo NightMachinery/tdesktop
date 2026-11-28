@@ -274,6 +274,18 @@ def inspect(values):
         and '(key->isAutoRepeat() && !motion)' in panel)
     require('sync-filter-empty-activation', 'visibleActions(keyContext(ModalKeysEnabled()).editing)' in panel
         and 'button->property(kFilterChoice).toBool()' in panel)
+    overview = values['purple_sync_setup_box.cpp'].split('void BuildSyncSetupPage(', 1)[1]
+    require('sync-overview-no-duplicate-body', 'Ui::Checkbox' not in overview
+        and 'lng_close()' not in overview
+        and overview.index('box->addStatus()') < overview.index('Review incoming settings')
+        < overview.index('u"Check now"')
+        and overview.index('u"About settings sync"') < overview.index('lng_purple_auto_description'))
+    require('sync-overview-check-and-publish-fences', 'StartCheck(box, state, CheckFollowup::None)' in overview
+        and 'state->publish = box->addButton' in overview
+        and 'RunCurrentAction(box, state);' in overview
+        and 'state.publish->setDisabled(!canPublish);' in values['purple_sync_setup_box.cpp'])
+    require('sync-row-shortcuts-only-visible-enabled', 'page->shortcut(SyncPanel::RowShortcut(' in panel
+        and 'for (const auto button : visibleActions())' in panel)
     customize = values['purple_settings_customize.cpp'].split('const auto sync = Button', 1)[-1]
     require('sync-customize-origin', 'if (!visibleContent() || !_window)' in customize
         and '&owner->session() == _session.get()' in customize
@@ -285,6 +297,8 @@ def inspect(values):
 
 assert not inspect(files), inspect(files)
 negative = [
+    ('purple_sync_setup_box.cpp', 'state.publish->setDisabled(!canPublish);', 'state.publish->setDisabled(false);', 'sync-overview-check-and-publish-fences'),
+    ('purple_sync_panel.cpp', 'page->shortcut(SyncPanel::RowShortcut(', 'Shortcut(SyncPanel::RowShortcut(', 'sync-row-shortcuts-only-visible-enabled'),
     ('purple_settings_customize.cpp', 'object == _syncButton && enter && !mods', 'false', 'sync-customize-keyboard'),
     ('purple_sync_panel.cpp', '!page->isAncestorOf(widget)', 'false', 'sync-panel-input-scope'),
     ('purple_sync_panel.cpp', 'AllowModalLayerKey(*key, page, motion)', 'true', 'sync-panel-repeat-admission'),

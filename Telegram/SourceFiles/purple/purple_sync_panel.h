@@ -1,9 +1,11 @@
 #pragma once
 
 #include "purple/purple_sync_panel_state.h"
+#include "ui/abstract_button.h"
 #include "ui/wrap/vertical_layout.h"
 
 #include <QtCore/QPointer>
+#include <optional>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -13,13 +15,60 @@ class AbstractButton;
 class FlatLabel;
 class GenericBox;
 class InputField;
-class RoundButton;
+template <typename Widget> class SlideWrap;
 class Show;
 } // namespace Ui
 
 namespace Purple {
 
 class SyncPageHost;
+
+class SyncRow final : public Ui::AbstractButton {
+public:
+	SyncRow(QWidget *parent, rpl::producer<QString> label, QChar key, QString subtitle);
+	void setValue(QString value);
+	void setLabel(QString label);
+	void setShown(bool shown);
+	[[nodiscard]] bool shown() const;
+	void setSelected(bool selected);
+	void setKeyVisible(bool visible);
+	[[nodiscard]] QChar shortcut() const;
+
+protected:
+	int resizeGetHeight(int width) override;
+	void paintEvent(QPaintEvent *event) override;
+	void onStateChanged(State was, StateChangeSource source) override;
+
+private:
+	friend class SyncPage;
+	void refreshAccessibility();
+
+	Ui::SlideWrap<SyncRow> *_wrap = nullptr;
+	QString _label;
+	QString _subtitle;
+	QString _value;
+	QChar _shortcut;
+	bool _selected = false;
+	bool _keyVisible = false;
+};
+
+class SyncStatus final : public Ui::RpWidget {
+public:
+	explicit SyncStatus(QWidget *parent);
+	void setState(SyncPanel::Activity state);
+	void setText(QString text);
+	[[nodiscard]] const QString &text() const;
+
+protected:
+	int resizeGetHeight(int width) override;
+	void paintEvent(QPaintEvent *event) override;
+
+private:
+	void refresh();
+
+	SyncPanel::Activity _state = SyncPanel::Activity::Ready;
+	QString _detail;
+};
 
 class SyncPage final : public Ui::VerticalLayout {
 public:
@@ -29,6 +78,9 @@ public:
 		rpl::producer<QString> text;
 		Fn<void(Fn<void()>)> confirmed;
 		rpl::producer<QString> confirmText;
+		QString title;
+		std::optional<SyncPanel::Activity> activity;
+		QString detail;
 	};
 
 	SyncPage(QWidget *parent, not_null<SyncPageHost*> panel);
@@ -55,6 +107,9 @@ public:
 	void markFilterChoice(not_null<Ui::AbstractButton*> button);
 	void refreshFilterSelection();
 	void select(not_null<Ui::AbstractButton*> button);
+	void prefer(not_null<Ui::AbstractButton*> button);
+	void setFooter(QString enter, QString escape, QString shortcuts = {});
+	SyncStatus *addStatus();
 	[[nodiscard]] std::shared_ptr<Ui::Show> uiShow();
 	[[nodiscard]] rpl::producer<> boxClosing() const;
 	[[nodiscard]] not_null<Ui::VerticalLayout*> verticalLayout() { return this; }
@@ -62,7 +117,11 @@ public:
 	Widget *addRow(object_ptr<Widget> &&child) {
 		return add(std::move(child), rowMargins());
 	}
-	Ui::RoundButton *addButton(rpl::producer<QString> text, Fn<void()> click);
+	SyncRow *addButton(
+		rpl::producer<QString> text,
+		Fn<void()> click,
+		QChar shortcut = {},
+		QString subtitle = {});
 
 private:
 	friend class SyncPageHost;
@@ -72,12 +131,16 @@ private:
 	[[nodiscard]] std::vector<Ui::AbstractButton*> visibleActions(bool filterChoices = false) const;
 	void moveSelection(int step);
 	void activate();
+	[[nodiscard]] SyncRow *shortcut(QChar key) const;
 	void focusPage();
 
 	const not_null<SyncPageHost*> _panel;
-	const not_null<Ui::FlatLabel*> _context;
 	QString _title;
-	QString _contextText;
+	QString _account;
+	QString _destination;
+	QString _enter = u"open"_q;
+	QString _escape = u"back"_q;
+	QString _shortcuts;
 	QPointer<Ui::AbstractButton> _selected;
 	QPointer<Ui::InputField> _filter;
 	Fn<void()> _focus;

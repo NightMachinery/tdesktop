@@ -23,7 +23,6 @@ class SyncPage;
 
 struct SyncConfigReviewBoxArgs {
 	SyncConfigReview review;
-	QString accountCaption;
 	AccountListPreviewNotes listNotes;
 	AccountTransferReview replacement;
 	Fn<void(std::optional<QString>, AccountTransferReview)> choose;

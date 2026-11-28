@@ -14,14 +14,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "purple/purple_settings_review_display.h"
 #include "purple/purple_sync_config_text.h"
 #include "purple/purple_sync_merge.h"
-#include "settings/settings_common.h"
-#include "ui/boxes/confirm_box.h"
-#include "ui/layers/generic_box.h"
-#include "ui/layers/show.h"
 #include "ui/text/text_utilities.h"
 #include "ui/vertical_list.h"
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/checkbox.h"
 #include "ui/widgets/labels.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
@@ -29,7 +23,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QStringList>
 
 #include "styles/style_layers.h"
-#include "styles/style_settings.h"
 #include "styles/style_widgets.h"
 
 #include <memory>
@@ -51,14 +44,14 @@ struct ReviewBoxState {
 	AccountTransferReview replacement;
 	std::vector<SyncConfigChoice> choices;
 	Ui::FlatLabel *impact = nullptr;
-	Ui::RoundButton *apply = nullptr;
+	SyncRow *apply = nullptr;
 	std::vector<std::optional<QString>> keys;
 	rpl::variable<QString> confirmText;
 	ChangePreview preview;
 	Ui::FlatLabel *compare = nullptr;
 	Ui::SlideWrap<Ui::FlatLabel> *newer = nullptr;
 	Ui::SlideWrap<Ui::FlatLabel> *disclosure = nullptr;
-	Ui::SlideWrap<Ui::LinkButton> *merge = nullptr;
+	SyncRow *merge = nullptr;
 	int selected = -1;
 	bool done = false;
 };
@@ -86,13 +79,11 @@ Ui::FlatLabel *AddLabel(
 }
 
 [[nodiscard]] ChangePreview AddChangePreview(
-		not_null<Ui::VerticalLayout*> container,
+		not_null<SyncPage*> container,
 		AccountListPreviewNotes listNotes) {
 	const auto effects = container->add(object_ptr<Ui::VerticalLayout>(container));
 	const auto summary = AddLabel(container, QString());
-	const auto toggle = container->add(
-		object_ptr<Ui::LinkButton>(container, u"Show lines"_q),
-		st::boxRowPadding);
+	const auto toggle = container->addButton(rpl::single(u"Show lines"_q), nullptr);
 	const auto wrap = AddHiddenLabel(container, QString(), st::boxLabel);
 	const auto lines = wrap->entity();
 	lines->setSelectable(true);
@@ -106,7 +97,7 @@ Ui::FlatLabel *AddLabel(
 	};
 	toggle->setClickedCallback([=] {
 		state->shown = !state->shown;
-		toggle->setText(state->shown ? u"Hide lines"_q : u"Show lines"_q);
+		toggle->setLabel(state->shown ? u"Hide lines"_q : u"Show lines"_q);
 		refreshLines();
 		wrap->toggle(state->shown, anim::type::instant);
 	});
@@ -181,7 +172,7 @@ void SelectReviewOption(not_null<ReviewBoxState*> state, int index) {
 	const auto key = state->keys[index];
 	const auto record = key ? OfferedRecord(review, *key) : nullptr;
 	if (state->merge) {
-		state->merge->toggle(record && !record->newerSchema, anim::type::instant);
+		state->merge->setShown(record && !record->newerSchema);
 	}
 	if (key) {
 		state->compare->setText(update
@@ -240,6 +231,7 @@ void ConfirmSettingsMerge(
 		AccountListPreviewNotes listNotes,
 		Fn<void(AccountTransferReview)> apply) {
 	box->setTitle(rpl::single(u"Review merged settings"_q));
+	box->setFooter(u"select"_q, u"cancel"_q);
 	const auto container = box->verticalLayout();
 	AddLabel(container, replacement.destination.file.path);
 	AddLabel(container, u"Apply saves the merged file on this device. The original file, "
@@ -248,15 +240,15 @@ void ConfirmSettingsMerge(
 		AddLabel(container, tr::lng_purple_transfer_global_warning(tr::now));
 	}
 	AddLabel(container, ConfigImpactDisplayText(replacement.impact));
-	AddChangePreview(container, std::move(listNotes))(
+	AddChangePreview(box, std::move(listNotes))(
 		replacement.context.current.text, replacement.impact.proposedText);
+	const auto cancel = box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
 	box->addButton(rpl::single(u"Apply merge"_q), [=] {
 		const auto done = apply;
 		auto confirmed = replacement;
 		box->closeBox();
 		done(std::move(confirmed));
 	});
-	const auto cancel = box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
 	box->setFocusCallback([=] { cancel->setFocus(); });
 }
 
@@ -270,6 +262,7 @@ void SettingsMergeBox(
 	using Choice = SyncMergeChoice;
 	using Kind = SyncMergeDifference::Kind;
 	box->setTitle(rpl::single(u"Merge settings with %1"_q.arg(device)));
+	box->setFooter(u"select"_q, u"cancel"_q);
 	const auto container = box->verticalLayout();
 	AddLabel(container, u"Shared values are kept. Choose the values and list items to keep."_q);
 	const auto choices = box->lifetime().make_state<std::vector<Choice>>(
@@ -286,18 +279,26 @@ void SettingsMergeBox(
 		}
 		if (row.kind == Kind::Addition) {
 			(*choices)[i] = Choice::Keep;
-			const auto keep = container->add(object_ptr<Ui::Checkbox>(
-				container, u"Keep this value"_q, true), st::boxRowPadding);
-			keep->checkedChanges() | rpl::on_next([=](bool checked) {
-				(*choices)[i] = checked ? Choice::Keep : Choice::Drop;
-			}, keep->lifetime());
+			const auto row = box->lifetime().make_state<SyncRow*>(nullptr);
+			const auto keep = box->addButton(rpl::single(u"Keep this value"_q), [=] {
+				auto &choice = (*choices)[i];
+				choice = choice == Choice::Keep ? Choice::Drop : Choice::Keep;
+				(*row)->setValue(choice == Choice::Keep ? u"On"_q : u"Off"_q);
+			});
+			*row = keep;
+			keep->setValue(u"On"_q);
 			continue;
 		}
 		const auto order = (row.kind == Kind::Order);
-		const auto group = std::make_shared<Ui::RadiobuttonGroup>(-1);
+		const auto rows = box->lifetime().make_state<std::vector<std::pair<Choice, SyncRow*>>>();
 		const auto add = [&](Choice value, const QString &label) {
-			container->add(object_ptr<Ui::Radiobutton>(
-				container, group, int(value), label, st::defaultCheckbox), st::boxRowPadding);
+			const auto option = box->addButton(rpl::single(label), [=] {
+				(*choices)[i] = value;
+				for (const auto &[key, button] : *rows) {
+					button->setValue(key == value ? u"Selected"_q : QString());
+				}
+			});
+			rows->emplace_back(value, option);
 		};
 		add(Choice::Local, order ? u"Use this device's order"_q : u"Use this device's value"_q);
 		add(Choice::Remote, order ? u"Use %1's order"_q.arg(device) : u"Use %1's value"_q.arg(device));
@@ -305,9 +306,8 @@ void SettingsMergeBox(
 			add(Choice::Drop, u"Drop this setting"_q);
 		} else {
 			(*choices)[i] = Choice::Local;
-			group->setValue(int(Choice::Local));
+			rows->front().second->setValue(u"Selected"_q);
 		}
-		group->setChangedCallback([=](int value) { (*choices)[i] = Choice(value); });
 	}
 	const auto status = AddLabel(container, QString());
 	box->addButton(rpl::single(u"Review merge"_q), [=] {
@@ -350,6 +350,7 @@ void SyncConfigHistoryEntryBox(
 		AccountListPreviewNotes listNotes,
 		QString confirmText) {
 	box->setTitle(rpl::single(u"Saved settings"_q));
+	box->setFooter(u"select"_q, u"cancel"_q);
 	const auto container = box->verticalLayout();
 	AddLabel(container, SyncConfigHistoryRowText(entry));
 	const auto text = entry.existed ? ReadSyncConfigHistory(access, entry.id) : std::nullopt;
@@ -368,7 +369,7 @@ void SyncConfigHistoryEntryBox(
 		if (replacement->usingGood) {
 			AddLabel(container, tr::lng_purple_transfer_good(tr::now));
 		}
-		const auto preview = AddChangePreview(container, listNotes);
+		const auto preview = AddChangePreview(box, listNotes);
 		preview(replacement->context.current.text, *text);
 		box->addButton(rpl::single(confirmText), [=] {
 			if (access.valid && access.valid() && restore && restore(entry, *replacement)) {
@@ -394,14 +395,16 @@ void SyncConfigReviewBox(
 		? nullptr
 		: FindSyncConfigHeadRecord(review, review.plan.offered.front());
 	box->setTitle(rpl::single(update
-		? u"Update from %1"_q.arg(first
-			? SyncDeviceName(*first)
-			: u"another device"_q)
+		? u"Review incoming settings"_q
 		: review.bound
 		? u"Choose settings"_q
 		: u"Join sync"_q));
 	const auto container = box->verticalLayout();
-	AddLabel(container, args.accountCaption);
+	box->setFooter(u"select"_q, u"cancel"_q);
+	if (update && first) {
+		AddLabel(container, u"%1 · changed %2"_q.arg(
+			SyncDeviceName(*first), SyncRecordTimeText(first->at)), st::boxDividerLabel);
+	}
 	AddLabel(container, state->replacement.context.role == ConfigImpactFileRole::Global
 		? tr::lng_purple_transfer_global_role(tr::now) : tr::lng_purple_transfer_own_role(tr::now));
 	AddLabel(container, state->replacement.destination.file.path);
@@ -428,27 +431,23 @@ void SyncConfigReviewBox(
 	if (state->keys.empty()) {
 		AddLabel(container, u"Nothing can be chosen from this check. Check "
 			"again."_q);
-		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 		return;
 	}
-	const auto group = std::make_shared<Ui::RadiobuttonGroup>(-1);
+	const auto rows = box->lifetime().make_state<std::vector<SyncRow*>>();
 	for (auto i = 0; i != int(labels.size()); ++i) {
-		container->add(object_ptr<Ui::Radiobutton>(container, group, i,
-			labels[i], st::defaultCheckbox), st::boxRowPadding);
+		rows->push_back(box->addButton(rpl::single(labels[i]), [=] {
+			for (auto j = 0; j != int(rows->size()); ++j) {
+				(*rows)[j]->setValue(j == i ? u"Selected"_q : QString());
+			}
+			SelectReviewOption(state, i);
+		}));
 	}
-	group->setChangedCallback([=](int value) {
-		if (value >= 0 && value < int(state->keys.size())) { SelectReviewOption(state, value); }
-	});
 	Ui::AddSkip(container);
 	state->compare = AddLabel(container, QString());
-	state->preview = AddChangePreview(container, args.listNotes);
+	state->preview = AddChangePreview(box, args.listNotes);
 	if (!update && args.merge && review.local.status == SyncSettingsFileStatus::Present
 		&& !review.local.usingLastGood) {
-		state->merge = container->add(object_ptr<Ui::SlideWrap<Ui::LinkButton>>(
-			container, object_ptr<Ui::LinkButton>(container, u"Merge with this device"_q)),
-			st::boxRowPadding);
-		state->merge->hide(anim::type::instant);
-		state->merge->entity()->setClickedCallback([=, merge = std::move(args.merge), listNotes = std::move(args.listNotes)] {
+		state->merge = box->addButton(rpl::single(u"Merge with this device"_q), [=, merge = std::move(args.merge), listNotes = std::move(args.listNotes)] {
 			if (state->selected < 0 || state->done) {
 				return;
 			}
@@ -472,6 +471,7 @@ void SyncConfigReviewBox(
 					done(source, std::move(confirmed));
 				}));
 		});
+		state->merge->setShown(false);
 	}
 	state->newer = AddHiddenLabel(
 		container,
@@ -506,6 +506,9 @@ void SyncConfigReviewBox(
 		rpl::single(update ? u"Not now"_q : u"Cancel"_q),
 		[=] { box->closeBox(); });
 	box->setFocusCallback([=] { cancel->setFocus(); });
+	if (update && rows->size() == 1) {
+		rows->front()->clicked(Qt::NoModifier, Qt::LeftButton);
+	}
 }
 
 void SyncConfigHistoryBox(
@@ -514,23 +517,20 @@ void SyncConfigHistoryBox(
 		SyncHistoryReview review,
 		SyncHistoryRestore restore,
 		AccountListPreviewNotes listNotes) {
-	box->setTitle(rpl::single(u"Settings History"_q));
-	const auto container = box->verticalLayout();
-	AddLabel(container, u"Copies of settings.toml kept before sync, a "
-		"restore or an undo replaced it, newest first. Up to 30 are "
-		"kept."_q);
-	Ui::AddSkip(container);
+	box->setTitle(rpl::single(u"Settings history"_q));
+	box->setFooter(u"preview"_q, u"back"_q);
+	AddLabel(box, u"Open a saved copy to preview what restoring it would change."_q,
+		st::boxDividerLabel);
 	const auto entries = ListSyncConfigHistory(access);
 	if (entries.empty()) {
-		AddLabel(container, u"No copies yet."_q, st::boxDividerLabel);
+		AddLabel(box, u"No copies yet."_q, st::boxDividerLabel);
 	}
 	const auto closeList = crl::guard(box, [=] { box->closeBox(); });
 	for (const auto &entry : entries) {
-		const auto row = ::Settings::AddButtonWithIcon(
-			container,
-			rpl::single(SyncConfigHistoryRowText(entry)),
-			st::settingsButtonNoIcon);
-		row->setClickedCallback([=] {
+		const auto detail = SyncConfigHistoryRowText(entry);
+		const auto title = SyncConfigHistoryMomentText(entry);
+		const auto subtitle = detail.mid(title.size() + QStringView(u" · ").size());
+		box->addButton(rpl::single(title), [=] {
 			box->pushPage(
 				SyncConfigHistoryEntryBox,
 				access,
@@ -540,9 +540,8 @@ void SyncConfigHistoryBox(
 				closeList,
 				listNotes,
 				u"Restore"_q);
-		});
+		}, {}, subtitle);
 	}
-	box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 }
 
 } // namespace Purple

@@ -54,16 +54,31 @@ int main() {
 	check(preedit, Qt::Key_Escape, bare, KeyAction::Consume);
 	check(preedit, Qt::Key_N, ctrl, KeyAction::Unhandled);
 	check(preedit, Qt::Key_J, bare, KeyAction::Unhandled);
+	check(normal, Qt::Key_Space, bare, KeyAction::Activate);
+	check(edit, Qt::Key_Space, bare, KeyAction::Unhandled);
+	const auto shortcut = [](KeyContext context, int key, Qt::KeyboardModifiers mods,
+			const QString &text = QString()) {
+		return RowShortcut(QKeyEvent(QEvent::KeyPress, key, mods, text), key, context);
+	};
+	assert(shortcut(normal, Qt::Key_C, bare) == u'c');
+	assert(shortcut(normal, Qt::Key_A, bare) == u'a');
+	assert(shortcut(normal, Qt::Key_R, bare) == u'r');
+	assert(shortcut(normal, Qt::Key_Slash, shift, u"?"_s) == u'?');
+	assert(shortcut(normal, Qt::Key_C, ctrl).isNull());
+	assert(shortcut(edit, Qt::Key_C, bare).isNull());
+	assert(shortcut(preedit, Qt::Key_C, bare).isNull());
+	assert(shortcut({}, Qt::Key_C, bare).isNull());
+	assert(shortcut(list, Qt::Key_A, bare).isNull());
 	assert(IsMotion(KeyAction::Next));
 	assert(IsMotion(KeyAction::Previous));
 	assert(!IsMotion(KeyAction::Activate));
 	assert(!IsMotion(KeyAction::Back));
 	assert(ActivityText(Activity::ChooseAccount) == u"Choose an account"_s);
 	assert(ActivityText(Activity::Ready) == u"Ready to check"_s);
-	assert(ActivityText(Activity::Checking) == u"Checking sync chat"_s);
+	assert(ActivityText(Activity::Checking) == u"Checking settings"_s);
 	assert(ActivityText(Activity::Publishing) == u"Publishing settings"_s);
 	assert(ActivityText(Activity::Waiting) == u"Waiting for Telegram"_s);
 	assert(ActivityText(Activity::Review) == u"Review needed"_s);
 	assert(ActivityText(Activity::Paused) == u"Sync paused"_s);
-	std::cout << count + 11 << " Sync panel key and activity checks, 0 failures\n";
+	std::cout << count + 20 << " Sync panel key and activity checks, 0 failures\n";
 }

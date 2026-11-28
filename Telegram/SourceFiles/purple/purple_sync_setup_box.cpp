@@ -33,15 +33,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "purple/purple_sync_config_text.h"
 #include "purple/purple_sync_review_box.h"
 #include "purple/purple_sync_request_sender.h"
-#include "settings/settings_common.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/layers/generic_box.h"
 #include "ui/layers/show.h"
 #include "ui/vertical_list.h"
-#include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/labels.h"
-#include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
 
 #include <QtCore/QDateTime>
@@ -106,20 +103,19 @@ struct SetupBoxState {
 	std::optional<AccountOperationTarget> scanTarget;
 	std::optional<ShareInfo> share;
 	std::optional<DesktopSyncRecovery> recovery;
-	Ui::SlideWrap<Ui::SettingsButton> *recoveryButton = nullptr;
-	rpl::variable<QString> actionText;
-	rpl::variable<QString> checkText;
 	QDateTime checkedAt;
 	QString progressPrefix;
 	QString publishPrefix;
-	Ui::FlatLabel *activity = nullptr;
-	Ui::FlatLabel *status = nullptr;
-	Ui::RoundButton *check = nullptr;
-	Ui::RoundButton *close = nullptr;
-	Ui::SlideWrap<Ui::SettingsButton> *action = nullptr;
-	Ui::SlideWrap<Ui::SettingsButton> *undoButton = nullptr;
-	Ui::SlideWrap<Ui::SettingsButton> *useSynced = nullptr;
-	Ui::SlideWrap<Ui::SettingsButton> *useThisDevice = nullptr;
+	SyncStatus *status = nullptr;
+	SyncPage *page = nullptr;
+	SyncRow *check = nullptr;
+	SyncRow *reviewButton = nullptr;
+	SyncRow *publish = nullptr;
+	SyncRow *join = nullptr;
+	SyncRow *recoveryButton = nullptr;
+	SyncRow *undoButton = nullptr;
+	SyncRow *useSynced = nullptr;
+	SyncRow *useThisDevice = nullptr;
 	Action currentAction = Action::None;
 	uint64_t scanned = 0;
 	uint64_t generation = 0;
@@ -300,39 +296,42 @@ std::optional<UndoInfo> &LastUndoFor(SetupBoxState &state) {
 }
 
 void RefreshButtons(SetupBoxState &state) {
-	if (state.refreshAuxiliary) { state.refreshAuxiliary(); }
 	const auto available = SelectedAvailable(state);
 	const auto busy = Busy(state);
 	if (!available && !busy && state.selectedSession) {
+		state.status->setState(SyncPanel::Activity::Paused);
 		state.status->setText(!SettingsStartupOwner()
 			? tr::lng_purple_auto_owner(tr::now)
 			: tr::lng_purple_account_sync_file_held(tr::now));
 	}
-	state.checkText = state.running
-		? u"Cancel check"_q
-		: u"Check sync chat"_q;
+	state.check->setLabel(state.running ? u"Cancel check"_q : u"Check now"_q);
 	state.check->setDisabled(!state.running && (busy || !available));
-	state.close->setDisabled(state.publishing);
-	if (state.recoveryButton) {
-		const auto recovery = state.recovery ? &*state.recovery : nullptr;
-		state.recoveryButton->toggle(!busy && available && recovery
-			&& (recovery->journalPresent || recovery->plan.offerStartAgain
-				|| recovery->plan.status == SyncAccountRecoveryStatus::RootRelink), anim::type::instant);
-	}
-	state.actionText = SyncConfigBoxActionText(state.currentAction);
-	state.action->toggle(
-		!busy
-			&& available
-			&& state.review.has_value()
-			&& state.currentAction != Action::None,
-		anim::type::instant);
-	state.undoButton->toggle(
-		!busy && LastUndoFor(state).has_value(),
-		anim::type::instant);
+	const auto recovery = state.recovery ? &*state.recovery : nullptr;
+	state.recoveryButton->setShown(!busy && available && recovery
+		&& (recovery->journalPresent || recovery->plan.offerStartAgain
+			|| recovery->plan.status == SyncAccountRecoveryStatus::RootRelink));
+	const auto canAct = !busy && available && state.review.has_value();
+	const auto action = state.currentAction;
+	const auto needsReview = canAct && (action == Action::ReviewUpdate || action == Action::Choose);
+	const auto selectReview = needsReview && !state.reviewButton->shown();
+	state.reviewButton->setShown(needsReview);
+	state.join->setShown(canAct && action == Action::Join);
+	const auto canPublish = canAct && (action == Action::Publish
+		|| action == Action::PublishChanges || action == Action::FinishSending);
+	state.publish->setLabel(action == Action::FinishSending
+		? SyncConfigBoxActionText(action) : u"Publish this device"_q);
+	state.publish->setDisabled(!canPublish);
+	state.publish->setValue(canPublish || busy ? QString()
+		: needsReview ? u"Review first"_q : u"Requires a fresh check"_q);
+	state.undoButton->setShown(!busy && available && LastUndoFor(state).has_value());
 	const auto asking = !busy && available && state.asking && state.completed.has_value();
-	if (state.useSynced && state.useThisDevice) {
-		state.useSynced->toggle(asking, anim::type::instant);
-		state.useThisDevice->toggle(asking, anim::type::instant);
+	state.useSynced->setShown(asking);
+	state.useThisDevice->setShown(asking);
+	if (state.refreshAuxiliary) {
+		state.refreshAuxiliary();
+	}
+	if (selectReview) {
+		state.page->prefer(state.reviewButton);
 	}
 }
 
@@ -354,9 +353,10 @@ void SetStatus(SetupBoxState &state, const QString &text) {
 		: state.running ? Activity::Checking
 		: (state.recovery || (state.review && state.review->status != SyncConfigReviewStatus::Ready))
 		? Activity::Paused
-		: (state.review && state.currentAction != Action::None) ? Activity::Review
+		: (state.asking || state.currentAction == Action::ReviewUpdate || state.currentAction == Action::Choose)
+		? Activity::Review
 		: Activity::Ready;
-	state.activity->setText(u"●  "_q + SyncPanel::ActivityText(activity));
+	state.status->setState(activity);
 	state.status->setText(text);
 	RefreshButtons(state);
 }
@@ -482,7 +482,7 @@ void ReviewAgain(
 		ClearReview(state);
 		SetStatus(state, Joined(
 			prefix(true),
-			u"Check the selected sync chat to see what to do next."_q));
+			u"Use Check now to continue."_q));
 		return;
 	}
 	auto inventory = *state.completed;
@@ -560,8 +560,13 @@ void ConfirmRecovery(not_null<SyncPage*> box, SetupBoxState *state) {
 	const auto name = AccountLabel(origin.get());
 	box->push([=](not_null<SyncPage*> confirm) {
 		confirm->setTitle(rpl::single(relink ? tr::lng_purple_sync_relink(tr::now) : tr::lng_purple_sync_start_again(tr::now)));
+		confirm->setFooter(u"select"_q, u"cancel"_q);
+		const auto status = confirm->addStatus();
+		status->setState(SyncPanel::Activity::Paused);
+		status->setText(u"This account’s sync link needs attention."_q);
 		confirm->addRow(object_ptr<Ui::FlatLabel>(confirm,
 			(relink ? tr::lng_purple_sync_relink_confirm(tr::now) : tr::lng_purple_sync_reset_confirm(tr::now)).arg(name), st::boxLabel));
+		const auto cancel = confirm->addButton(tr::lng_cancel(), [=] { confirm->closeBox(); });
 		confirm->addButton(rpl::single(relink ? tr::lng_purple_sync_relink(tr::now) : tr::lng_purple_sync_start_again(tr::now)), crl::guard(box, [=] {
 			if (!origin || state->selectedSession.get() != origin.get() || Busy(*state)
 				|| !SelectedAvailable(*state) || !ValidateAccountSettingsOpenTarget(origin.get(), review.opening)) { return; }
@@ -575,7 +580,6 @@ void ConfirmRecovery(not_null<SyncPage*> box, SetupBoxState *state) {
 				SetStatus(*state, result.partial ? tr::lng_purple_sync_reset_partial(tr::now) : tr::lng_purple_transfer_unavailable(tr::now));
 			}
 		}));
-		const auto cancel = confirm->addButton(tr::lng_cancel(), [=] { confirm->closeBox(); });
 		confirm->setFocusCallback([=] { cancel->setFocus(); });
 	});
 }
@@ -751,7 +755,15 @@ void ConfirmAction(
 				RunAction(box, state, action);
 			}
 		}),
-		.confirmText = rpl::single(SyncConfigBoxActionText(action)),
+		.confirmText = rpl::single(action == Action::Publish || action == Action::PublishChanges
+			? u"Publish to %1"_q.arg(PublishDestination(*state))
+			: SyncConfigBoxActionText(action)),
+		.title = (action == Action::Publish || action == Action::PublishChanges)
+			? u"Publish this device"_q : SyncConfigBoxActionText(action),
+		.activity = action == Action::Publish || action == Action::PublishChanges
+			? std::make_optional(SyncPanel::Activity::ReadyToPublish) : std::nullopt,
+		.detail = (action == Action::Publish || action == Action::PublishChanges)
+			? u"One revision will be sent to %1."_q.arg(PublishDestination(*state)) : QString(),
 	});
 }
 
@@ -884,7 +896,7 @@ void StartCheck(
 		? SyncChatIoForPost(session, *status.chat) : std::nullopt;
 	if (!lease || !lease->current || !lease->current()) {
 		EnsureSyncChatResolved(session);
-		SetStatus(*state, u"Resolve or choose this account's sync chat, then check again."_q);
+		SetStatus(*state, u"Choose a sync chat, then use Check now."_q);
 		return;
 	}
 	MoveSyncStateToBoundChat(session);
@@ -896,11 +908,8 @@ void StartCheck(
 	state->scanned = 0;
 	state->progressPrefix = prefix;
 	const auto progressText = [=](uint64_t count) {
-		return Joined(state->progressPrefix, (followup != CheckFollowup::None)
-			? u"Checking the selected sync chat again before sending: %1 "
-				"scanned."_q.arg(QString::number(count))
-			: u"Checking the selected sync chat: %1 scanned."_q.arg(
-				QString::number(count)));
+		return Joined(state->progressPrefix,
+			u"%1 scanned."_q.arg(QString::number(count)));
 	};
 	SetStatus(*state, progressText(0));
 	const auto chosenAccount = state->selectedAccount;
@@ -914,7 +923,10 @@ void StartCheck(
 		crl::guard(box, [=](uint64_t count) {
 			if (state->running) {
 				state->scanned = count;
-				state->status->setText(progressText(count));
+				if (chosenSession && !PendingSyncRequest(&chosenSession.get()->mtp())) {
+					state->status->setState(SyncPanel::Activity::Checking);
+					state->status->setText(progressText(count));
+				}
 			}
 		}),
 		crl::guard(box, [=](DesktopSyncChatInventory result) {
@@ -1055,7 +1067,6 @@ void OpenReview(not_null<SyncPage*> box, SetupBoxState *state) {
 	}
 	box->pushPage(SyncConfigReviewBox, SyncConfigReviewBoxArgs{
 		.review = *state->review,
-		.accountCaption = AccountLabel(origin.get()),
 		.listNotes = CaptureOwnListPreviewNotes(origin.get()),
 		.replacement = *replacement,
 		.choose = crl::guard(box, [=](std::optional<QString> key, AccountTransferReview chosen) {
@@ -1206,16 +1217,10 @@ void BuildSyncSetupPage(
 		not_null<SyncPage*> box,
 		Main::Session *preferred,
 		bool explicitJoin) {
-	box->setTitle(rpl::single(u"Sync across devices"_q));
-	const auto container = box->verticalLayout();
-	container->add(
-		object_ptr<Ui::FlatLabel>(
-			container,
-			tr::lng_purple_auto_description(tr::now),
-			st::boxLabel),
-		st::boxRowPadding);
-
+	box->setTitle(rpl::single(u"Settings sync"_q));
+	box->setFooter(u"open"_q, u"close"_q, u"c s a p h r"_q);
 	const auto state = box->lifetime().make_state<SetupBoxState>();
+	state->page = box;
 	state->explicitJoin = explicitJoin;
 	SyncRequestChanges() | rpl::on_next([=](MTP::Instance *instance) {
 		const auto session = state->selectedSession.get();
@@ -1261,54 +1266,45 @@ void BuildSyncSetupPage(
 				if (!session) {
 					continue;
 				}
-				const auto button = ::Settings::AddButtonWithIcon(
-					page,
-					rpl::single(AccountLabel(session)),
-					st::settingsButtonNoIcon);
-				button->setClickedCallback([=] {
+				const auto frame = SyncMagicChatOf(session);
+				const auto caption = frame
+					? SyncMagicChatCaption(session, SyncMagicFrameOf(frame->last(), frame->binding()))
+					: QString();
+				page->addButton(rpl::single(AccountLabel(session)), [=] {
 					const auto choose = state->group;
 					const auto weak = QPointer(box.get());
 					page->closeBox();
 					if (weak) {
 						choose->setValue(i);
 					}
-				});
+				}, {}, caption);
 			}
 			page->addButton(tr::lng_cancel(), [=] { page->closeBox(); });
 		});
 	};
-	if (state->choices.size() > 1) {
-		::Settings::AddButtonWithIcon(
-			container,
-			rpl::single(u"Choose an account"_q),
-			st::settingsButtonNoIcon)->setClickedCallback(chooseAccount);
-	}
-
-	const auto statusIndex = container->count();
-	const auto chatStatus = container->add(object_ptr<Ui::FlatLabel>(container,
-		QString(), st::boxLabel), st::boxRowPadding);
-	const auto chatButton = ::Settings::AddButtonWithIcon(container,
-		tr::lng_purple_chat_title(), st::settingsButtonNoIcon);
-	const auto updateChat = [=] {
-		const auto session = state->selectedSession.get();
-		chatButton->setDisabled(!session || Busy(*state) || !SelectedAvailable(*state));
-		if (!session) {
-			box->setContext(QString(), QString());
-			chatStatus->setText(tr::lng_purple_chat_select_account(tr::now));
-			return;
+	state->status = box->addStatus();
+	const auto initial = state->choices.empty()
+		? u"Sign in to an account before checking."_q
+		: QString();
+	state->reviewButton = box->addButton(rpl::single(u"Review incoming settings"_q), [=] {
+		RunCurrentAction(box, state);
+	}, u'r');
+	state->reviewButton->setShown(false);
+	state->check = box->addButton(rpl::single(u"Check now"_q), [=] {
+		if (state->running && state->inventory) {
+			const auto sharing = state->share.has_value();
+			ClearReview(*state);
+			state->share.reset();
+			state->running = false;
+			state->inventory->Cancel();
+			SetStatus(*state, sharing
+				? u"Sharing cancelled. The chosen settings stayed on this device."_q
+				: u"Check cancelled."_q);
+		} else if (!Busy(*state)) {
+			StartCheck(box, state, CheckFollowup::None);
 		}
-		const auto magic = SyncMagicChatOf(session);
-		const auto frame = magic
-			? SyncMagicFrameOf(magic->last(), magic->binding())
-			: SyncMagicFrame();
-		box->setContext(AccountLabel(session), SyncMagicChatCaption(session, frame));
-		chatStatus->setText(SyncMagicStatusText(session, frame));
-		AcknowledgeSyncMagicProblem(session, frame);
-	};
-	SyncChatStatusChanges() | rpl::on_next([=](Main::Session*) {
-		updateChat();
-	}, box->lifetime());
-	chatButton->setClickedCallback([=] {
+	}, u'c');
+	const auto chatButton = box->addButton(tr::lng_purple_chat_title(), [=] {
 		if (Busy(*state) || !SelectedAvailable(*state)) {
 			return;
 		}
@@ -1318,101 +1314,111 @@ void BuildSyncSetupPage(
 			return weak && origin && state->selectedSession.get() == origin.get()
 				&& SelectedAvailable(*state) && !Busy(*state);
 		});
+	}, u's');
+	const auto automatic = box->addButton(rpl::single(u"Automatic sync"_q), [=] {
+		const auto session = state->selectedSession.get();
+		if (!session || Busy(*state) || !SelectedAvailable(*state)) {
+			return;
+		}
+		if (SetAutomaticSettingsSync(session, !AutomaticSettingsSyncEnabled(session))) {
+			RefreshButtons(*state);
+		} else {
+			SetStatus(*state, tr::lng_purple_auto_invalid(tr::now));
+		}
+	}, u'a');
+	state->publish = box->addButton(rpl::single(u"Publish this device"_q), [=] {
+		RunCurrentAction(box, state);
+	}, u'p');
+	const auto history = box->addButton(rpl::single(u"Settings history"_q), nullptr, u'h');
+	state->join = box->addButton(rpl::single(u"Join sync"_q), [=] {
+		RunCurrentAction(box, state);
 	});
-	updateChat();
+	state->useSynced = box->addButton(tr::lng_purple_sync_first_synced(), [=] {
+		if (state->asking && !Busy(*state)) {
+			RunFirstUse(box, state, SyncFirstUseChoice::Synced);
+		}
+	});
+	state->useThisDevice = box->addButton(tr::lng_purple_sync_first_this_device(), [=] {
+		if (state->asking && !Busy(*state)) {
+			RunFirstUse(box, state, SyncFirstUseChoice::ThisDevice);
+		}
+	});
+	state->recoveryButton = box->addButton(tr::lng_purple_sync_recovery(), [=] {
+		StartCheck(box, state, CheckFollowup::Recovery);
+	});
+	state->undoButton = box->addButton(rpl::single(u"Undo last update"_q), [=] {
+		ConfirmUndo(box, state);
+	});
+	if (state->choices.size() > 1) {
+		box->addButton(rpl::single(u"Choose an account"_q), chooseAccount);
+	}
+	box->addButton(rpl::single(u"About settings sync"_q), [=] {
+		box->push([=](not_null<SyncPage*> page) {
+			page->setTitle(rpl::single(u"About settings sync"_q));
+			page->addRow(object_ptr<Ui::FlatLabel>(page,
+				tr::lng_purple_auto_description(tr::now), st::boxLabel));
+			if (!state->status->text().isEmpty()) {
+				page->addRow(object_ptr<Ui::FlatLabel>(page,
+					state->status->text(), st::boxLabel));
+			}
+			if (const auto session = state->selectedSession.get()) {
+				page->addRow(object_ptr<Ui::FlatLabel>(page,
+					AutomaticSettingsSyncStatus(session), st::boxDividerLabel));
+			}
+		});
+	}, u'?');
 
-	const auto automatic = container->add(object_ptr<Ui::Checkbox>(container,
-		tr::lng_purple_auto_enable(tr::now), false), st::boxRowPadding);
-	const auto automaticStatus = container->add(object_ptr<Ui::FlatLabel>(container,
-		tr::lng_purple_auto_select(tr::now), st::boxLabel), st::boxRowPadding);
+	const auto updateChat = [=] {
+		const auto session = state->selectedSession.get();
+		const auto available = SelectedAvailable(*state);
+		chatButton->setDisabled(!available || Busy(*state));
+		if (!session) {
+			box->setContext(QString(), QString());
+			chatButton->setValue(QString());
+			return;
+		}
+		const auto magic = SyncMagicChatOf(session);
+		const auto frame = magic
+			? SyncMagicFrameOf(magic->last(), magic->binding())
+			: SyncMagicFrame();
+		const auto caption = SyncMagicChatCaption(session, frame);
+		box->setContext(AccountLabel(session), caption);
+		chatButton->setValue(caption.isEmpty() ? u"Choose chat"_q : caption);
+		AcknowledgeSyncMagicProblem(session, frame);
+	};
+	const auto updateHistory = [=] {
+		const auto session = state->selectedSession.get();
+		const auto target = SelectedAvailable(*state)
+			? AccountSyncInspectionTarget(session) : std::nullopt;
+		history->setDisabled(!target.has_value());
+		if (target) {
+			const auto count = ListSyncConfigHistory(AccountSyncHistoryAccess(session, *target)).size();
+			history->setValue(count == 1 ? u"1 local copy"_q
+				: u"%1 local copies"_q.arg(qulonglong(count)));
+		} else {
+			history->setValue(QString());
+		}
+	};
 	const auto updateAutomatic = [=] {
 		const auto session = state->selectedSession.get();
-		automatic->setEnabled(session && !Busy(*state) && SelectedAvailable(*state));
-		automatic->setChecked(session && AutomaticSettingsSyncEnabled(session), Ui::Checkbox::NotifyAboutChange::DontNotify);
-		automaticStatus->setText(session ? AutomaticSettingsSyncStatus(session) : tr::lng_purple_auto_select(tr::now));
+		automatic->setDisabled(Busy(*state) || !SelectedAvailable(*state));
+		automatic->setValue(session && AutomaticSettingsSyncEnabled(session)
+			? tr::lng_settings_cloud_password_on(tr::now)
+			: tr::lng_settings_cloud_password_off(tr::now));
 		RefreshFirstUseStatus(*state);
 	};
+	state->refreshAuxiliary = [=] { updateAutomatic(); updateChat(); updateHistory(); };
 	rpl::merge(
 		AutomaticSettingsSyncChanges(),
 		SettingsChanges(),
 		SyncChatStatusChanges() | rpl::to_empty
 	) | rpl::on_next([=] {
-		crl::on_main(box, updateAutomatic);
+		crl::on_main(box, [=] {
+			updateAutomatic();
+			updateChat();
+			updateHistory();
+		});
 	}, box->lifetime());
-	automatic->checkedChanges() | rpl::on_next([=](bool enabled) {
-		const auto session = state->selectedSession.get();
-		const auto changed = session && !Busy(*state) && SelectedAvailable(*state) && SetAutomaticSettingsSync(session, enabled);
-		updateAutomatic();
-		if (!changed && session) { automaticStatus->setText(tr::lng_purple_auto_invalid(tr::now)); }
-	}, box->lifetime());
-	updateAutomatic();
-	state->refreshAuxiliary = [=] { updateAutomatic(); updateChat(); };
-
-	state->activity = container->insert(
-		statusIndex,
-		object_ptr<Ui::FlatLabel>(
-			container,
-			u"●  "_q + SyncPanel::ActivityText(state->selectedIndex < 0
-				? SyncPanel::Activity::ChooseAccount
-				: SyncPanel::Activity::Ready),
-			st::boxLabel),
-		st::boxRowPadding);
-	state->status = container->insert(
-		statusIndex + 1,
-		object_ptr<Ui::FlatLabel>(
-			container,
-			state->choices.empty()
-				? u"Sign in to an account to check the selected sync chat."_q
-				: state->selectedIndex < 0
-				? u"Select an account before checking."_q
-				: u"Ready to check the selected sync chat."_q,
-			st::boxLabel),
-		st::boxRowPadding);
-	Ui::AddSkip(container);
-	state->action = container->add(
-		object_ptr<Ui::SlideWrap<Ui::SettingsButton>>(
-			container,
-			::Settings::CreateButtonWithIcon(
-				container,
-				state->actionText.value(),
-				st::settingsButtonNoIcon)));
-	state->undoButton = container->add(
-		object_ptr<Ui::SlideWrap<Ui::SettingsButton>>(
-			container,
-			::Settings::CreateButtonWithIcon(
-				container,
-				rpl::single(u"Undo last update"_q),
-				st::settingsButtonNoIcon)));
-	state->useSynced = container->add(object_ptr<Ui::SlideWrap<Ui::SettingsButton>>(
-		container, ::Settings::CreateButtonWithIcon(container, tr::lng_purple_sync_first_synced(), st::settingsButtonNoIcon)));
-	state->useThisDevice = container->add(object_ptr<Ui::SlideWrap<Ui::SettingsButton>>(
-		container, ::Settings::CreateButtonWithIcon(container, tr::lng_purple_sync_first_this_device(), st::settingsButtonNoIcon)));
-	state->useSynced->hide(anim::type::instant);
-	state->useThisDevice->hide(anim::type::instant);
-	state->useSynced->entity()->setClickedCallback([=] {
-		if (state->asking && !Busy(*state)) { RunFirstUse(box, state, SyncFirstUseChoice::Synced); }
-	});
-	state->useThisDevice->entity()->setClickedCallback([=] {
-		if (state->asking && !Busy(*state)) { RunFirstUse(box, state, SyncFirstUseChoice::ThisDevice); }
-	});
-	state->recoveryButton = container->add(object_ptr<Ui::SlideWrap<Ui::SettingsButton>>(
-		container, ::Settings::CreateButtonWithIcon(container, tr::lng_purple_sync_recovery(), st::settingsButtonNoIcon)));
-	state->recoveryButton->hide(anim::type::instant);
-	state->recoveryButton->entity()->setClickedCallback([=] {
-		StartCheck(box, state, CheckFollowup::Recovery);
-	});
-	const auto history = ::Settings::AddButtonWithIcon(
-		container,
-		rpl::single(u"History"_q),
-		st::settingsButtonNoIcon);
-	state->action->hide(anim::type::instant);
-	state->undoButton->hide(anim::type::instant);
-	state->action->entity()->setClickedCallback([=] {
-		RunCurrentAction(box, state);
-	});
-	state->undoButton->entity()->setClickedCallback([=] {
-		ConfirmUndo(box, state);
-	});
 	history->setClickedCallback([=] {
 		if (!SelectedAvailable(*state)) {
 			return;
@@ -1457,36 +1463,10 @@ void BuildSyncSetupPage(
 		state->selectedIndex = value;
 		state->selectedAccount = state->choices[value].account;
 		state->selectedSession = state->choices[value].session;
-		SetStatus(*state, u"Ready to check the selected sync chat."_q);
-		updateAutomatic();
-		updateChat();
+		state->checkedAt = {};
+		SetStatus(*state, QString());
 	});
-
-	state->checkText = u"Check sync chat"_q;
-	state->check = box->addButton(
-		state->checkText.value(),
-		[=] {
-			if (state->running && state->inventory) {
-				const auto sharing = state->share.has_value();
-				ClearReview(*state);
-				state->share.reset();
-				state->running = false;
-				state->inventory->Cancel();
-				SetStatus(*state, sharing
-					? u"Sharing cancelled: the chosen settings are on this "
-						"device but were not sent. Check again to share "
-						"them."_q
-					: u"Check cancelled. Check the selected sync chat again."_q);
-			} else if (!Busy(*state)) {
-				StartCheck(box, state, CheckFollowup::None);
-			}
-		});
-	state->close = box->addButton(tr::lng_close(), [=] {
-		if (!state->publishing) {
-			box->closeBox();
-		}
-	});
-	RefreshButtons(*state);
+	SetStatus(*state, initial);
 	if (state->selectedIndex < 0 && state->choices.size() > 1) {
 		crl::on_main(box, [=] {
 			if (state->selectedIndex < 0 && box->isVisible()) {

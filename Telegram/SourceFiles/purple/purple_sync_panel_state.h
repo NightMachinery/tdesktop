@@ -41,7 +41,8 @@ struct KeyContext {
 			: context.hasQuery ? KeyAction::ClearFilter
 			: KeyAction::Back;
 	}
-	if (!mods && ListFilter::Submit(physical)) {
+	if (!mods && (ListFilter::Submit(physical)
+		|| (!context.editing && physical == Qt::Key_Space))) {
 		return KeyAction::Activate;
 	}
 	const auto plain = !mods && context.modal && !context.editing;
@@ -66,6 +67,22 @@ struct KeyContext {
 	return KeyAction::Unhandled;
 }
 
+[[nodiscard]] inline QChar RowShortcut(
+		const QKeyEvent &event,
+		int physical,
+		KeyContext context) {
+	if (!context.modal || context.hasFilter || context.editing || context.preedit) {
+		return {};
+	}
+	const auto mods = event.modifiers() & ~Qt::KeypadModifier;
+	if ((!mods || mods == Qt::ShiftModifier) && event.text() == u"?") {
+		return u'?';
+	}
+	return (!mods && physical >= Qt::Key_A && physical <= Qt::Key_Z)
+		? QChar(u'a' + (physical - Qt::Key_A))
+		: QChar();
+}
+
 [[nodiscard]] inline bool IsMotion(KeyAction action) {
 	return action == KeyAction::Next || action == KeyAction::Previous;
 }
@@ -78,6 +95,9 @@ enum class Activity {
 	Waiting,
 	Review,
 	Paused,
+	Connected,
+	ReadyToPublish,
+	Resolving,
 };
 
 [[nodiscard]] inline QString ActivityText(Activity activity) {
@@ -85,11 +105,14 @@ enum class Activity {
 	switch (activity) {
 	case Activity::ChooseAccount: return u"Choose an account"_s;
 	case Activity::Ready: return u"Ready to check"_s;
-	case Activity::Checking: return u"Checking sync chat"_s;
+	case Activity::Checking: return u"Checking settings"_s;
 	case Activity::Publishing: return u"Publishing settings"_s;
 	case Activity::Waiting: return u"Waiting for Telegram"_s;
 	case Activity::Review: return u"Review needed"_s;
 	case Activity::Paused: return u"Sync paused"_s;
+	case Activity::Connected: return u"Connected"_s;
+	case Activity::ReadyToPublish: return u"Ready to publish"_s;
+	case Activity::Resolving: return u"Finding the sync chat"_s;
 	}
 	return {};
 }

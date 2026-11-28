@@ -20,21 +20,16 @@
 #include "purple/purple_sync_magic_service.h"
 #include "purple/purple_sync_magic_telegram.h"
 #include "purple/purple_sync_setup_box.h"
-#include "settings/settings_common.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/layers/generic_box.h"
 #include "ui/layers/show.h"
 #include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/checkbox.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/fields/input_field.h"
-#include "ui/wrap/slide_wrap.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
 #include "styles/style_layers.h"
-#include "styles/style_settings.h"
 
 #include <QtCore/QLocale>
 
@@ -98,10 +93,11 @@ void ChooseChatBox(
 		box,
 		tr::lng_purple_magic_choose_about(tr::now),
 		st::boxDividerLabel));
+	box->setFooter(u"choose"_q, u"back"_q);
 	struct Choice {
 		QString label;
 		PeerToken chat;
-		not_null<Ui::SlideWrap<Ui::SettingsButton>*> row;
+		not_null<SyncRow*> row;
 	};
 	const auto filter = box->add(object_ptr<Ui::InputField>(
 		box,
@@ -122,16 +118,7 @@ void ChooseChatBox(
 		})) {
 			return;
 		}
-		const auto row = box->add(
-			object_ptr<Ui::SlideWrap<Ui::SettingsButton>>(
-				box,
-				::Settings::CreateButtonWithIcon(
-					box,
-					rpl::single(name),
-					st::settingsButtonNoIcon)));
-		choices.push_back({ std::move(name), chat, row });
-		box->markFilterChoice(row->entity());
-		row->entity()->setClickedCallback([=] {
+		const auto row = box->addButton(rpl::single(name), [=] {
 			if (!current()) {
 				box->closeBox();
 				return;
@@ -144,7 +131,9 @@ void ChooseChatBox(
 			const auto done = chosen;
 			box->closeBox();
 			done(chat);
-		});
+		}, {}, chat == PeerToken{} ? QString() : u"Group"_q);
+		choices.push_back({ std::move(name), chat, row });
+		box->markFilterChoice(row);
 	};
 	add(tr::lng_purple_chat_self(tr::now), PeerToken{});
 	auto channels = std::vector<not_null<ChannelData*>>();
@@ -163,13 +152,12 @@ void ChooseChatBox(
 		auto any = false;
 		for (const auto &choice : choices) {
 			const auto visible = choice.label.contains(query, Qt::CaseInsensitive);
-			choice.row->toggle(visible, anim::type::instant);
+			choice.row->setShown(visible);
 			any = any || visible;
 		}
 		status->setText(any ? QString() : u"No matching sync chats."_q);
 		box->refreshFilterSelection();
 	}, box->lifetime());
-	box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
 }
 
 bool OpenChat(
@@ -347,59 +335,43 @@ void BuildSyncMagicPage(
 	const auto live = [=] {
 		return weak.get() && current && current() && SyncMagicChatOf(session);
 	};
-	const auto container = box->verticalLayout();
-	const auto status = box->addRow(object_ptr<Ui::FlatLabel>(
-		box,
-		QString(),
-		st::boxLabel));
-	const auto check = ::Settings::AddButtonWithIcon(
-		container,
-		tr::lng_purple_magic_check(),
-		st::settingsButtonNoIcon);
-	const auto wrapped = [=](rpl::producer<QString> text) {
-		return container->add(object_ptr<Ui::SlideWrap<Ui::SettingsButton>>(
-			container,
-			::Settings::CreateButtonWithIcon(
-				container,
-				std::move(text),
-				st::settingsButtonNoIcon)));
-	};
-	const auto openRow = wrapped(tr::lng_purple_magic_open());
-	const auto listedRow = container->add(object_ptr<Ui::SlideWrap<Ui::Checkbox>>(
-		box,
-		object_ptr<Ui::Checkbox>(box, tr::lng_purple_magic_listed(tr::now), false),
-		st::boxRowPadding));
-	const auto listed = listedRow->entity();
-	const auto listedAbout = container->add(object_ptr<Ui::SlideWrap<Ui::FlatLabel>>(
-		box,
-		object_ptr<Ui::FlatLabel>(
-			box,
-			tr::lng_purple_magic_listed_about(tr::now),
-			st::boxDividerLabel),
-		st::boxRowPadding));
-	const auto choose = ::Settings::AddButtonWithIcon(
-		container,
-		tr::lng_purple_magic_choose(),
-		st::settingsButtonNoIcon);
-	const auto useDefault = wrapped(tr::lng_purple_magic_use_default());
-	const auto join = wrapped(tr::lng_purple_magic_join());
+	using Activity = SyncPanel::Activity;
+	box->setFooter(u"open"_q, u"back"_q, u"c s o v"_q);
+	const auto status = box->addStatus();
+	const auto check = box->addButton(tr::lng_purple_magic_check(), nullptr,
+		u'c', u"Run a fresh lookup"_q);
+	const auto choose = box->addButton(tr::lng_purple_magic_choose(), nullptr,
+		u's', tr::lng_purple_magic_choose_about(tr::now));
+	const auto openRow = box->addButton(tr::lng_purple_magic_open(), nullptr, u'o');
+	const auto listed = box->addButton(tr::lng_purple_magic_listed(), nullptr, u'v');
+	const auto useDefault = box->addButton(tr::lng_purple_magic_use_default(), nullptr);
+	const auto join = box->addButton(tr::lng_purple_magic_join(), nullptr);
 
 	const auto update = [=] {
 		const auto available = live();
 		const auto frame = available ? FrameOf(session) : SyncMagicFrame();
 		box->setContext(available ? session->user()->name() : QString(),
 			available ? SyncMagicChatCaption(session, frame) : QString());
-		status->setText(available
-			? SyncMagicStatusText(session, frame)
-			: tr::lng_purple_chat_select_account(tr::now));
+		using Line = SyncMagicFrame::Line;
+		status->setState(!available ? Activity::Paused
+			: frame.line == Line::Using ? Activity::Connected
+			: frame.line == Line::Waiting ? Activity::Waiting
+			: frame.line == Line::Problem ? Activity::Paused
+			: Activity::Resolving);
+		status->setText(!available ? tr::lng_purple_chat_select_account(tr::now)
+			: frame.line == Line::Using
+				? (frame.canList() ? (frame.listed
+					? u"Visible in your chat list."_q : u"Hidden from your chat list."_q)
+					: QString())
+			: frame.line == Line::Problem ? SyncMagicProblemText(frame.problem)
+			: frame.line == Line::Waiting ? SyncMagicStatusText(session, frame) : QString());
 		check->setDisabled(!available);
 		choose->setDisabled(!available);
-		openRow->toggle(available && frame.canOpen(), anim::type::instant);
-		listedRow->toggle(available && frame.canList(), anim::type::instant);
-		listedAbout->toggle(available && frame.canList(), anim::type::instant);
-		listed->setChecked(frame.listed, Ui::Checkbox::NotifyAboutChange::DontNotify);
-		useDefault->toggle(available && frame.canUseDefault(), anim::type::instant);
-		join->toggle(available && frame.canJoin(), anim::type::instant);
+		openRow->setShown(available && frame.canOpen());
+		listed->setShown(available && frame.canList());
+		listed->setValue(frame.listed ? u"On"_q : u"Off"_q);
+		useDefault->setShown(available && frame.canUseDefault());
+		join->setShown(available && frame.canJoin());
 		if (available) {
 			AcknowledgeSyncMagicProblem(session, frame);
 		}
@@ -415,25 +387,25 @@ void BuildSyncMagicPage(
 			SyncMagicLookup(session, SyncMagicTrigger::Manual, true);
 		}
 	});
-	openRow->entity()->setClickedCallback([=] {
+	openRow->setClickedCallback([=] {
 		const auto frame = FrameOf(session);
 		if (live() && frame.canOpen() && !OpenChat(session, *frame.chat)) {
 			status->setText(tr::lng_purple_magic_open_failed(tr::now));
 		}
 	});
-	listed->checkedChanges() | rpl::on_next([=](bool value) {
+	listed->setClickedCallback([=] {
 		const auto chat = live() ? SyncMagicChatOf(session) : nullptr;
 		if (!chat) {
 			return;
 		}
-		chat->list(value, crl::guard(box, [=](bool ok) {
+		chat->list(!FrameOf(session).listed, crl::guard(box, [=](bool ok) {
 			const auto weakStatus = QPointer(status);
 			update();
 			if (!ok && weakStatus) {
 				weakStatus->setText(tr::lng_purple_magic_not_saved(tr::now));
 			}
 		}));
-	}, box->lifetime());
+	});
 	choose->setClickedCallback([=] {
 		if (!live()) {
 			return;
@@ -444,12 +416,12 @@ void BuildSyncMagicPage(
 			}
 		});
 	});
-	useDefault->entity()->setClickedCallback([=] {
+	useDefault->setClickedCallback([=] {
 		if (const auto magic = live() ? SyncMagicChatOf(session) : nullptr) {
 			magic->useDefault(crl::guard(box, edited));
 		}
 	});
-	join->entity()->setClickedCallback([=] {
+	join->setClickedCallback([=] {
 		if (!live()) {
 			return;
 		}
@@ -475,7 +447,6 @@ void BuildSyncMagicPage(
 			update();
 		}
 	}, box->lifetime());
-	box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	update();
 	if (live()) {
 		SyncMagicLookup(session, SyncMagicTrigger::Screen, false);
