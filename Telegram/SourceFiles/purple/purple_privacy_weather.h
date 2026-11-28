@@ -1,5 +1,7 @@
 #pragma once
 
+#include "purple/purple_privacy_weather_location.h"
+
 #include <QtCore/QByteArray>
 #include <QtCore/QDateTime>
 #include <QtCore/QTimeZone>
@@ -22,6 +24,46 @@ inline constexpr auto kFixedAcceptLanguage = "en-US,en;q=0.9";
 inline constexpr auto kLocationPref = "purple-privacy-weather-location";
 inline constexpr qint64 kRefreshIntervalMs = 30 * 60 * 1000;
 inline constexpr qint64 kFailureBackoffMs = 15 * 60 * 1000;
+inline constexpr auto kLoadingDelayMs = 3000;
+
+enum class UnavailableReason {
+	Hidden,
+	Loading,
+	LocationDenied,
+	LocationRestricted,
+	LocationDisabled,
+	LocationPermissionNeeded,
+	LocationUnavailable,
+	TownLookupFailed,
+	ConnectionFailed,
+	ProxyFailed,
+	ForecastFailed,
+};
+
+[[nodiscard]] inline UnavailableReason MissingWeatherReason(
+		bool enabled,
+		bool hasSnapshot,
+		std::optional<LocationAccess> location,
+		std::optional<UnavailableReason> failure,
+		qint64 elapsed) {
+	using Reason = UnavailableReason;
+	if (!enabled || hasSnapshot) {
+		return Reason::Hidden;
+	}
+	if (location) {
+		switch (*location) {
+		case LocationAccess::Denied: return Reason::LocationDenied;
+		case LocationAccess::Restricted: return Reason::LocationRestricted;
+		case LocationAccess::Disabled: return Reason::LocationDisabled;
+		case LocationAccess::NotDetermined: return Reason::LocationPermissionNeeded;
+		case LocationAccess::Unavailable: return Reason::LocationUnavailable;
+		case LocationAccess::Authorized: break;
+		}
+	}
+	return failure.value_or(elapsed >= kLoadingDelayMs
+		? Reason::Loading
+		: Reason::Hidden);
+}
 
 struct GeoPoint {
 	double latitude = 0.0;

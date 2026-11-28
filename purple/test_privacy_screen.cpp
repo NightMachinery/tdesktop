@@ -96,6 +96,44 @@ int main() {
 	}
 
 	{
+		using Reason = UnavailableReason;
+		using Access = LocationAccess;
+		const auto missing = [](auto access, auto failure, qint64 elapsed = 0) {
+			return MissingWeatherReason(true, false, access, failure, elapsed);
+		};
+		Check(MissingWeatherReason(false, false, Access::Denied, {}, kLoadingDelayMs)
+			== Reason::Hidden, "weather off suppresses even a known location issue");
+		Check(MissingWeatherReason(true, true, {}, Reason::ProxyFailed, kLoadingDelayMs)
+			== Reason::Hidden, "a cached forecast keeps its update caption during a failure");
+		Check(missing(std::nullopt, std::nullopt, kLoadingDelayMs - 1) == Reason::Hidden,
+			"loading starts with an empty caption");
+		Check(missing(Access::Authorized, std::nullopt, kLoadingDelayMs) == Reason::Loading,
+			"loading caption appears after the grace period");
+		Check(missing(Access::Denied, std::nullopt) == Reason::LocationDenied,
+			"location denied gets its own caption immediately");
+		Check(missing(Access::Restricted, std::nullopt) == Reason::LocationRestricted,
+			"restricted location gets its own caption");
+		Check(missing(Access::Disabled, std::nullopt) == Reason::LocationDisabled,
+			"disabled Location Services gets its own caption");
+		Check(missing(Access::NotDetermined, std::nullopt) == Reason::LocationPermissionNeeded,
+			"unresolved location permission gets its own caption");
+		Check(missing(Access::Unavailable, Reason::ForecastFailed) == Reason::LocationUnavailable,
+			"unavailable location takes precedence over a previous forecast error");
+		for (const auto reason : { Reason::TownLookupFailed, Reason::ConnectionFailed,
+				Reason::ProxyFailed, Reason::ForecastFailed }) {
+			Check(missing(std::nullopt, reason) == reason, "request failure gets its caption immediately");
+		}
+		Check(RequestFailureReason(QNetworkReply::ProxyAuthenticationRequiredError,
+			Reason::ForecastFailed) == Reason::ProxyFailed, "proxy errors use the proxy caption");
+		Check(RequestFailureReason(QNetworkReply::HostNotFoundError,
+			Reason::TownLookupFailed) == Reason::ConnectionFailed, "network errors use the connection caption");
+		Check(RequestFailureReason(QNetworkReply::NoError, Reason::TownLookupFailed)
+			== Reason::TownLookupFailed, "an empty geocode result keeps the town caption");
+		Check(RequestFailureReason(QNetworkReply::ServiceUnavailableError, Reason::ForecastFailed)
+			== Reason::ForecastFailed, "provider errors use the forecast caption");
+	}
+
+	{
 		const auto socks = QNetworkProxy(QNetworkProxy::Socks5Proxy,
 			QStringLiteral("socks.invalid"), 1080, QStringLiteral("fixture"),
 			QStringLiteral("socks password"));

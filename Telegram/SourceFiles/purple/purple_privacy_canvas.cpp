@@ -349,6 +349,7 @@ struct Layout {
 	bool stackedCredit = false;
 	bool stackedRain = false;
 	bool columns = false;
+	bool tall = false;
 	bool icons = false;
 };
 
@@ -374,7 +375,11 @@ Layout Measure(const Frame &frame, const QRect &bounds, const QFont &base) {
 		? std::clamp(available / 4, 9 * u, 15 * u)
 		: std::max(6 * u, available * 27 / 100);
 	const auto budget = available - headerHeight - 2 * u;
-	result.header = { outer + gap, gap, std::max(0, w - 2 * gap), available - gap };
+	const auto headerRoom = (frame.weatherEnabled && budget >= 5 * u)
+		? headerHeight - 2 * gap
+		: available - gap;
+	result.header = { outer + gap, gap, std::max(0, w - 2 * gap), headerRoom };
+	result.tall = tall;
 	auto all = Upcoming(frame);
 	auto minorWidth = 0;
 	for (const auto &hour : all.hours) {
@@ -458,7 +463,6 @@ Layout Measure(const Frame &frame, const QRect &bounds, const QFont &base) {
 		f.days.clear();
 		return result;
 	}
-	result.header.setHeight(headerHeight - 2 * gap);
 	const auto panelHeight = f.hours.empty()
 		? result.titleHeight + gap + result.dailyHeight + 2 * u
 		: available - headerHeight;
@@ -507,12 +511,10 @@ Header MeasureHeader(const Frame &frame, const Layout &g, const QFont &base) {
 	auto result = Header();
 	const auto &m = g.m;
 	const auto bounds = g.header;
-	const auto weather = frame.weather.has_value();
-	const auto status = !frame.update.isEmpty() && g.panel.isEmpty();
-	const auto currentW = weather || status ? bounds.width() * 2 / 5 : 0;
+	const auto currentW = frame.weatherEnabled ? bounds.width() * 2 / 5 : 0;
 	const auto clockW = bounds.width() - currentW - (currentW ? 2 * m.gap : 0);
 	const auto tall = bounds.height() > 10 * m.unit;
-	const auto compact = g.panel.isEmpty() && bounds.width() < 24 * m.unit;
+	const auto compact = bounds.width() < 24 * m.unit;
 	const auto top = bounds.y() + (tall ? m.unit : m.gap);
 	const auto dateH = m.label;
 	const auto time = Time(frame.locale, frame.local.time());
@@ -522,7 +524,7 @@ Header MeasureHeader(const Frame &frame, const Layout &g, const QFont &base) {
 	const auto goal = Font(base, timeSize, QFont::Light);
 	auto timeFont = Font(base, std::min(timeSize,
 		timeSize * clockW / std::max(1, Width(goal, time))), QFont::Light);
-	auto stackClocks = compact || (!g.columns && g.icons);
+	auto stackClocks = compact || (frame.weatherEnabled && !g.columns && g.tall);
 	if (!frame.clocks.empty()) {
 		const auto &first = frame.clocks.front();
 		const auto firstTime = Time(frame.locale, first.time.time());
@@ -602,9 +604,8 @@ void PaintHeader(QPainter &p, const Frame &frame, const Layout &g,
 		return;
 	}
 	if (!frame.weather) {
-		p.setFont(f.caption);
-		p.setPen(c.muted);
-		p.drawText(Visual(p, g.header, r), Leading(p) | Qt::TextWordWrap, frame.update);
+		r.setHeight(std::min(r.height(), m.caption));
+		text(r, frame.update, f.caption, c.muted);
 		return;
 	}
 	text({ r.x(), r.y(), r.width(), m.label }, frame.labels.local, f.label, c.muted);

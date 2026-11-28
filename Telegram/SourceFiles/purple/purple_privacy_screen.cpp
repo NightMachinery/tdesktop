@@ -132,6 +132,7 @@ void SuppressTopLevelWidget(QWidget *widget, PrivacyState::TopLevelAction action
 
 using PrivacyWeather::GeoPoint;
 using PrivacyWeather::LocationAccess;
+using PrivacyWeather::UnavailableReason;
 using PrivacyWeather::WeatherSnapshot;
 
 constexpr auto kWeatherSourcePref = "privacy_weather_source";
@@ -190,6 +191,33 @@ bool WeatherSettingsVisible() {
 	return !Core::App().passcodeLocked() && !PrivacyScreenActiveAny();
 }
 
+QString MissingWeatherText(UnavailableReason reason) {
+	switch (reason) {
+	case UnavailableReason::Hidden: return {};
+	case UnavailableReason::Loading:
+		return tr::lng_purple_privacy_weather_loading(tr::now);
+	case UnavailableReason::LocationDenied:
+		return tr::lng_purple_privacy_weather_location_denied(tr::now);
+	case UnavailableReason::LocationRestricted:
+		return tr::lng_purple_privacy_weather_location_restricted(tr::now);
+	case UnavailableReason::LocationDisabled:
+		return tr::lng_purple_privacy_weather_location_disabled(tr::now);
+	case UnavailableReason::LocationPermissionNeeded:
+		return tr::lng_purple_privacy_weather_location_permission(tr::now);
+	case UnavailableReason::LocationUnavailable:
+		return tr::lng_purple_privacy_weather_location_unavailable(tr::now);
+	case UnavailableReason::TownLookupFailed:
+		return tr::lng_purple_privacy_weather_town_failed(tr::now);
+	case UnavailableReason::ConnectionFailed:
+		return tr::lng_purple_privacy_weather_connection_failed(tr::now);
+	case UnavailableReason::ProxyFailed:
+		return tr::lng_purple_privacy_weather_proxy_failed(tr::now);
+	case UnavailableReason::ForecastFailed:
+		return tr::lng_purple_privacy_weather_forecast_failed(tr::now);
+	}
+	return {};
+}
+
 class WeatherStore final : public QObject {
 public:
 	static WeatherStore &Instance() {
@@ -220,21 +248,23 @@ public:
 	}
 
 	[[nodiscard]] bool fresh(qint64 now) const {
-		return snapshot(now) && !_failed && now - _updated < kFreshForecast;
+		return snapshot(now) && !_failure && now - _updated < kFreshForecast;
 	}
 
-	[[nodiscard]] QString status(const QDateTime &now) const {
-		if (WeatherSource() == "off") {
-			return {};
-		}
+	[[nodiscard]] QString status(
+			const QDateTime &now,
+			bool enabled,
+			qint64 elapsed) const {
 		const auto ms = now.toMSecsSinceEpoch();
-		if (!snapshot(ms)) {
-			return _failed ? u"Weather unavailable"_q : QString();
+		const auto hasSnapshot = (snapshot(ms) != nullptr);
+		if (!enabled || !hasSnapshot) {
+			return MissingWeatherText(PrivacyWeather::MissingWeatherReason(
+				enabled, hasSnapshot, _locationIssue, _failure, elapsed));
 		}
 		const auto updated = QLocale::system().toString(
 			QDateTime::fromMSecsSinceEpoch(_updated, now.timeZone()).time(),
 			QLocale::ShortFormat);
-		return (_failed
+		return (_failure
 			? u"Offline · last updated %1"_q.arg(updated)
 			: !fresh(ms)
 			? u"Forecast may be outdated · %1"_q.arg(updated)
@@ -281,7 +311,7 @@ public:
 		_nextAttempt = 0;
 		_lastLocationAttempt = 0;
 		_locating = false;
-		_failed = false;
+		_failure.reset();
 		_locationIssue.reset();
 		WeatherChanges.fire({});
 	}
@@ -290,7 +320,7 @@ public:
 		_currentCell.reset();
 		_snapshot.reset();
 		_nextAttempt = 0;
-		_failed = false;
+		_failure.reset();
 		_locationIssue = issue;
 		WeatherChanges.fire({});
 	}
@@ -389,7 +419,7 @@ private:
 				}
 				old->deleteLater();
 			}
-			if (interrupted || _failed) {
+			if (interrupted || _failure) {
 				_nextAttempt = 0;
 			}
 			ensureFresh();
@@ -420,6 +450,7 @@ private:
 		const auto url = PrivacyWeather::BuildGeocodeUrl(QString::fromUtf8(
 			WeatherPref(PrivacyWeather::kLocationPref)));
 		if (!url) {
+			fail(UnavailableReason::TownLookupFailed);
 			return;
 		}
 		const auto reply = _forecast = get(*url);
@@ -430,14 +461,14 @@ private:
 			}
 			_forecast = nullptr;
 			if (reply->error() != QNetworkReply::NoError) {
-				fail(reply);
+				fail(UnavailableReason::TownLookupFailed, reply);
 				return;
 			}
 			_legacyCell = PrivacyWeather::ParseGeocodeResponse(reply->readAll(), {});
 			if (_legacyCell) {
 				ensureFresh();
 			} else {
-				fail(reply);
+				fail(UnavailableReason::TownLookupFailed, reply);
 			}
 		});
 	}
@@ -453,28 +484,29 @@ private:
 			}
 			_forecast = nullptr;
 			if (reply->error() != QNetworkReply::NoError) {
-				fail(reply);
+				fail(UnavailableReason::ForecastFailed, reply);
 				return;
 			}
 			auto snapshot = PrivacyWeather::ParseForecastResponse(reply->readAll(), {});
 			if (!snapshot) {
-				fail(reply);
+				fail(UnavailableReason::ForecastFailed, reply);
 				return;
 			}
 			_updated = QDateTime::currentMSecsSinceEpoch();
 			_nextAttempt = _updated + PrivacyWeather::kRefreshIntervalMs;
-			_failed = false;
+			_failure.reset();
 			_snapshot = std::move(snapshot);
 			WeatherChanges.fire({});
 		});
 	}
 
-	void fail(not_null<QNetworkReply*> reply) {
+	void fail(UnavailableReason reason, QNetworkReply *reply = nullptr) {
+		const auto retryAfter = reply ? reply->rawHeader("Retry-After") : QByteArray();
 		auto ok = false;
-		const auto retrySeconds = reply->rawHeader("Retry-After").toLongLong(&ok);
+		const auto retrySeconds = retryAfter.toLongLong(&ok);
 		const auto now = QDateTime::currentMSecsSinceEpoch();
 		const auto parsedDate = QDateTime::fromString(
-			QString::fromLatin1(reply->rawHeader("Retry-After")),
+			QString::fromLatin1(retryAfter),
 			Qt::RFC2822Date);
 		const auto retry = ok
 			? std::clamp(retrySeconds, qint64(0), qint64(86400)) * 1000
@@ -482,7 +514,7 @@ private:
 			? parsedDate.toMSecsSinceEpoch() - now
 			: 0;
 		_nextAttempt = now + std::max(PrivacyWeather::kFailureBackoffMs, retry);
-		_failed = true;
+		_failure = reply ? PrivacyWeather::RequestFailureReason(reply->error(), reason) : reason;
 		WeatherChanges.fire({});
 	}
 
@@ -496,7 +528,7 @@ private:
 	qint64 _nextAttempt = 0;
 	qint64 _updated = 0;
 	uint64 _generation = 0;
-	bool _failed = false;
+	std::optional<UnavailableReason> _failure;
 	std::optional<LocationAccess> _locationIssue;
 	bool _locating = false;
 #ifdef Q_OS_MAC
@@ -912,6 +944,12 @@ void PrivacyBackdropWidget::resizeEvent(QResizeEvent *event) {
 
 void PrivacyBackdropWidget::showEvent(QShowEvent *event) {
 	RpWidget::showEvent(event);
+	_weatherLoading.start();
+	QTimer::singleShot(PrivacyWeather::kLoadingDelayMs, Qt::PreciseTimer, this, [this] {
+		if (isVisible()) {
+			refreshCanvas();
+		}
+	});
 	refreshCanvas();
 	refreshWeatherIfConfigured();
 }
@@ -931,6 +969,8 @@ void PrivacyBackdropWidget::refreshCanvas() {
 	const auto &weather = WeatherStore::Instance();
 	const auto forecast = weather.snapshot(ms);
 	const auto fresh = weather.fresh(ms);
+	const auto weatherEnabled = (WeatherSource() != "off");
+	const auto elapsed = _weatherLoading.isValid() ? _weatherLoading.elapsed() : 0;
 	const auto localDay = local.time().hour() >= 7 && local.time().hour() < 19;
 	auto flat = anim::Disabled();
 #ifdef Q_OS_MAC
@@ -941,10 +981,11 @@ void PrivacyBackdropWidget::refreshCanvas() {
 		.locale = locale,
 		.clocks = PrivacyClocks::At(utc, zone, ActiveSettings().worldClocks),
 		.weather = forecast ? std::make_optional(*forecast) : std::nullopt,
-		.update = weather.status(local),
+		.update = weather.status(local, weatherEnabled, elapsed),
 		.hint = _hint,
 		.controlsTop = _controlsTop,
 		.motifCode = fresh ? forecast->code : 0,
+		.weatherEnabled = weatherEnabled,
 		.dark = st::windowBg->c.lightness() < 128,
 		.day = fresh ? forecast->isDay.value_or(localDay) : localDay,
 		.flat = flat,

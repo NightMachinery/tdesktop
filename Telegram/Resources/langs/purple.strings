@@ -973,3 +973,13 @@ docs/purple/upstream_hooks.md.
 "lng_purple_privacy_weather_chance" = "Chance of precipitation";
 "lng_purple_privacy_weather_peak" = "Peak {value} at {time}";
 "lng_purple_privacy_weather_precipitation_unavailable" = "Precipitation data unavailable";
+"lng_purple_privacy_weather_loading" = "Loading weather…";
+"lng_purple_privacy_weather_location_denied" = "Location denied";
+"lng_purple_privacy_weather_location_restricted" = "Location restricted";
+"lng_purple_privacy_weather_location_disabled" = "Location Services off";
+"lng_purple_privacy_weather_location_permission" = "Allow location access";
+"lng_purple_privacy_weather_location_unavailable" = "Location unavailable";
+"lng_purple_privacy_weather_town_failed" = "Town lookup failed";
+"lng_purple_privacy_weather_connection_failed" = "No connection (retrying)";
+"lng_purple_privacy_weather_proxy_failed" = "Proxy error (retrying)";
+"lng_purple_privacy_weather_forecast_failed" = "Forecast unavailable (retrying)";
