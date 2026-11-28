@@ -698,8 +698,8 @@ void SyncPage::markFilterChoice(not_null<Ui::AbstractButton*> button) {
 	button->setProperty(kFilterChoice, true);
 }
 
-void SyncPage::refreshFilterSelection() {
-	const auto actions = visibleActions(true);
+void SyncPage::refreshSelection() {
+	const auto actions = visibleActions(_filter != nullptr);
 	if (std::find(begin(actions), end(actions), _selected.data()) != end(actions)) {
 		select(_selected.data());
 	} else if (!actions.empty()) {
@@ -853,10 +853,8 @@ void SyncPage::focusPage() {
 	if (const auto button = dynamic_cast<Ui::AbstractButton*>(QApplication::focusWidget())
 		; button && isAncestorOf(button)) {
 		select(button);
-	} else if (!_selected || !_selected->isVisibleTo(this)) {
-		moveSelection(0);
 	} else {
-		select(_selected.data());
+		refreshSelection();
 	}
 }
 

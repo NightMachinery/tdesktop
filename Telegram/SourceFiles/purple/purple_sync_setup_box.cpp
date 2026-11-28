@@ -330,8 +330,10 @@ void RefreshButtons(SetupBoxState &state) {
 	if (state.refreshAuxiliary) {
 		state.refreshAuxiliary();
 	}
-	if (selectReview) {
+	if (selectReview && state.reviewButton->shown()) {
 		state.page->prefer(state.reviewButton);
+	} else {
+		state.page->refreshSelection();
 	}
 }
 
@@ -469,8 +471,8 @@ void StopForLostAccount(SetupBoxState &state) {
 	}
 	SetStatus(
 		state,
-		u"Incomplete: the selected account is unavailable. Choose another "
-			"account or reopen this box, then check again."_q);
+		u"Account unavailable. Reopen Settings sync to check again."_q);
+	state.status->setState(SyncPanel::Activity::Paused);
 }
 
 void ReviewAgain(

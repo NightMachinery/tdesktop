@@ -159,7 +159,7 @@ void ChooseChatBox(
 			any = any || visible;
 		}
 		status->setText(any ? QString() : u"No matching sync chats."_q);
-		box->refreshFilterSelection();
+		box->refreshSelection();
 	}, box->lifetime());
 	box->addRow(object_ptr<Ui::FlatLabel>(
 		box, tr::lng_purple_magic_choose_about(tr::now), st::boxDividerLabel));
@@ -377,6 +377,7 @@ void BuildSyncMagicPage(
 		listed->setValue(frame.listed ? u"On"_q : u"Off"_q);
 		useDefault->setShown(available && frame.canUseDefault());
 		join->setShown(available && frame.canJoin());
+		box->refreshSelection();
 		if (available) {
 			AcknowledgeSyncMagicProblem(session, frame);
 		}

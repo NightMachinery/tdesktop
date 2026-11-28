@@ -105,7 +105,7 @@ public:
 	void setFocusCallback(Fn<void()> focus);
 	void setFilter(not_null<Ui::InputField*> field);
 	void markFilterChoice(not_null<Ui::AbstractButton*> button);
-	void refreshFilterSelection();
+	void refreshSelection();
 	void select(not_null<Ui::AbstractButton*> button);
 	void prefer(not_null<Ui::AbstractButton*> button);
 	void setFooter(QString enter, QString escape, QString shortcuts = {});
