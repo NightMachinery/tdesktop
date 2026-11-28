@@ -1,10 +1,10 @@
 #include "base/weak_ptr.h"
+#include "purple/purple_sync_panel_state.h"
 #include "rpl/rpl.h"
 #include <QtCore/QCoreApplication>
 #include <QtCore/QPointer>
 #include <QtCore/QTimer>
 #include <QtWidgets/QApplication>
-#include <QtWidgets/QCheckBox>
 #include <QtWidgets/QLabel>
 #include <iostream>
 #include <map>
@@ -12,6 +12,7 @@
 #include <vector>
 
 namespace Probe {
+namespace SyncPanel = Purple::SyncPanel;
 enum class SyncAutoEvent { SessionReady, Foreground, Enable, Disable, Retry };
 struct AccountKey { int environment = 0; int user = 0; bool operator==(const AccountKey&) const = default; };
 enum class SettingsOpenRole { Own };
@@ -153,12 +154,25 @@ auto SyncFirstUseResultOf(Session *s) -> std::optional<SyncFirstUseResult> {
 enum class SyncConfigReviewStatus { AccountUnavailable, NeedsReview, Ready };
 struct Review { SyncConfigReviewStatus status = SyncConfigReviewStatus::AccountUnavailable; };
 struct Recovery { bool journalPresent = false; };
+class StatusLabel : public QLabel {
+public:
+    using QLabel::QLabel;
+    void setState(Purple::SyncPanel::Activity value) { activity = value; }
+    Purple::SyncPanel::Activity activity = Purple::SyncPanel::Activity::Ready;
+};
+class SyncRow : public QWidget {
+public:
+    void setValue(QString value) { _value = std::move(value); }
+    const QString &value() const { return _value; }
+private:
+    QString _value;
+};
 struct SetupBoxState {
     decltype(base::make_weak((Session*)nullptr)) selectedSession, firstUseSession;
     std::optional<SyncFirstUseOutcome> firstUseOutcome;
     std::optional<Review> review;
     std::optional<Recovery> recovery;
-    QLabel *status = nullptr;
+    StatusLabel *status = nullptr;
     bool running = false, publishing = false;
     uint64_t generation = 0;
     Fn<void()> refreshAuxiliary;
@@ -170,20 +184,12 @@ bool SelectedAvailable(const SetupBoxState &state) {
 }
 void ClearReview(SetupBoxState &state) { state.review.reset(); ++state.generation; }
 void SetStatus(SetupBoxState &state, const QString &text) { state.status->setText(text); }
-QString AutomaticStatus = u"automatic ready"_q;
-QString AutomaticSettingsSyncStatus(Session*) { return AutomaticStatus; }
 namespace tr {
 inline constexpr auto now = 0;
-QString lng_purple_auto_select(int) { return u"select"_q; }
+QString lng_settings_cloud_password_on(int) { return u"On"_q; }
+QString lng_settings_cloud_password_off(int) { return u"Off"_q; }
 QString lng_purple_auto_owner(int) { return u"choose startup owner"_q; }
 QString lng_purple_account_sync_file_held(int) { return u"file held"_q; }
-}
-namespace Ui {
-class Checkbox : public QCheckBox {
-public:
-    enum class NotifyAboutChange { DontNotify };
-    void setChecked(bool value, NotifyAboutChange) { QCheckBox::setChecked(value); }
-};
 }
 struct Box : QObject { rpl::lifetime life; auto &lifetime() { return life; } };
 void OnMain(Box *box, Fn<void()> callback) {
@@ -483,14 +489,15 @@ int main(int argc, char **argv) {
     const auto missingBackstop = !one._backstop.isActive() || !two._backstop.isActive();
     {
         auto box = std::make_unique<Box>();
-        auto primary = QLabel(u"account unavailable"_q);
-        auto automaticWidget = Probe::Ui::Checkbox();
-        auto automaticLabel = QLabel();
+        auto primary = StatusLabel(u"account unavailable"_q);
+        auto automatic = SyncRow();
+        auto chatUpdates = 0;
+        auto historyUpdates = 0;
         auto value = SetupBoxState();
         value.selectedSession = base::make_weak(root);
         value.status = &primary;
         value.review = Review{};
-        RegisterStatus(box.get(), &value, &automaticWidget, &automaticLabel);
+        RegisterStatus(box.get(), &value, &automatic, [&] { ++chatUpdates; }, [&] { ++historyUpdates; });
         FirstResults[root] = { SyncFirstUseOutcome::Joined, u"joined successfully"_q };
         Changes.fire({});
         expect(primary.text() == u"account unavailable"_q,
@@ -498,13 +505,15 @@ int main(int argc, char **argv) {
         Pump();
         expect(primary.text() == u"joined successfully"_q && !value.review,
             "successful first-use join refreshes the already-open dialog's unavailable status");
-        AutomaticStatus = u"settings refreshed"_q;
+        root->account().record.enabled = false;
+        const auto beforeSettings = chatUpdates;
         SettingsEvents.fire({}); Pump();
-        expect(automaticLabel.text() == AutomaticStatus,
+        expect(automatic.value() == u"Off"_q && chatUpdates > beforeSettings && historyUpdates == chatUpdates,
             "settings-file notification refreshes the open dialog without a service event");
-        AutomaticStatus = u"chat refreshed"_q;
+        root->account().record.enabled = true;
+        const auto beforeChat = chatUpdates;
         Chat.fire_copy(root); Pump();
-        expect(automaticLabel.text() == AutomaticStatus,
+        expect(automatic.value() == u"On"_q && chatUpdates > beforeChat && historyUpdates == chatUpdates,
             "sync-chat notification refreshes the open dialog without a service event");
         value.review = Review{ SyncConfigReviewStatus::NeedsReview };
         primary.setText(u"real recovery error"_q);
@@ -527,24 +536,27 @@ int main(int argc, char **argv) {
         expect(primary.text() == u"real recovery error"_q, "another account's completion cannot replace selected status");
         value.selectedSession = base::make_weak(root);
         Owner = false; RefreshUnavailable(value);
-        expect(primary.text() == u"choose startup owner"_q, "startup owner problem is named instead of an account-file error");
+        expect(primary.text() == u"choose startup owner"_q
+            && primary.activity == Purple::SyncPanel::Activity::Paused, "startup owner problem is named instead of an account-file error");
         Owner = true;
         value.review.reset(); value.publishing = true; Changes.fire({}); Pump();
-        expect(!automaticWidget.isEnabled(), "busy first-use disables automatic control");
-        value.refreshAuxiliary = [&] { RegisterStatusRefresh(&value, &automaticWidget, &automaticLabel); };
+        expect(!automatic.isEnabled(), "busy first-use disables automatic control");
+        value.refreshAuxiliary = [&] { RegisterStatusRefresh(&value, &automatic); };
         value.publishing = false; RefreshAuxiliary(value);
-        expect(automaticWidget.isEnabled(), "busy completion refreshes automatic control without another service event");
+        expect(automatic.isEnabled(), "busy completion refreshes automatic control without another service event");
         value.selectedSession = {}; RefreshAuxiliary(value);
-        expect(!automaticWidget.isEnabled() && automaticLabel.text() == u"select"_q,
+        expect(!automatic.isEnabled() && automatic.value() == u"Off"_q,
             "account loss refreshes automatic control and status without a service event");
         value.selectedSession = base::make_weak(root);
         FirstResults[root] = { SyncFirstUseOutcome::Published, u"late publish"_q };
         Changes.fire({});
+        const auto countBeforeClose = chatUpdates;
         box.reset();
         primary.setText(u"closed"_q); Pump();
         expect(primary.text() == u"closed"_q, "disposed dialog revokes an already-queued completion refresh");
         FirstResults.erase(root); Changes.fire({}); SettingsEvents.fire({}); Chat.fire_copy(root); Pump();
-        expect(primary.text() == u"closed"_q, "disposed dialog unsubscribes from all completion notifications");
+        expect(primary.text() == u"closed"_q && chatUpdates == countBeforeClose
+            && historyUpdates == countBeforeClose, "disposed dialog unsubscribes from all completion notifications");
         FirstResults.clear();
     }
     if (missingBackstop) { Sessions.clear(); domain.entries.clear(); return 1; }

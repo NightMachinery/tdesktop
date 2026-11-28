@@ -474,18 +474,18 @@ def sync_setup_status_include(sources):
     result = function(text, 'void RefreshFirstUseStatus(')
     body = function(text, 'const auto updateAutomatic = [=] ')
     start = text.index('rpl::merge(', text.index(body) + len(body))
-    subscription = text[start:text.index('automatic->checkedChanges()', start)].strip()
+    close = '}, box->lifetime());'
+    subscription = text[start:text.index(close, start) + len(close)]
     for stream in ['AutomaticSettingsSyncChanges()', 'SettingsChanges()', 'SyncChatStatusChanges()']:
         assert stream in subscription
     assert subscription.count('rpl::on_next(') == 1
-    assert subscription.endswith('}, box->lifetime());')
-    result += '\nvoid RegisterStatus(Box *box, SetupBoxState *state, Ui::Checkbox *automatic, QLabel *automaticStatus) {\n'
+    result += ('\nvoid RegisterStatus(Box *box, SetupBoxState *state, SyncRow *automatic, '
+        'Fn<void()> updateChat, Fn<void()> updateHistory) {\n')
     result += body + ';\n' + subscription.replace('crl::on_main(', 'OnMain(') + '\n}\n'
-    result += '\nvoid RegisterStatusRefresh(SetupBoxState *state, Ui::Checkbox *automatic, QLabel *automaticStatus) { ' + body + '; updateAutomatic(); }\n'
+    result += '\nvoid RegisterStatusRefresh(SetupBoxState *state, SyncRow *automatic) { ' + body + '; updateAutomatic(); }\n'
     refresh = function(text, 'void RefreshButtons(')
     block = function(refresh, 'if (!available && !busy && state.selectedSession)')
     result += '\nvoid RefreshUnavailable(SetupBoxState &state) { const auto available = SelectedAvailable(state); const auto busy = Busy(state); ' + block + ' }\n'
-    refresh = function(text, 'void RefreshButtons(')
     result += '\nvoid RefreshAuxiliary(SetupBoxState &state) {' + ('if (state.refreshAuxiliary) { state.refreshAuxiliary(); }' if 'state.refreshAuxiliary' in refresh else '') + '}\n'
     return result
 
