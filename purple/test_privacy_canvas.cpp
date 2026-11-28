@@ -2,7 +2,14 @@
 
 #include <QtCore/QDir>
 #include <QtGui/QFontDatabase>
+#include <QtGui/QPainter>
 #include <QtWidgets/QApplication>
+#include <QtWidgets/QLabel>
+#include <QtWidgets/QLineEdit>
+#include <QtWidgets/QToolButton>
+
+#include <array>
+#include <cmath>
 
 #include <cstdlib>
 #include <iostream>
@@ -119,11 +126,188 @@ QString Render(const QDir &output, const QString &name, QSize size, Frame frame,
 	return desc;
 }
 
+
+enum class PaintState { Ready, Wrong, ArmedLow, ArmedPeak, Success, Failed };
+
+QImage TintedMask(const QString &path, QColor foreground) {
+	const auto source = QImage(path);
+	Check(!source.isNull(), "load the bundled icon mask");
+	auto result = QImage(source.size(), QImage::Format_ARGB32_Premultiplied);
+	for (auto y = 0; y != source.height(); ++y) {
+		for (auto x = 0; x != source.width(); ++x) {
+			auto pixel = foreground;
+			pixel.setAlpha(qGray(source.pixel(x, y)) * qAlpha(source.pixel(x, y)) / 255);
+			result.setPixelColor(x, y, pixel);
+		}
+	}
+	Check(result.pixelColor(0, 0).alpha() == 0, "glyph has no opaque corner");
+	return result;
+}
+
+double RelativeLuminance(QColor color) {
+	const auto linear = [](double channel) {
+		return (channel <= .04045)
+			? channel / 12.92
+			: std::pow((channel + .055) / 1.055, 2.4);
+	};
+	return .2126 * linear(color.redF())
+		+ .7152 * linear(color.greenF())
+		+ .0722 * linear(color.blueF());
+}
+
+QImage PasscodeShot(const QDir &icons, QSize size, bool dark, PaintState state) {
+	auto cover = Canvas();
+	auto font = QFont(QStringLiteral("Open Sans"));
+	font.setPixelSize(14);
+	cover.setFont(font);
+	cover.resize(size);
+
+	const auto original = Fixture(dark, !dark, QLocale(QLocale::English, QLocale::UnitedKingdom));
+	auto frame = original;
+	const auto top = size.height() - 34 - 48;
+	frame.controlsTop = top;
+	frame.hint.clear();
+	cover.setFrame(frame);
+	const auto ink = dark ? QColor(0xf9f4ee) : QColor(0x1d3544);
+	const auto muted = dark ? QColor(0xd3cddd) : QColor(0x233e4b);
+	const auto accent = dark ? QColor(0xd1b4f1) : QColor(0x2b5473);
+	const auto error = dark ? QColor(0xffaabd) : QColor(0x71152c);
+	const auto success = dark ? QColor(0x8ae1b6) : QColor(0x103e2b);
+	const auto color = state == PaintState::Success ? success
+		: (state == PaintState::Wrong || state == PaintState::Failed) ? error
+		: accent;
+	const auto x = (size.width() - 366) / 2;
+	const auto ready = state == PaintState::Ready;
+	const auto wrong = state == PaintState::Wrong;
+	const auto armed = state == PaintState::ArmedLow || state == PaintState::ArmedPeak;
+
+	auto input = QLineEdit(&cover);
+	input.setFrame(false);
+	input.setEchoMode(QLineEdit::Password);
+	input.setInputMethodHints(Qt::ImhHiddenText
+		| Qt::ImhSensitiveData | Qt::ImhNoPredictiveText);
+	input.setPlaceholderText(QStringLiteral("Passcode"));
+	input.setAccessibleName(QStringLiteral("Passcode"));
+	input.setFont(font);
+	input.setTextMargins(0, 0, 0, 1);
+	input.setStyleSheet(QStringLiteral(
+		"QLineEdit { color: %1; background: transparent; border: 0; border-bottom: 1px solid %2; }"
+	).arg(ink.name(), (wrong ? error : accent).name()));
+	auto palette = input.palette();
+	palette.setColor(QPalette::Highlight, dark ? QColor(0x693747) : QColor(0xf2ccd6));
+	palette.setColor(QPalette::HighlightedText, dark ? QColor(0xffeff3) : error);
+	palette.setColor(QPalette::PlaceholderText, muted);
+	input.setPalette(palette);
+	input.setGeometry(x + 36, top, 112, 30);
+	if (wrong) {
+		input.setText(QStringLiteral("fixture"));
+		input.selectAll();
+	}
+
+	auto status = QLabel(&cover);
+	status.setFont(font);
+	status.setText(wrong ? QStringLiteral("Wrong passcode")
+		: armed ? QStringLiteral("Touch the sensor")
+		: state == PaintState::Success ? QStringLiteral("Unlocked")
+		: state == PaintState::Failed ? QStringLiteral("Use your passcode")
+		: QStringLiteral("↵ Unlock"));
+	status.setStyleSheet(QStringLiteral("color: %1; background: transparent;").arg(
+		(ready || armed ? muted : color).name()));
+	status.setGeometry(x + 163, top, 136, 30);
+
+	auto logout = QToolButton(&cover);
+	logout.setText(QStringLiteral("Log out"));
+	logout.setAccessibleName(logout.text());
+	logout.setFont(font);
+	logout.setFocusPolicy(Qt::StrongFocus);
+	logout.setAutoRaise(true);
+	logout.setStyleSheet(QStringLiteral(
+		"QToolButton { color: %1; background: transparent; border: 0; }"
+		"QToolButton:focus { border-bottom: 1px solid %2; }"
+	).arg(muted.name(), accent.name()));
+	logout.setGeometry(x + 309, top, 57, 30);
+	cover.show();
+	input.setFocus();
+	QApplication::processEvents();
+	Check(input.hasFocus(), "passcode owns initial keyboard focus");
+	Check(cover.rect().contains(input.geometry()) && cover.rect().contains(logout.geometry()),
+		"passcode and logout fit the window");
+	Check(input.geometry().right() < status.geometry().left()
+		&& status.geometry().right() < logout.geometry().left(), "single strip without overlap");
+	auto shot = cover.grab();
+	{
+		auto p = QPainter(&shot);
+		p.setRenderHint(QPainter::Antialiasing);
+		const auto center = QPointF(x + 14, top + 15);
+		const auto radius = 18.;
+		if (!ready && !wrong) {
+			auto glow = QRadialGradient(center, radius);
+			auto tinted = color;
+			tinted.setAlphaF(state == PaintState::ArmedLow ? .19 : .65);
+			glow.setColorAt(0., tinted);
+			tinted.setAlpha(0);
+			glow.setColorAt(1., tinted);
+			p.setPen(Qt::NoPen);
+			p.setBrush(glow);
+			p.drawEllipse(center, radius, radius);
+		}
+		const auto icon = TintedMask(icons.filePath(armed
+			? QStringLiteral("passcode_finger@2x.png")
+			: QStringLiteral("lock@2x.png")), ready ? ink : color);
+		const auto side = armed ? 25. : 21.;
+		p.drawImage(QRectF(center.x() - side / 2., center.y() - side / 2., side, side), icon);
+	}
+	auto pixels = shot.toImage();
+	Check(pixels.deviceIndependentSize().toSize() == size, "full-size dashboard");
+	const auto dpr = pixels.devicePixelRatio();
+	const auto bg = pixels.pixelColor(int((x - 8) * dpr), int((top + 15) * dpr));
+	const auto back = RelativeLuminance(bg);
+	const auto foreground = RelativeLuminance(ready || armed ? muted : color);
+	Check((std::max(back, foreground) + .05) / (std::min(back, foreground) + .05) >= 4.5,
+		"strip feedback contrasts with the painted cover");
+	return pixels;
+}
+
+void RenderPasscodeDashboard(const QDir &output, const QDir &icons) {
+	const auto states = std::array{
+		std::pair{ "ready", PaintState::Ready },
+		std::pair{ "wrong", PaintState::Wrong },
+		std::pair{ "armed-low", PaintState::ArmedLow },
+		std::pair{ "armed-peak", PaintState::ArmedPeak },
+		std::pair{ "success", PaintState::Success },
+		std::pair{ "failed", PaintState::Failed },
+	};
+	for (const auto dark : { false, true }) {
+		for (const auto narrow : { false, true }) {
+			const auto size = narrow ? QSize(560, 880) : QSize(1440, 960);
+			const auto base = PasscodeShot(icons, size, dark, PaintState::Ready);
+			auto lowPulse = QImage();
+			for (const auto &[name, state] : states) {
+				const auto image = PasscodeShot(icons, size, dark, state);
+				const auto height = int(base.devicePixelRatio() * (size.height() - 92));
+				const auto dashboard = QRect(0, 0, base.width(), height);
+				Check(image.copy(dashboard) == base.copy(dashboard),
+					"credential feedback preserves the dashboard pixels");
+				if (state == PaintState::ArmedLow) {
+					lowPulse = image;
+				} else if (state == PaintState::ArmedPeak) {
+					Check(image != lowPulse, "the dashboard pulse changes between frames");
+				}
+				const auto file = QStringLiteral("%1-%2-%3.png").arg(
+					dark ? QStringLiteral("dark") : QStringLiteral("light"),
+					narrow ? QStringLiteral("narrow") : QStringLiteral("normal"),
+					QString::fromLatin1(name));
+				Check(image.save(output.filePath(file)), "write rendered PNG");
+			}
+		}
+	}
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
 	const auto app = QApplication(argc, argv);
-	Check(argc == 3, "pass a render directory and the bundled font directory");
+	Check(argc == 4, "pass render, bundled font and menu icon directories");
 	const auto fonts = QDir(QString::fromLocal8Bit(argv[2]));
 	for (const auto name : { "OpenSans-Regular.ttf", "OpenSans-SemiBold.ttf" }) {
 		Check(QFontDatabase::addApplicationFont(fonts.filePath(QString::fromLatin1(name))) >= 0,
@@ -225,5 +409,8 @@ int main(int argc, char **argv) {
 	resized.resize(750, 982);
 	QApplication::processEvents();
 	Check(resized.accessibleDescription().contains(QStringLiteral("Next 12 hours")), "resize refreshes the accessible selection");
+	const auto passcode = QDir(output.filePath(QStringLiteral("passcode")));
+	Check(passcode.mkpath(QStringLiteral(".")), "create passcode render directory");
+	RenderPasscodeDashboard(passcode, QDir(QString::fromLocal8Bit(argv[3])));
 	std::cout << Checks << " checks, 0 failures\n";
 }
