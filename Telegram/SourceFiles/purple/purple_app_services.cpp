@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "purple/purple_config.h"
 #include "purple/purple_sync_auto_service.h"
 #include "purple/purple_gate.h"
+#include "purple/purple_media_playback.h"
 #include "purple/purple_media_seek.h"
 #include "purple/purple_media_reply_adapter.h"
 #include "purple/purple_peek.h"
@@ -40,6 +41,7 @@ void StartAppServices() {
 			.arg(code).arg(phase));
 	});
 	StartDesktopAccountRouting();
+	StartFloatingRoundSizeMigration();
 	StartSyncChatService();
 	StartAutomaticSettingsSync();
 	ArchiveV2::StartServices();

@@ -8,9 +8,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "purple/purple_media_playback.h"
 
 #include "purple/hooks/music_listening.h"
+#include "purple/purple_config.h"
 #include "purple/purple_media_rules.h"
 #include "purple/purple_media_restart.h"
 #include "purple/purple_media_seek.h"
+#include "purple/purple_settings_edit.h"
 #include "purple/purple_voice_queue.h"
 
 #include "core/application.h"
@@ -37,13 +39,20 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/event_filter.h"
 #include <crl/crl_on_main.h>
 #include "settings/settings_builder.h"
+#include "settings/settings_common.h"
 #include "ui/style/style_core.h"
 #include "ui/painter.h"
+#include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
+#include "ui/widgets/checkbox.h"
+#include "ui/widgets/continuous_sliders.h"
+#include "ui/widgets/labels.h"
 #include "ui/boxes/single_choice_box.h"
 #include "ui/layers/generic_box.h"
+#include "ui/layers/show.h"
 #include "window/window_session_controller.h"
 #include "styles/style_chat.h"
+#include "styles/style_layers.h"
 #include "styles/style_media_player.h"
 #include "styles/style_purple_media_playback.h"
 #include "styles/style_settings.h"
@@ -57,7 +66,11 @@ namespace Purple {
 namespace {
 
 constexpr auto kVideoMessageScalePref = "purple-video-message-scale"_cs;
-constexpr auto kFloatKeepPref = "purple-video-message-float-keep"_cs;
+constexpr auto kLegacyFloatKeepPref = "purple-video-message-float-keep"_cs;
+constexpr auto kFloatingRoundStep = 10;
+constexpr auto kFloatingRoundInitialCustom = 200;
+
+enum class FloatingRoundSizeChoice { Chat, Custom };
 
 rpl::event_stream<> VideoMessageScaleChanges;
 
@@ -152,6 +165,144 @@ void ChooseVideoMessageScaleBox(not_null<Ui::GenericBox*> box) {
 	});
 }
 
+[[nodiscard]] std::optional<bool> LegacyFloatKeep() {
+	// Old false is an explicitly stored empty byte array.
+	const auto absent = QByteArray("absent");
+	const auto raw = Core::App().settings().readPref<QByteArray>(
+		kLegacyFloatKeepPref, absent);
+	return (raw != absent) ? std::make_optional(!raw.isEmpty()) : std::nullopt;
+}
+
+void MigrateLegacyFloatSize(bool keepInChatSize) {
+	const auto result = WriteSettings([=](const QString &text) {
+		const auto source = MapSettingsSource(text.toUtf8());
+		if (!source.ok()) {
+			return SpliceResult{ .text = text, .error = source.error };
+		}
+		const auto explicitDesktopSize = std::ranges::any_of(
+			source.nodes,
+			[](const SettingsSourceNode &node) {
+				return node.id == SettingId::FloatingRoundSize;
+			});
+		const auto pixels = MediaRules::MigrateFloatingRoundSize(
+			explicitDesktopSize, keepInChatSize);
+		return pixels
+			? SetFloatingRoundSize(
+				text, SettingsFilePath(), FloatingRoundSizePlatform::Desktop, *pixels)
+			: SpliceResult{ .text = text };
+	}, u"floating video message size"_q);
+	if (result.ok) {
+		Core::App().settings().clearPref(kLegacyFloatKeepPref);
+	}
+}
+
+[[nodiscard]] QString FloatingRoundPixelsLabel(int pixels) {
+	return tr::lng_purple_floating_round_pixels(
+		tr::now, lt_size, QString::number(pixels));
+}
+
+[[nodiscard]] QString FloatingRoundSizeLabel(int pixels) {
+	return pixels
+		? FloatingRoundPixelsLabel(pixels)
+		: tr::lng_purple_floating_round_chat(tr::now);
+}
+
+void ChooseFloatingRoundSizeBox(not_null<Ui::GenericBox*> box) {
+	using Choice = FloatingRoundSizeChoice;
+	box->setTitle(tr::lng_purple_floating_round_size());
+	const auto editor = CaptureAppWideSettingsEditor(box);
+	const auto initial = ActiveSettings().playback.floatingRoundSizePixels;
+	const auto group = std::make_shared<Ui::RadioenumGroup<Choice>>(
+		initial ? Choice::Custom : Choice::Chat);
+	const auto layout = box->verticalLayout();
+	Ui::AddSkip(layout);
+	const auto addChoice = [&](Choice value, QString label) {
+		layout->add(
+			object_ptr<Ui::Radioenum<Choice>>(
+				layout, group, value, label, st::settingsPrivacyOption),
+			st::settingsSendTypePadding + style::margins(
+				-st::lineWidth, st::settingsPrivacySkipTop, 0, 0));
+	};
+	addChoice(Choice::Chat, tr::lng_purple_floating_round_chat(tr::now));
+	addChoice(Choice::Custom, tr::lng_purple_floating_round_custom(tr::now));
+
+	auto control = ::Settings::MakeSliderWithLabel(
+		layout,
+		st::settingsScale,
+		st::settingsScaleLabel,
+		st::normalFont->spacew * 2,
+		st::settingsScaleLabel.style.font->width(
+			FloatingRoundPixelsLabel(MediaRules::kFloatingRoundMaximum)),
+		true);
+	const auto slider = control.slider;
+	const auto label = control.label;
+	layout->add(std::move(control.widget), st::settingsBigScalePadding);
+	slider->setAccessibleName(tr::lng_purple_floating_round_size(tr::now));
+
+	const auto preview = layout->add(
+		object_ptr<Ui::RpWidget>(layout), st::boxRowPadding);
+	const auto previewHeight = style::ConvertScale(120);
+	preview->resize(0, previewHeight);
+	const auto custom = box->lifetime().make_state<int>(
+		initial ? initial : kFloatingRoundInitialCustom);
+	const auto update = [=] {
+		const auto enabled = group->current() == Choice::Custom;
+		slider->setDisabled(!enabled);
+		label->setText(FloatingRoundPixelsLabel(*custom));
+		preview->update();
+	};
+	preview->paintRequest() | rpl::on_next([=] {
+		const auto pixels = (group->current() == Choice::Custom)
+			? *custom
+			: VideoMessageSide(nullptr);
+		const auto side = std::min({
+			previewHeight,
+			preview->width(),
+			std::max(1, pixels * previewHeight / MediaRules::kFloatingRoundMaximum),
+		});
+		auto p = QPainter(preview);
+		PainterHighQualityEnabler hq(p);
+		p.setPen(Qt::NoPen);
+		p.setBrush(st::imageBg);
+		p.drawEllipse(
+			(preview->width() - side) / 2,
+			(previewHeight - side) / 2,
+			side,
+			side);
+	}, preview->lifetime());
+	group->changes() | rpl::on_next([=] { update(); }, box->lifetime());
+
+	constexpr auto kSliderTicks = (MediaRules::kFloatingRoundMaximum
+		- MediaRules::kFloatingRoundMinimum) / kFloatingRoundStep + 1;
+	const auto sliderChanged = [=](int value) {
+		*custom = value;
+		update();
+	};
+	slider->setPseudoDiscrete(
+		kSliderTicks,
+		[](int index) {
+			return MediaRules::kFloatingRoundMinimum + index * kFloatingRoundStep;
+		},
+		*custom,
+		sliderChanged,
+		sliderChanged);
+	update();
+
+	box->addButton(tr::lng_settings_save(), [=] {
+		const auto pixels = group->current() == Choice::Custom ? *custom : 0;
+		const auto result = WriteSettingsFromEditor(editor, [=](const QString &text) {
+			return SetFloatingRoundSize(
+				text, SettingsFilePath(), FloatingRoundSizePlatform::Desktop, pixels);
+		}, u"floating video message size"_q, [] { return true; });
+		if (result.ok) {
+			box->closeBox();
+		} else {
+			box->uiShow()->showToast(result.error);
+		}
+	});
+	box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
+}
+
 [[nodiscard]] bool VoicePaused() {
 	const auto state = Media::Player::instance()->getState(
 		AudioMsgId::Type::Voice);
@@ -237,28 +388,43 @@ int VideoMessageSide(const DocumentData *document) {
 	return MediaRules::VideoMessageSide(percent, st::maxVideoMessageSize);
 }
 
-bool FloatKeepsSize() {
-	return Core::App().settings().readPref<bool>(kFloatKeepPref, true);
-}
-
-void SetFloatKeepsSize(bool keep) {
-	Core::App().settings().writePref<bool>(kFloatKeepPref, keep);
-	Core::App().saveSettingsDelayed();
+void StartFloatingRoundSizeMigration() {
+	if (!LegacyFloatKeep()) {
+		return;
+	}
+	static auto lifetime = rpl::lifetime();
+	static auto pending = false;
+	const auto schedule = [] {
+		if (pending) {
+			return;
+		}
+		pending = true;
+		crl::on_main([] {
+			pending = false;
+			if (const auto keep = LegacyFloatKeep()) {
+				MigrateLegacyFloatSize(*keep);
+				if (!LegacyFloatKeep()) {
+					lifetime.destroy();
+				}
+			}
+		});
+	};
+	SettingsChanges() | rpl::on_next(schedule, lifetime);
+	schedule();
 }
 
 int FloatPlayerSize(
 		const QWidget *parent,
 		const DocumentData *document,
 		int size) {
-	if (!FloatKeepsSize()) {
-		return size;
-	}
+	const auto fixedPixels = ActiveSettings().playback.floatingRoundSizePixels;
 	const auto window = parent ? parent->window()->size() : QSize();
 	return MediaRules::FloatPlayerSide(
 		size,
 		2 * st::mediaPlayerFloatMargin,
-		VideoMessageSide(document),
-		std::min(window.width(), window.height()));
+		fixedPixels ? 0 : VideoMessageSide(document),
+		std::min(window.width(), window.height()),
+		fixedPixels);
 }
 
 QSize VideoMessageThumbSize(
@@ -312,18 +478,23 @@ void BuildMediaPlaybackSettings(::Settings::Builder::SectionBuilder &builder) {
 		},
 		.keywords = { u"purple"_q, u"video"_q, u"round"_q, u"size"_q },
 	});
-	const auto keep = builder.addButton({
-		.id = u"advanced/purple_video_message_float_keep"_q,
-		.title = tr::lng_purple_video_message_float_keep(),
+	builder.addButton({
+		.id = u"advanced/purple_floating_round_size"_q,
+		.title = tr::lng_purple_floating_round_size(),
 		.st = &st::settingsButtonNoIcon,
-		.toggled = rpl::single(FloatKeepsSize()),
-		.keywords = { u"purple"_q, u"video"_q, u"round"_q, u"float"_q },
+		.label = rpl::single(rpl::empty) | rpl::then(
+			SettingsChanges()
+		) | rpl::map([] {
+			return FloatingRoundSizeLabel(
+				ActiveSettings().playback.floatingRoundSizePixels);
+		}),
+		.onClick = [=] {
+			if (controller) {
+				controller->show(Box(ChooseFloatingRoundSizeBox));
+			}
+		},
+		.keywords = { u"purple"_q, u"video"_q, u"round"_q, u"float"_q, u"size"_q },
 	});
-	if (keep) {
-		keep->toggledValue() | rpl::filter([](bool value) {
-			return value != FloatKeepsSize();
-		}) | rpl::on_next(SetFloatKeepsSize, keep->lifetime());
-	}
 	builder.addDividerText(tr::lng_purple_video_message_size_about());
 }
 

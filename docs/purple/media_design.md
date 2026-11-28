@@ -35,7 +35,7 @@ The five features:
 - **F2, double-click or double-tap restarts.** Applies to rounds and voice messages on both clients.
 - **F3, private-chat voice queue** (setting, default ON). The rule and the setting live in purple-core. The
   manual-versus-automatic tracking needs no new upstream line on Desktop.
-- **F4, the floating round keeps its in-chat size** (Desktop, device-local setting, default ON).
+- **F4, floating video message size** (Desktop, synced setting, defaults to the in-chat size).
 - **F5, video message size** (Desktop only, device-local setting, default 200%). Android's round is already
   60% of the screen's short side, and it grows to almost full width while it plays.
 
@@ -72,13 +72,10 @@ Re-run the two churn commands in "Re-anchoring after the merge" once the merge l
   - It gets a "Playback" label in `purple_config_diff.cpp:583`'s key-to-title switch.
   - App-wide means the answer syncs to the other devices along with `settings.toml`. That suits a listening
     preference.
-- **F4 and F5** are device-local, not in `settings.toml`. A size is a fact about one screen. Syncing
-  `200%` from a laptop to a phone, or to a small second laptop, would be wrong.
-  - Desktop keeps them where the dash preference lives, the generic Purple preference store
-    (`purple-replace-dashes`, see `docs/purple/upstream_hooks.md` "Settings UI and instant replaces").
-  - The keys are `purple-video-message-scale` (an integer percent) and `purple-video-message-float-keep`
-    (a bool).
-  - A missing key reads as the default.
+- **F4** uses the app-wide `[playback] floating_round_size` key. Desktop uses
+  `"chat"` or a logical pixel diameter. Android has its own
+  `floating_round_size_mobile` key.
+- **F5** keeps the device-local `purple-video-message-scale` preference.
 
 ### Settings rows
 
@@ -86,7 +83,7 @@ No upstream file changes for any settings row.
 
 - **Desktop:** a "Media playback" group under **Settings → Purple**, built by
   `BuildPurpleSection` in `purple_settings_section.cpp`. The group has three rows: the F3 toggle, the F5 size
-  chooser (a single-choice box: 100, 150, 200, 250%), and the F4 toggle.
+  chooser (a single-choice box: 100, 150, 200, 250%), and the F4 size with a preview.
 - **Android:** one check row in `PurpleSettingsActivity`, built the way the existing check row is
   (`ui/PurpleSettingsActivity.java:244-247` for the item, `:495-498` for the click). It takes a fresh id from
   the `0x70750000 + n` range; `0x70750021` and `0x70750026` are taken, so the implementer picks the next free
@@ -426,7 +423,7 @@ struct VoiceQueueAnchor { bool confined = false; };
 - **Work Mode.** Not involved. The queue already plays only within the one chat you started in.
 - **Desktop `disable-autoplay-next` option.** Unchanged. There is no advance to confine.
 
-## F4. The floating round keeps its in-chat size (Desktop, default ON)
+## F4. Floating video message size (Desktop)
 
 ### Current behaviour
 
@@ -439,11 +436,13 @@ struct VoiceQueueAnchor { bool confined = false; };
 
 ### Design
 
-- **Size rule.** `Purple::FloatPlayerSize(item, size)`:
-  - With the setting ON, it returns `2 * margin` plus the in-chat side from F5.
-  - It clamps that to half the shorter side of the delegate's window, so the float never covers most of a
-    small window.
-  - With the setting OFF, it returns `size` unchanged, which restores today's shrink.
+- **Size rule.** `Purple::FloatPlayerSize` adds the shadow margins to the requested diameter.
+  - In chat mode it uses the in-chat side from F5, caps the widget at half the
+    shorter window side and keeps the stock widget size as the minimum.
+  - A custom diameter uses logical pixels. Its widget fits within the shorter
+    window side, including the margins.
+  - The previous explicit local toggle migrates to `"chat"` or `"128px"`,
+    with any explicit synced Desktop value taking precedence.
 - **Hook.** One inserted line after `auto size = ...;` in `Float::Float`: `size = Purple::FloatPlayerSize(_item, size);`.
   Shadow, frame size and progress arc all follow `size` already.
 - **Screen edges and drag.** `FloatController` places the float by saved corner and column, and
@@ -505,7 +504,7 @@ struct VoiceQueueAnchor { bool confined = false; };
   - On a 1× screen, 480px is a 1.2× upscale.
   - Rounds recorded on phones are around 384px, slightly softer still.
   - The settings row's about text says that larger sizes are softer.
-- **The floating player.** With F4 ON, the float uses the same side.
+- **The floating player.** With F4 set to `"chat"`, the float uses the same side before the window cap.
 - **The media viewer.** Rounds do not open in the media viewer (a click plays inline), so it is unaffected.
 - **Inline frame cost.** The streamed round is rendered at the drawn size. 480px frames are cheap.
 
@@ -608,7 +607,7 @@ Desktop `Telegram/Resources/langs/purple.strings`:
 "lng_purple_video_message_size" = "Video message size";
 "lng_purple_video_message_size_percent" = "{percent}%";
 "lng_purple_video_message_size_about" = "Larger sizes look softer, because video messages are recorded at about 400 pixels.";
-"lng_purple_video_message_float_keep" = "Keep the size when it floats";
+"lng_purple_floating_round_size" = "Floating video message size";
 "lng_purple_round_float_close" = "Close";
 "lng_purple_round_float_open_hint" = "Double-click to open the message";
 ```
@@ -641,7 +640,7 @@ Android `res/values/purple_strings.xml`: `PurpleMediaPlayback`, `PurpleVoiceQueu
   - side from percent;
   - clamp to width;
   - declines for non-rounds and at 100%;
-  - the F4 float size with the setting ON and OFF and with the window clamp;
+  - the F4 chat and custom sizing rules, window clamp and legacy preference migration;
   - stored preference parsing (missing, out of range → default).
 - **Desktop hook pins.** A case in the same driver reads the five upstream files and asserts that each named
   function contains its one `Purple::` call. This guards against a merge that silently drops a hook.

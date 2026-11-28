@@ -18,8 +18,7 @@ namespace Purple {
 [[nodiscard]] int VideoMessageScale();
 void SetVideoMessageScale(int percent);
 [[nodiscard]] int VideoMessageSide(const DocumentData *document);
-[[nodiscard]] bool FloatKeepsSize();
-void SetFloatKeepsSize(bool keep);
+void StartFloatingRoundSizeMigration();
 
 void BuildMediaPlaybackSettings(::Settings::Builder::SectionBuilder &builder);
 

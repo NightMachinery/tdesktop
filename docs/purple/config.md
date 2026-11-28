@@ -808,6 +808,16 @@ buttons, the seek shortcuts and the system media controls' skip commands.
 Settings > Purple > Media playback > Seek step writes it. See
 [media_recording.md](media_recording.md).
 
+`[playback] floating_round_size` controls the floating video message on
+Desktop. The default `"chat"` uses the in-chat size. A value from `"120px"`
+through `"480px"` sets the diameter in logical pixels. Settings > Purple >
+Media playback > Floating video message size and Customize both edit this key.
+
+`[playback] floating_round_size_mobile` controls the floating round on Android.
+The default is `"chat"`. A value from `"20%"` through `"95%"` sets the diameter
+as a percentage of the available short side. Both keys are app-wide and sync
+with `settings.toml`. Each platform uses its own key and defaults independently.
+
 `[recording] bin_keep` is how long the Recording bin keeps an item, counted
 from when it entered the bin: `"12h"`, `"24h"`, `"48h"` (the default), `"7d"`
 or `"off"` (never clear); any other duration of at least an hour is read too.

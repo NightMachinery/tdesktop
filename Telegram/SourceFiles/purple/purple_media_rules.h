@@ -55,10 +55,18 @@ inline constexpr auto kVideoMessageActualText = std::string_view("actual");
 [[nodiscard]] int VideoMessageSide(int percent, int stockSide);
 [[nodiscard]] int VideoMessageThumbSide(int side, int widthMax, int optimalBound);
 [[nodiscard]] int VideoMessageBubbleLimit(int maxWidth, int stockLimit);
+inline constexpr auto kFloatingRoundMinimum = 120;
+inline constexpr auto kFloatingRoundMaximum = 480;
+inline constexpr auto kFloatingRoundStock = 128;
+
+[[nodiscard]] std::optional<int> MigrateFloatingRoundSize(
+	bool explicitDesktopSize,
+	bool keepInChatSize);
 [[nodiscard]] int FloatPlayerSide(
 	int stockSize,
 	int margins,
 	int side,
-	int windowShortSide);
+	int windowShortSide,
+	int fixedPixels = 0);
 
 } // namespace Purple::MediaRules

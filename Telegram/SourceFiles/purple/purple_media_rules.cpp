@@ -76,7 +76,27 @@ int VideoMessageBubbleLimit(int maxWidth, int stockLimit) {
 	return (maxWidth > stockLimit) ? maxWidth : 0;
 }
 
-int FloatPlayerSide(int stockSize, int margins, int side, int windowShortSide) {
+std::optional<int> MigrateFloatingRoundSize(
+		bool explicitDesktopSize,
+		bool keepInChatSize) {
+	if (explicitDesktopSize) {
+		return std::nullopt;
+	}
+	return keepInChatSize ? 0 : kFloatingRoundStock;
+}
+
+int FloatPlayerSide(
+		int stockSize,
+		int margins,
+		int side,
+		int windowShortSide,
+		int fixedPixels) {
+	if (fixedPixels > 0) {
+		const auto wanted = margins + fixedPixels;
+		return windowShortSide > 0
+			? std::min(wanted, std::max(margins + 1, windowShortSide))
+			: wanted;
+	}
 	const auto wanted = margins + side;
 	const auto room = (windowShortSide > 0) ? (windowShortSide / 2) : wanted;
 	return std::max(std::min(wanted, room), stockSize);

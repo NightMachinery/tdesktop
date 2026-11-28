@@ -28,7 +28,8 @@ void Check(bool test, const char *label) {
 int main() {
 	const auto global = QByteArray("[peek]\nready_timeout_seconds = 600\n"
 		"[last_seen]\nreasons_p = true\n[lists.\"a.b\"]\ntitle = 'Fixtures'\n"
-		"[playback]\nseek_step = '10s'\n[unknown]\nreserved = 'SECRET_TOKEN'\n");
+		"[playback]\nseek_step = '10s'\nfloating_round_size_mobile = '90%'\n"
+		"[unknown]\nreserved = 'SECRET_TOKEN'\n");
 	const auto own = QByteArray("[peek]\nready_timeout_seconds = 900\n[media_reply]\ntext = 'SECRET_REPLY'\n");
 	const auto layers = LayerSettings(QString::fromUtf8(global), QStringLiteral("global.toml"),
 		QString::fromUtf8(own), QStringLiteral("own.toml"), { .traceReads = true });
@@ -81,6 +82,19 @@ int main() {
 	const auto &pulseInterval = DescribeSetting(SettingId::TimePulseInterval);
 	Check(Decode(pulseInterval, QStringLiteral("1m")) == SettingScalar(QStringLiteral("60s"))
 		&& !Decode(pulseInterval, QStringLiteral("off")), "pulse duration is positive");
+	const auto desktopFloat = found(QStringLiteral("playback.floating_round_size"));
+	const auto mobileFloat = found(QStringLiteral("playback.floating_round_size_mobile"));
+	Check(desktopFloat != rows.end() && desktopFloat->editable
+		&& desktopFloat->scope == SettingScope::AppWide
+		&& desktopFloat->effective.toString() == QStringLiteral("chat"),
+		"Customize exposes the Desktop size independently of the explicit mobile size");
+	Check(mobileFloat != rows.end() && mobileFloat->editable
+		&& mobileFloat->effective.toString() == QStringLiteral("90%"),
+		"Customize preserves the separate mobile setting");
+	const auto &desktopFloatDescriptor = DescribeSetting(SettingId::FloatingRoundSize);
+	Check(Decode(desktopFloatDescriptor, QStringLiteral("200px")) == SettingScalar(QStringLiteral("200px"))
+		&& !Decode(desktopFloatDescriptor, QStringLiteral("90%")),
+		"the Desktop editor accepts pixels and rejects mobile percentages");
 	const auto archiveGlobal = QByteArray(
 		"[archive]\ntimed_download = 'on_open'\n[archive.timed_download_by_class]\nbot = 'off'\n"
 		"[archive.chats.\"user:17\"]\ntimed_download = 'on_open'\n");

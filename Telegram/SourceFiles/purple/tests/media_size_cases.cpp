@@ -57,6 +57,11 @@ int main() {
 	expect(VideoMessageBubbleLimit(430, bound) == 0, "a round at the limit leaves upstream's");
 	expect(VideoMessageBubbleLimit(360, bound) == 0, "a smaller round leaves upstream's");
 
+	expect(MigrateFloatingRoundSize(false, true) == 0, "legacy on migrates to chat");
+	expect(MigrateFloatingRoundSize(false, false) == 128, "legacy off migrates to the stock diameter");
+	expect(!MigrateFloatingRoundSize(true, true), "legacy on leaves an explicit Desktop value alone");
+	expect(!MigrateFloatingRoundSize(true, false), "legacy off leaves an explicit Desktop value alone");
+
 	constexpr auto floatStock = 152;
 	constexpr auto margins = 24;
 	expect(FloatPlayerSide(floatStock, margins, 480, 1600) == 504, "the float keeps the in-chat side");
@@ -65,6 +70,13 @@ int main() {
 	expect(FloatPlayerSide(floatStock, margins, 240, 1600) == 264, "100% keeps the stock in-chat side");
 	expect(FloatPlayerSide(floatStock, margins, 100, 1600) == floatStock, "a small actual size keeps the stock float");
 	expect(FloatPlayerSide(floatStock, margins, 480, 0) == 504, "an unknown window does not clamp");
+
+	expect(FloatPlayerSide(floatStock, margins, 480, 800, 120) == 144, "120px includes its own margins and can be smaller than stock");
+	expect(FloatPlayerSide(floatStock, margins, 480, 800, 200) == 224, "200px is the inner diameter");
+	expect(FloatPlayerSide(floatStock, margins, 240, 800, 480) == 504, "480px uses the full window rather than the chat-mode cap");
+	expect(FloatPlayerSide(floatStock, margins, 240, 450, 480) == 450, "the outer size fits the short side of the window");
+	expect(FloatPlayerSide(floatStock, margins, 240, 20, 480) == 25, "transient tiny geometry keeps a drawable pixel");
+	expect(FloatPlayerSide(floatStock, margins, 240, 0, 480) == 504, "a custom size is kept when the window size is unavailable");
 
 	std::cout << (checks - failures) << '/' << checks << " media size checks passed\n";
 	return failures ? 1 : 0;

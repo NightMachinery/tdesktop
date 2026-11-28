@@ -144,22 +144,26 @@ fixed bound, so Purple reads exactly that width as "no limit". A chat whose
 room for the round is exactly 430px wide therefore shows the full size for
 that one width and may overflow it by the difference.
 
-## The floating round keeps its size
+## Floating video message size
 
-When a playing round scrolls out of view it continues in the floating player.
-Upstream draws that at 128px; with Media playback > Keep the size when it
-floats (on by default) it is drawn at the in-chat side from "Video message
-size" instead, plus the float's shadow margins.
+When a playing round scrolls out of view, it continues in the floating player.
+Settings > Purple > Media playback > Floating video message size offers
+**Same as in chat** and a **Custom size** from 120 to 480 logical pixels in
+steps of 10. The preview updates as you move the slider. Save writes
+`[playback] floating_round_size` to the synced settings file.
 
-- It is capped at half the shorter side of the window, so it never covers
-  most of a small window, and it is never smaller than upstream's float.
-- Off restores upstream's 128px.
-- The size is fixed when the float is created. Resizing the window
-  afterwards does not resize it; the next round that floats gets the new cap.
-- Docking to a corner and closing by dragging out work on the widget's own
-  size, so a larger float follows the same rules and needs a longer drag to
-  close.
-- Device-local, like the size: `purple-video-message-float-keep`.
+- **Same as in chat** uses the video message size from the chat. The floating
+  widget is capped at half the window's shorter side, with a floor at the
+  stock widget size.
+- **Custom size** sets the video diameter. The shadow margins sit outside it.
+  If the round and its shadow exceed the window's shorter side, the diameter
+  shrinks to fit.
+- The size is chosen when the float is created. The next float uses the
+  current size setting and window dimensions.
+- Docking and closing by dragging use the widget's full size.
+- An explicitly stored old “Keep the size when it floats” setting migrates
+  to `"chat"` when on or `"128px"` when off. An existing Desktop size is
+  kept. The old local preference is cleared once the migration succeeds.
 
 ## Private music listening
 

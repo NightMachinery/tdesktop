@@ -651,7 +651,10 @@ docs/purple/upstream_hooks.md.
 "lng_purple_video_message_size" = "Video message size";
 "lng_purple_video_message_size_percent" = "{percent}%";
 "lng_purple_video_message_size_actual" = "Actual size ({percent}%)";
-"lng_purple_video_message_float_keep" = "Keep the size when it floats";
+"lng_purple_floating_round_size" = "Floating video message size";
+"lng_purple_floating_round_chat" = "Same as in chat";
+"lng_purple_floating_round_custom" = "Custom size";
+"lng_purple_floating_round_pixels" = "{size} px";
 "lng_purple_round_float_open" = "Open the message";
 "lng_purple_round_float_pause" = "Play or pause";
 "lng_purple_round_float_close" = "Close";
