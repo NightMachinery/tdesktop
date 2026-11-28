@@ -347,16 +347,15 @@ on the modal status line and cheatsheet footer.
   incoming notification previews and dock / menu-bar / window-title unread
   badges, hides tray account items and disables macOS global menu actions, and
   blocks modal commands, IME/drop events, notification clicks, and `tg://` links
-  from revealing a chat until dismissed (`Esc`, `q`, or Return). Dismissing
-  restores hidden auxiliary windows (or defers restoring them until passcode
-  unlock when locked via **Lock with passcode** or auto-lock), badges, Now
-  Playing metadata, menus, and window titles, and runs any queued `tg://` start
-  URLs. Dismissing the cover clears its focus before hiding it so Qt does
-  not advance to a different control. The previously focused control resumes
-  in the same unlocked window and account. Modal shortcuts resume in Normal.
-  The privacy screen is not a security lock; when a local passcode is
-  configured, it offers a separate **Lock with passcode** button that engages
-  the passcode lock before dismissing the privacy overlay so chats do not flash.
+  from revealing a chat. Escape, `q`, F8 and the Return button dismiss a cover
+  opened without the passcode lock. Dismissal restores hidden auxiliary
+  windows, badges, Now Playing metadata, menus, and window titles, and runs
+  queued `tg://` start URLs. The previously focused control resumes in the same
+  unlocked window and account. Modal shortcuts resume in Normal.
+  - **Lock on the dashboard.** Use the app’s regular Lock action from a chat,
+    or press `l` or click **Lock with passcode** when covered. Auto-lock adds
+    the passcode strip to the same dashboard. Enter your passcode and press
+    Return to unlock and restore focus. [Passcode and Touch ID](passcode.md).
   - **World clocks.** Set an ordered list under `[privacy_screen]` in Customize
     or in app-wide `settings.toml`. Clocks use IANA time zones. The cover
     hides clocks with the same current UTC offset and marks differences in

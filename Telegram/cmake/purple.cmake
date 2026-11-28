@@ -189,6 +189,8 @@ PRIVATE
     purple/purple_diagnostics_ui.h
     purple/purple_notices.cpp
     purple/purple_notices.h
+    purple/purple_passcode_cover.cpp
+    purple/purple_passcode_cover.h
     purple/purple_privacy_screen.cpp
     purple/purple_privacy_screen.h
     purple/purple_privacy_canvas.cpp

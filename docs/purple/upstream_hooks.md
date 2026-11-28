@@ -125,6 +125,16 @@ the numbers.
   Purple attaches Apple's biometric view inside the unlock control. One
   request can be pending across all Purple windows. Typing, submitting the
   passcode, Escape and opening the logout confirmation cancel that request.
+  The stock masked field, Submit handler and confirmation use a compact
+  Purple layout over the privacy canvas.
+- `settings/sections/settings_local_passcode.cpp` offers the system unlock
+  toggle on macOS when the embedded Touch ID or Apple Watch path is available.
+- `core/application.cpp` begins the dashboard transition before setting
+  the app lock flag and finishes it after the real unlock restores all
+  windows. The flag, lock timers, passcode derivation and bad-try counters
+  stay in their existing paths.
+- `mainwindow.cpp` skips a slide capture and retains the current section stack
+  when moving between the privacy dashboard and the passcode strip.
 
 ## Purple control socket
 

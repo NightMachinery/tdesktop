@@ -10,6 +10,7 @@
 #include "platform/platform_current_geo_location.h"
 #include "mainwindow.h"
 #include "purple/purple_config.h"
+#include "purple/purple_keys.h"
 #include "purple/purple_privacy_canvas.h"
 #include "purple/purple_privacy_clocks.h"
 #include "purple/purple_privacy_state.h"
@@ -245,7 +246,7 @@ public:
 		const auto source = WeatherSource();
 		const auto now = QDateTime::currentMSecsSinceEpoch();
 		if (!PrivacyWeather::CanFetchForecast(
-				PrivacyScreenActiveAny() && !Core::App().passcodeLocked(),
+				PrivacyScreenActiveAny(),
 				source != "off",
 				_forecast != nullptr,
 				_nextAttempt,
@@ -296,9 +297,19 @@ public:
 	}
 
 	void resolveLocation() {
-		_lastLocationAttempt = QDateTime::currentMSecsSinceEpoch();
 #ifdef Q_OS_MAC
 		const auto access = Platform::CurrentWeatherLocationAccess();
+		if (!SurfaceState.mayPromptForLocation()
+			&& access == LocationAccess::NotDetermined) {
+			return;
+		}
+#else
+		if (!SurfaceState.mayPromptForLocation()) {
+			return;
+		}
+#endif
+		_lastLocationAttempt = QDateTime::currentMSecsSinceEpoch();
+#ifdef Q_OS_MAC
 		if (!PrivacyWeather::CanRequestLocation(access, _locationPrompted)) {
 			locationUnavailable(access);
 			return;
@@ -531,8 +542,6 @@ public:
 		setObjectName(QString::fromLatin1(kPrivacyOverlayName));
 		setFocusPolicy(Qt::StrongFocus);
 		setAttribute(Qt::WA_OpaquePaintEvent);
-		_backdrop->setInteractiveHint(
-			QStringLiteral("Press ESC or q to return"));
 		_returnButton->setClickedCallback([=] { DismissPrivacyScreen(); });
 		_lockButton->setClickedCallback([=] { triggerLockWithPasscode(); });
 		_lockButton->hide();
@@ -544,19 +553,32 @@ public:
 			_previousSession = base::make_weak(_window->controller().sessionController());
 		}
 		_active = true;
-		_lockButton->setVisible(
-			Core::App().domain().local().hasLocalPasscode()
-			&& !Core::App().passcodeLocked());
+		refreshControls();
 		setGeometry(body);
 		layoutButtons();
 		show();
 		raise();
-		if (QApplication::activeWindow() == _window) {
+		if (SurfaceState.mayDismissCover()
+			&& QApplication::activeWindow() == _window) {
 			setFocus(Qt::OtherFocusReason);
 		}
 		_window->updateTitle();
 		_window->updateControlsGeometry();
 		_window->fixOrder();
+	}
+
+	void refreshControls() {
+		const auto coverOnly = SurfaceState.mayDismissCover();
+		const auto canLock = coverOnly
+			&& Core::App().domain().local().hasLocalPasscode();
+		_returnButton->setVisible(coverOnly);
+		_lockButton->setVisible(canLock);
+		_backdrop->setInteractiveHint(!coverOnly
+			? QString()
+			: canLock
+			? tr::lng_purple_cover_return_lock(tr::now)
+			: tr::lng_purple_cover_return(tr::now));
+		layoutButtons();
 	}
 
 	void dismissLocal() {
@@ -636,8 +658,13 @@ public:
 		const auto *ke = static_cast<QKeyEvent*>(event);
 		const auto mods = ke->modifiers() & ~Qt::KeypadModifier;
 		if (!ke->isAutoRepeat() && !mods) {
-			if (ke->key() == Qt::Key_Escape || ke->key() == Qt::Key_Q) {
+			const auto key = ModalPhysicalKey(*ke);
+			if (ke->key() == Qt::Key_Escape
+				|| ke->key() == Qt::Key_F8
+				|| key == Qt::Key_Q) {
 				DismissPrivacyScreen();
+			} else if (key == Qt::Key_L) {
+				triggerLockWithPasscode();
 			} else if (ke->key() == Qt::Key_Return || ke->key() == Qt::Key_Enter) {
 				if (_lockButton->hasFocus() && _lockButton->isVisible()) {
 					triggerLockWithPasscode();
@@ -659,20 +686,18 @@ protected:
 
 private:
 	void triggerLockWithPasscode() {
-		if (Core::App().domain().local().hasLocalPasscode()) {
-			// Lock first so passcode covers every window before privacy dismisses (no chat flash).
-			// Hidden auxiliary surfaces stay hidden until passcode unlock.
+		if (SurfaceState.mayDismissCover()
+			&& Core::App().domain().local().hasLocalPasscode()) {
 			Core::App().lockByPasscode();
-			DismissPrivacyScreen();
 		}
 	}
 
 	void layoutButtons() {
 		const auto rw = std::max(120, _returnButton->width());
 		_returnButton->resize(rw, _returnButton->height());
-		const auto y = std::max(16, height() - _returnButton->height() - 48);
+		const auto y = PrivacyControlsTop(height());
 		_backdrop->setControlsTop(y);
-		if (_lockButton->isVisible()) {
+		if (!_lockButton->isHidden()) {
 			const auto lw = std::max(168, _lockButton->width());
 			_lockButton->resize(lw, _lockButton->height());
 			constexpr auto kGap = 12;
@@ -990,13 +1015,9 @@ void SyncPrivacyScreenForWindow(not_null<::MainWindow*> window) {
 	EnsureOverlay(window)->activate(window->bodyWidget()->rect());
 }
 
-void TogglePrivacyScreen(not_null<::MainWindow*> window) {
-	if (SurfaceState.privacyActive) {
-		DismissPrivacyScreen();
-		return;
-	}
-	PrivacyAppFilter::Instance().ensurePasscodeSubscription();
-	SurfaceState.onActivate(Core::App().passcodeLocked());
+namespace {
+
+void ActivatePrivacyScreen(::MainWindow *invoking = nullptr) {
 	SyncAppFilterInstallation();
 	Core::App().closeMediaViewAndPanelsForPrivacy();
 	Core::App().notifications().clearAllFast();
@@ -1006,16 +1027,60 @@ void TogglePrivacyScreen(not_null<::MainWindow*> window) {
 			EnsureOverlay(w)->activate(w->bodyWidget()->rect());
 		}
 	});
-	if (window->bodyWidget()) {
-		EnsureOverlay(window)->activate(window->bodyWidget()->rect());
+	if (invoking && invoking->bodyWidget()
+		&& (!FindOverlay(invoking) || !FindOverlay(invoking)->active())) {
+		EnsureOverlay(invoking)->activate(invoking->bodyWidget()->rect());
 	}
 	GlobalPrivacyChanges.fire(true);
 	RefreshMenusAndTitles();
 	Core::App().notifications().updateAll();
 }
 
+} // namespace
+
+int PrivacyControlsTop(int coverHeight) {
+	return std::max(16, coverHeight - st::defaultActiveButton.height - 48);
+}
+
+void TogglePrivacyScreen(not_null<::MainWindow*> window) {
+	if (SurfaceState.privacyActive) {
+		DismissPrivacyScreen();
+		return;
+	}
+	if (Core::App().passcodeLocked()) {
+		return;
+	}
+	PrivacyAppFilter::Instance().ensurePasscodeSubscription();
+	SurfaceState.onActivate(false);
+	ActivatePrivacyScreen(window);
+}
+
+void BeginPrivacyPasscodeLock() {
+	PrivacyAppFilter::Instance().ensurePasscodeSubscription();
+	if (SurfaceState.beginPasscodeDashboard()) {
+		if (Core::App().domain().started()) {
+			ActivatePrivacyScreen();
+		} else {
+			SyncAppFilterInstallation();
+			GlobalPrivacyChanges.fire(true);
+		}
+	} else {
+		Core::App().enumerateWindows([](not_null<Window::Controller*> ctrl) {
+			if (const auto overlay = FindOverlay(ctrl->widget())) {
+				overlay->refreshControls();
+			}
+		});
+	}
+}
+
+void FinishPrivacyPasscodeUnlock() {
+	if (SurfaceState.finishPasscodeDashboard(Core::App().passcodeLocked())) {
+		DismissPrivacyScreen();
+	}
+}
+
 void DismissPrivacyScreen() {
-	if (!SurfaceState.privacyActive) {
+	if (!SurfaceState.mayDismissCover() || Core::App().passcodeLocked()) {
 		return;
 	}
 	const auto locked = Core::App().passcodeLocked();

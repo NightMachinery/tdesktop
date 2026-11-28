@@ -25,6 +25,10 @@ class RoundButton;
 class CheckView;
 } // namespace Ui
 
+namespace Purple {
+class PasscodeCover;
+} // namespace Purple
+
 namespace Main {
 class Session;
 } // namespace Main
@@ -61,7 +65,7 @@ public:
 	virtual void setInnerFocus();
 
 	void showAnimated(QPixmap oldContentCache);
-	void showFinished();
+	void showFinished(bool clearStack = true);
 
 protected:
 	void paintEvent(QPaintEvent *e) override;
@@ -90,8 +94,6 @@ private:
 		Companion,
 	};
 
-	void paintContent(QPainter &p) override;
-
 	void setupSystemUnlockInfo();
 	void setupSystemUnlock();
 	void suggestSystemUnlock();
@@ -108,6 +110,7 @@ private:
 	object_ptr<Ui::LinkButton> _logout;
 	QString _error;
 
+	Purple::PasscodeCover *_cover = nullptr;
 	Ui::IconButton *_systemUnlockButton = nullptr;
 	rpl::lifetime _systemUnlockSuggested;
 	base::Timer _systemUnlockCooldown;

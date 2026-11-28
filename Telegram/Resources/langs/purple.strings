@@ -951,6 +951,13 @@ docs/purple/upstream_hooks.md.
 "lng_purple_music_no_results" = "No tracks found";
 
 "lng_purple_unlock_use_passcode" = "Use Purple passcode";
+"lng_purple_cover_return" = "Esc or q · Return";
+"lng_purple_cover_return_lock" = "Esc or q · Return      l · Lock";
+"lng_purple_cover_submit" = "↵ Unlock";
+"lng_purple_cover_unlock_success" = "Unlocked";
+"lng_purple_cover_startup_passcode" = "Passcode required after restart";
+"lng_purple_cover_touch_sensor" = "Touch the sensor";
+"lng_purple_cover_use_watch" = "Confirm on Apple Watch";
 "lng_purple_unlock_touchid_hint" = "Rest a finger on the Touch ID sensor.";
 "lng_purple_unlock_watch_hint" = "Confirm on your Apple Watch.";
 

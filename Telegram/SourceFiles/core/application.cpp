@@ -1427,6 +1427,7 @@ void Application::updateWindowTitles() {
 }
 
 void Application::lockByPasscode() {
+	Purple::BeginPrivacyPasscodeLock();
 	_passcodeLock = true;
 
 	Purple::OnAppPasscodeLock();
@@ -1451,6 +1452,7 @@ void Application::unlockPasscode() {
 	enumerateWindows([&](not_null<Window::Controller*> w) {
 		w->clearPasscodeLock();
 	});
+	Purple::FinishPrivacyPasscodeUnlock();
 }
 
 void Application::clearPasscodeLock() {

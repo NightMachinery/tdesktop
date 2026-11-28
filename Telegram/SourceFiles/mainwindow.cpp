@@ -184,7 +184,8 @@ void MainWindow::preventOrInvoke(Fn<void()> callback) {
 }
 
 void MainWindow::setupPasscodeLock() {
-	auto animated = (_main || _intro);
+	const auto covered = Purple::PrivacyScreenActive(this);
+	auto animated = (_main || _intro) && !covered;
 	auto oldContentCache = animated ? grabForSlideAnimation() : QPixmap();
 	_passcodeLock.create(bodyWidget(), &controller());
 	updateControlsGeometry();
@@ -199,7 +200,7 @@ void MainWindow::setupPasscodeLock() {
 	if (animated) {
 		_passcodeLock->showAnimated(std::move(oldContentCache));
 	} else {
-		_passcodeLock->showFinished();
+		_passcodeLock->showFinished(!covered);
 		setInnerFocus();
 	}
 	if (const auto sessionController = controller().sessionController()) {
@@ -245,7 +246,11 @@ void MainWindow::clearSetupEmailLock() {
 	if (_passcodeLock) {
 		_passcodeLock->show();
 		updateControlsGeometry();
-		_passcodeLock->showAnimated(std::move(oldContentCache));
+		if (Purple::PrivacyScreenActive(this)) {
+			_passcodeLock->showFinished(false);
+		} else {
+			_passcodeLock->showAnimated(std::move(oldContentCache));
+		}
 	} else if (_intro) {
 		_intro->show();
 		updateControlsGeometry();
@@ -264,20 +269,21 @@ void MainWindow::clearPasscodeLock() {
 		return;
 	}
 
-	auto oldContentCache = grabForSlideAnimation();
+	const auto animate = !Purple::PrivacyScreenActive(this);
+	auto oldContentCache = animate ? grabForSlideAnimation() : QPixmap();
 	_passcodeLock.destroy();
 	if (_setupEmailLock) {
 		_setupEmailLock->show();
 		updateControlsGeometry();
-		_setupEmailLock->showAnimated(std::move(oldContentCache));
+		if (animate) _setupEmailLock->showAnimated(std::move(oldContentCache));
 	} else if (_intro) {
 		_intro->show();
 		updateControlsGeometry();
-		_intro->showAnimated(std::move(oldContentCache), true);
+		if (animate) _intro->showAnimated(std::move(oldContentCache), true);
 	} else if (_main) {
 		_main->show();
 		updateControlsGeometry();
-		_main->showAnimated(std::move(oldContentCache), true);
+		if (animate) _main->showAnimated(std::move(oldContentCache), true);
 		Core::App().checkStartUrls();
 	}
 }

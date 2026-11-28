@@ -28,9 +28,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_slide_animation.h"
 #include "window/window_session_controller.h"
 #include "main/main_domain.h"
+#include "purple/purple_passcode_cover.h"
 #include "purple/purple_system_unlock.h"
 #include "styles/style_layers.h"
 #include "styles/style_passcode_box.h"
+#include "styles/style_purple_passcode_cover.h"
 #include "styles/style_window_lock_widgets.h"
 
 namespace Window {
@@ -97,11 +99,11 @@ void LockWidget::showAnimated(QPixmap oldContentCache) {
 	show();
 }
 
-void LockWidget::showFinished() {
+void LockWidget::showFinished(bool clearStack) {
 	showChildren();
 	_window->widget()->setInnerFocus();
 	_showAnimation = nullptr;
-	if (const auto controller = _window->sessionController()) {
+	if (const auto controller = _window->sessionController(); clearStack && controller) {
 		controller->clearSectionStack();
 	}
 }
@@ -124,9 +126,10 @@ PasscodeLockWidget::PasscodeLockWidget(
 	QWidget *parent,
 	not_null<Controller*> window)
 : LockWidget(parent, window)
-, _passcode(this, st::passcodeInput, tr::lng_passcode_ph())
-, _submit(this, tr::lng_passcode_submit(), st::passcodeSubmit)
-, _logout(this, tr::lng_passcode_logout(tr::now)) {
+, _passcode(this, st::purplePasscodeInput, tr::lng_passcode_ph())
+, _submit(this, tr::lng_purple_cover_submit(), st::purplePasscodeSubmit)
+, _logout(this, tr::lng_passcode_logout(tr::now))
+, _cover(Ui::CreateChild<Purple::PasscodeCover>(this, _passcode, _submit, _logout)) {
 	connect(_passcode, &Ui::MaskedInputField::changed, [=] { changed(); });
 	connect(_passcode, &Ui::MaskedInputField::submitted, [=] { submit(); });
 	connect(_passcode, &Ui::MaskedInputField::cancelled, [=] {
@@ -147,7 +150,7 @@ PasscodeLockWidget::PasscodeLockWidget(
 				? SystemUnlockType::Biometrics
 				: status.withCompanion
 				? SystemUnlockType::Companion
-				: status.available
+				: status.available && !Platform::IsMac()
 				? SystemUnlockType::Default
 				: SystemUnlockType::None;
 		});
@@ -161,34 +164,11 @@ PasscodeLockWidget::PasscodeLockWidget(
 }
 
 void PasscodeLockWidget::setupSystemUnlockInfo() {
-	const auto macos = [&] {
-		return _systemUnlockAvailable.value(
-		) | rpl::map([](SystemUnlockType type) {
-			return (type == SystemUnlockType::Biometrics)
-				? tr::lng_passcode_touchid()
-				: (type == SystemUnlockType::Companion)
-				? tr::lng_passcode_applewatch()
-				: tr::lng_passcode_systempwd();
-		}) | rpl::flatten_latest();
-	};
-	auto text = Platform::IsWindows()
-		? tr::lng_passcode_winhello()
-		: macos();
-	const auto info = Ui::CreateChild<Ui::FlatLabel>(
-		this,
-		std::move(text),
-		st::passcodeSystemUnlockLater);
-	_logout->geometryValue(
-	) | rpl::on_next([=](QRect logout) {
-		info->resizeToWidth(width()
-			- st::boxRowPadding.left()
-			- st::boxRowPadding.right());
-		info->moveToLeft(
-			st::boxRowPadding.left(),
-			logout.y() + logout.height() + st::passcodeSystemUnlockSkip);
-	}, info->lifetime());
-	info->showOn(_systemUnlockAvailable.value(
-	) | rpl::map(rpl::mappers::_1 != SystemUnlockType::None));
+	_systemUnlockAvailable.value() | rpl::on_next([=](SystemUnlockType type) {
+		_cover->setHint(type != SystemUnlockType::None
+			? tr::lng_purple_cover_startup_passcode(tr::now)
+			: QString());
+	}, lifetime());
 }
 
 void PasscodeLockWidget::setupSystemUnlock() {
@@ -215,6 +195,9 @@ void PasscodeLockWidget::setupSystemUnlock() {
 				? &st::passcodeSystemAppleWatch
 				: &st::passcodeSystemSystemPwd;
 			button->setIconOverride(icon, icon);
+			button->setAccessibleName(type == SystemUnlockType::Companion
+				? tr::lng_settings_use_applewatch(tr::now)
+				: tr::lng_settings_use_touchid(tr::now));
 		}, button->lifetime());
 	}
 	button->showOn(_systemUnlockAllowed.value(
@@ -257,13 +240,27 @@ void PasscodeLockWidget::suggestSystemUnlock() {
 					? tr::lng_passcode_winhello_unlock(tr::now)
 					: tr::lng_passcode_touchid_unlock(tr::now)),
 				done,
-				[](Purple::SystemUnlockLight) {});
+				[weak](Purple::SystemUnlockLight light) {
+					if (const auto strong = weak.get()) {
+						const auto type = strong->_systemUnlockAllowed.current();
+						strong->_cover->setHint(light != Purple::SystemUnlockLight::Armed
+							? QString()
+							: type == SystemUnlockType::Companion
+							? tr::lng_purple_cover_use_watch(tr::now)
+							: tr::lng_purple_cover_touch_sensor(tr::now));
+						strong->_cover->setLight(light);
+					}
+				});
 		}, _systemUnlockSuggested);
 	});
 }
 
 void PasscodeLockWidget::systemUnlockDone(base::SystemUnlockResult result) {
-	if (result == base::SystemUnlockResult::Success) {
+	if (result == base::SystemUnlockResult::Success
+		&& (!Platform::IsMac() || (isActiveWindow()
+			&& isVisible()
+			&& _passcode->text().isEmpty()
+			&& Core::App().passcodeLocked()))) {
 		Core::App().unlockPasscode();
 		return;
 	}
@@ -271,22 +268,9 @@ void PasscodeLockWidget::systemUnlockDone(base::SystemUnlockResult result) {
 	_systemUnlockSuggested.destroy();
 	if (result == base::SystemUnlockResult::FloodError) {
 		_error = tr::lng_flood_error(tr::now);
+		_cover->setError(_error);
 		_passcode->setFocusFast();
 		update();
-	}
-}
-
-void PasscodeLockWidget::paintContent(QPainter &p) {
-	LockWidget::paintContent(p);
-
-	p.setFont(st::passcodeHeaderFont);
-	p.setPen(st::windowFg);
-	p.drawText(QRect(0, _passcode->y() - st::passcodeHeaderHeight, width(), st::passcodeHeaderHeight), tr::lng_passcode_enter(tr::now), style::al_center);
-
-	if (!_error.isEmpty()) {
-		p.setFont(st::boxTextFont);
-		p.setPen(st::boxTextFgError);
-		p.drawText(QRect(0, _passcode->y() + _passcode->height(), width(), st::passcodeSubmitSkip), _error, style::al_center);
 	}
 }
 
@@ -306,6 +290,7 @@ void PasscodeLockWidget::submit() {
 		return;
 	case PasscodeAttempt::Flood:
 		_error = tr::lng_flood_error(tr::now);
+		_cover->setError(_error);
 		_passcode->showError();
 		update();
 		return;
@@ -319,6 +304,7 @@ void PasscodeLockWidget::submit() {
 
 void PasscodeLockWidget::error() {
 	_error = tr::lng_passcode_wrong(tr::now);
+	_cover->setError(_error);
 	_passcode->selectAll();
 	_passcode->showError();
 	update();
@@ -329,7 +315,7 @@ void PasscodeLockWidget::setDeriving(bool deriving) {
 	_submit->setDisabled(deriving);
 	_submit->setAttribute(Qt::WA_TransparentForMouseEvents, deriving);
 	_submit->setTextFgOverride(deriving
-		? std::make_optional(st::passcodeSubmit.numbersTextFg->c)
+		? std::make_optional(st::purplePasscodeSubmit.numbersTextFg->c)
 		: std::nullopt);
 	if (!deriving) {
 		_passcode->setFocusFast();
@@ -340,19 +326,23 @@ void PasscodeLockWidget::changed() {
 	Purple::CancelSystemUnlock(this);
 	if (!_error.isEmpty()) {
 		_error = QString();
+		_cover->setError(_error);
 		update();
 	}
 }
 
 void PasscodeLockWidget::resizeEvent(QResizeEvent *e) {
-	_passcode->move((width() - _passcode->width()) / 2, (height() / 3));
-	_submit->move(_passcode->x(), _passcode->y() + _passcode->height() + st::passcodeSubmitSkip);
-	_logout->move(_passcode->x() + (_passcode->width() - _logout->width()) / 2, _submit->y() + _submit->height() + st::linkFont->ascent);
+	if (_cover) {
+		_cover->resizeToParent();
+	}
 }
 
 void PasscodeLockWidget::setInnerFocus() {
 	LockWidget::setInnerFocus();
 	_passcode->setFocusFast();
+	if (Platform::IsMac() && _systemUnlockButton && !_systemUnlockCooldown.isActive()) {
+		suggestSystemUnlock();
+	}
 }
 
 TermsLock TermsLock::FromMTP(

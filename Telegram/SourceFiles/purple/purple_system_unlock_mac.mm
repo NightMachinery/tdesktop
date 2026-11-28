@@ -58,7 +58,8 @@ void Finish(std::shared_ptr<EmbeddedPrompt> prompt, Result result) {
 		return;
 	}
 	if (result == Result::Success
-		&& (!Core::App().passcodeLocked()
+		&& (Core::Quitting()
+			|| !Core::App().passcodeLocked()
 			|| !KeyWindow(prompt->lock)
 			|| !HasFocusInLock(prompt->lock, QApplication::focusWidget()))) {
 		result = Result::Cancelled;

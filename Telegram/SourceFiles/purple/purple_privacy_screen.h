@@ -48,6 +48,9 @@ private:
 [[nodiscard]] bool PrivacyScreenActive(const ::Window::MainWindow *window);
 void TogglePrivacyScreen(not_null<::MainWindow*> window);
 void DismissPrivacyScreen();
+void BeginPrivacyPasscodeLock();
+void FinishPrivacyPasscodeUnlock();
+[[nodiscard]] int PrivacyControlsTop(int coverHeight);
 void SyncPrivacyScreenForWindow(not_null<::MainWindow*> window);
 void UpdatePrivacyScreenLayout(not_null<::MainWindow*> window, QRect body);
 void RaisePrivacyScreen(not_null<::MainWindow*> window);

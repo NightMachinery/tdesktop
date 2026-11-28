@@ -798,9 +798,10 @@ ordered(privacy, "QByteArray WeatherSource()", "const auto legacy =", "const aut
         'WeatherPref(PrivacyWeather::kLocationPref, "unset").isEmpty()', "EffectiveSource")
 ordered(privacy, "NetworkProxy(proxy.isSystem(), proxy.isEnabled(),",
         "MTP::ToNetworkProxy(proxy.selected())")
-ordered(privacy, "void ensureFresh()", "PrivacyScreenActiveAny()", "!Core::App().passcodeLocked()",
+ordered(privacy, "void ensureFresh()", "PrivacyScreenActiveAny()",
         'source != "off"', "resolveLocation()")
 ordered(privacy, "void resolveLocation()", "CurrentWeatherLocationAccess()",
+        "SurfaceState.mayPromptForLocation()", "access == LocationAccess::NotDetermined",
         "CanRequestLocation(access, _locationPrompted)", "_locationPrompted |= allowPrompt",
         "ResolveCurrentWeatherLocation(allowPrompt, done)")
 ordered(privacy, "void PrivacyBackdropWidget::showEvent(", "refreshWeatherIfConfigured()")
@@ -822,7 +823,19 @@ ordered(privacy, "void findPlaces(", "if (!wanted())", "get(*url)",
 ordered(privacy, "QNetworkReply *get(", "_nam->setProxy(_proxy)", "Accept-Language",
         "return _nam->get(request)")
 ordered(privacy, 'u"Use approximate location"_q', 'ChangeWeatherSource("current")', "box->closeBox()")
-ordered(privacy, "Lock with passcode", "hasLocalPasscode()", "lockByPasscode()", "DismissPrivacyScreen()")
+ordered(privacy, "Qt::Key_F8", "DismissPrivacyScreen()", "Qt::Key_L",
+        "triggerLockWithPasscode()")
+lock_action = between(privacy, "void triggerLockWithPasscode()", "void layoutButtons()")
+ordered(lock_action, "SurfaceState.mayDismissCover()", "hasLocalPasscode()", "lockByPasscode()")
+assert "DismissPrivacyScreen()" not in lock_action
+ordered(privacy, "void DismissPrivacyScreen()", "SurfaceState.mayDismissCover()",
+        "Core::App().passcodeLocked()", "SurfaceState.onDismiss(")
+mac_unlock = read("purple/purple_system_unlock_mac.mm")
+ordered(mac_unlock, "initWithContext:", "[host addSubview:prompt->view]",
+        "prompt->view.window == keyWindow", "prompt->view.context == prompt->context",
+        "canEvaluatePolicy:", "evaluatePolicy:")
+assert "beginSheetModalForWindow" not in mac_unlock
+assert "LAPolicyDeviceOwnerAuthentication;" not in mac_unlock
 ordered(privacy, "QEvent::WindowActivate", "QEvent::FocusIn", "QEvent::InputMethod", "QEvent::Drop")
 ordered(privacy, "class PrivacyAppFilter final", "passcodeLockValue()", "QEvent::Show",
         "ClassifyTopLevelSurface", "SuppressTopLevelWidget")
@@ -836,6 +849,10 @@ fix_order = between(mw_cpp, "void MainWindow::fixOrder()", "void MainWindow::rai
 ordered(fix_order, "_setupEmailLock", "_passcodeLock", "_layer", "raiseMediaPreview()",
         "Purple::PrivacyScreenActive(this)", "Purple::RaisePrivacyScreen(this)")
 core_app = read("core/application.cpp")
+ordered(core_app, "void Application::lockByPasscode()", "BeginPrivacyPasscodeLock()",
+        "_passcodeLock = true;", "w->setupPasscodeLock()")
+ordered(core_app, "void Application::unlockPasscode()", "clearPasscodeLock();",
+        "w->clearPasscodeLock()", "FinishPrivacyPasscodeUnlock()")
 ordered(core_app, "int Application::unreadBadge()", "Purple::PrivacyScreenActiveAny()")
 ordered(core_app, "Purple::PrivacyScreenChanges()")
 ordered(core_app, "SyncPrivacyScreenForWindow")

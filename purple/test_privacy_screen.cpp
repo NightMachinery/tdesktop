@@ -259,6 +259,31 @@ int main() {
 		Check(!st.needsAppFilter(), "filter removed after full dismiss");
 	}
 
+	for (const auto alreadyCovered : { false, true }) {
+		SurfaceTracker st;
+		if (alreadyCovered) {
+			st.onActivate(false);
+			Check(st.mayDismissCover() && st.mayPromptForLocation(),
+				"unlocked cover accepts dismissal and explicit location setup");
+		}
+		Check(st.beginPasscodeDashboard() == !alreadyCovered,
+			"manual lock and auto-lock preserve the original cover, if any");
+		Check(!st.mayDismissCover() && !st.mayPromptForLocation(),
+			"the locked dashboard blocks dismissal and new permission prompts");
+		Check(st.needsAppFilter() && st.shouldSuppressNewSurfaces(),
+			"keep all auxiliary windows covered throughout the passcode lock");
+		Check(!st.finishPasscodeDashboard(true) && !st.mayDismissCover(),
+			"a locked app cannot dismiss the dashboard");
+		Check(!st.onPasscodeLockChanged(false, true) && !st.mayDismissCover(),
+			"the cover stays up while the main windows rebuild after unlock");
+		Check(st.finishPasscodeDashboard(false) && st.mayDismissCover(),
+			"completed unlock releases the cover for ordinary guarded dismissal");
+		Check(st.onDismiss(false, true) && !st.needsAppFilter(),
+			"uncover restores auxiliary windows after unlock");
+		Check(!st.finishPasscodeDashboard(false),
+			"dashboard unlock completes only once");
+	}
+
 	std::cout << gChecks << " checks, " << gFailures << " failures\n";
 	return gFailures ? 1 : 0;
 }

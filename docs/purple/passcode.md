@@ -26,13 +26,29 @@ tested on a disposable emulator account. A text passcode set as `qwer` unlocked
 with Persian keyboard input `ضصثق`, and the exact ASCII `qwer` unlocked too.
 Passcode Lock was then turned off and the account remained logged in.
 
+## Lock dashboard
+
+The Passcode Lock action opens Purple’s privacy dashboard. The full clock
+and weather remain visible above a small passcode strip. The passcode starts
+focused. Press Return or click Unlock. Log out opens the existing
+confirmation. Return from a cover without locking with Escape, `q`, F8 or
+the Return button.
+
+Press `l` or click **Lock with passcode** on an unlocked cover to lock the app.
+Auto-lock while covered takes the same route. A successful unlock dismisses
+the dashboard and restores focus if the original control still belongs to
+the same available account and window. New system location permission
+prompts wait until the app is unlocked. Existing weather settings still
+apply while locked.
+
 ## Touch ID on macOS
 
 Purple checks that the lock screen is visible and has keyboard focus before
 requesting system authentication. Touch ID and Apple Watch use Apple's
 authentication view inside the lock screen. Only one request can be pending
-across Purple's windows. Switching away, pressing Escape or typing a passcode
-cancels that request.
+across Purple's windows. A pulse beside the passcode shows that the request is
+armed. Green confirms success and red returns you to the passcode. Switching
+away, pressing Escape or typing a passcode cancels that request.
 
 If Touch ID and Apple Watch are unavailable, enter the local Purple passcode.
 The app menu and keyboard Quit remain available throughout authentication.

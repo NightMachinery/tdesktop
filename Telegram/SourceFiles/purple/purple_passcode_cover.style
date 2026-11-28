@@ -1,0 +1,33 @@
+using "ui/widgets/widgets.style";
+
+purplePasscodeGap: 8px;
+purplePasscodeFieldWidth: 152px;
+purplePasscodeStatusWidth: 214px;
+
+purplePasscodeInput: InputField(defaultInputField) {
+	textBg: transparent;
+	textBgActive: transparent;
+	textMargins: margins(2px, 4px, 36px, 3px);
+	textAlign: align(left);
+	placeholderFg: windowFg;
+	placeholderFgActive: windowFg;
+	placeholderAlign: align(left);
+	placeholderFont: font(13px);
+	placeholderScale: 0.;
+	placeholderShift: 0px;
+	border: 0px;
+	borderActive: 1px;
+	heightMin: 36px;
+	heightMax: 36px;
+}
+
+purplePasscodeSubmit: RoundButton(defaultLightButton) {
+	textBg: transparent;
+	textBgOver: transparent;
+	textFg: windowFg;
+	textFgOver: windowActiveTextFg;
+	width: -10px;
+	height: 34px;
+	textTop: 8px;
+	style: defaultTextStyle;
+}

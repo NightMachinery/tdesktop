@@ -37,6 +37,7 @@ struct SurfaceTracker {
 	bool privacyActive = false;
 	bool passcodeLocked = false;
 	bool deferRestoreUntilUnlock = false;
+	bool passcodeDashboard = false;
 
 	[[nodiscard]] bool shouldSuppressNewSurfaces() const {
 		return privacyActive;
@@ -48,6 +49,29 @@ struct SurfaceTracker {
 
 	[[nodiscard]] bool needsAppFilter() const {
 		return privacyActive || (deferRestoreUntilUnlock && passcodeLocked);
+	}
+
+	[[nodiscard]] bool mayDismissCover() const {
+		return privacyActive && !passcodeDashboard;
+	}
+
+	[[nodiscard]] bool beginPasscodeDashboard() {
+		const auto newCover = !privacyActive;
+		passcodeDashboard = true;
+		onActivate(true);
+		return newCover;
+	}
+
+	[[nodiscard]] bool finishPasscodeDashboard(bool currentlyLocked) {
+		if (currentlyLocked || !passcodeDashboard) {
+			return false;
+		}
+		passcodeDashboard = false;
+		return true;
+	}
+
+	[[nodiscard]] bool mayPromptForLocation() const {
+		return !passcodeDashboard;
 	}
 
 	void onActivate(bool currentlyLocked) {

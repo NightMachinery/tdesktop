@@ -1598,7 +1598,7 @@ void BuildManageContent(
 					? UnlockType::Biometrics
 					: status.withCompanion
 					? UnlockType::Companion
-					: status.available
+					: status.available && !Platform::IsMac()
 					? UnlockType::Default
 					: UnlockType::None;
 			}));
