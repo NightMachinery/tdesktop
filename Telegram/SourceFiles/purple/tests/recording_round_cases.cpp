@@ -27,10 +27,11 @@ namespace Crypt = Purple::RecordingCrypt;
 namespace Media = Purple::RoundMedia;
 
 constexpr auto kSide = 400;
-constexpr auto kFps = 30;
 constexpr auto kRate = 48000;
 
 #include "recording-round-encoder.inc"
+
+constexpr auto kFps = kVideoFrameRate;
 
 [[nodiscard]] bool Random(std::uint8_t *data, std::size_t size) {
 	return RAND_bytes(data, int(size)) == 1;

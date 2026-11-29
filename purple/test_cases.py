@@ -544,8 +544,18 @@ def recording_encoder_include(sources):
     start = body.index('\t_videoCodec->codec_id =')
     end = body.index('\n\tauto error =', start)
     setup = body[start:end].replace('_videoCodec.get()', 'video').replace('_videoCodec', 'video')
-    return ('bool ConfigureNativeVideo(AVCodecContext *video, const AVCodec *videoCodec) {\n'
-        + 'constexpr auto kVideoBitRate = 2 * 1024 * 1024;\n' + setup + '\nreturn true;\n}\n')
+    constants = []
+    for name in ('kVideoFrameRate', 'kVideoBitRate'):
+        begin = native.index(f'constexpr auto {name} =')
+        constants.append(native[begin:native.index(';', begin) + 1])
+    return '\n'.join([
+        *constants,
+        'bool ConfigureNativeVideo(AVCodecContext *video, const AVCodec *videoCodec) {',
+        setup,
+        'return true;',
+        '}',
+        '',
+    ])
 
 
 def flow_include(sources):
