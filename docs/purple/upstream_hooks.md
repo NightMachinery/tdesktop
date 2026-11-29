@@ -1569,7 +1569,9 @@ the same production list-order delegate as ordinary selected-text copy.
 `history/view/history_view_context_menu.cpp` delegates the Markdown selection
 entry to one Purple action that distinguishes whole messages from fragments.
 Full-page resolution, lifetime validation and structural export stay in
-`purple_copy_messages.cpp` and `purple_article_markdown.cpp`.
+`purple_copy_messages.cpp` and `purple_article_markdown.cpp`. The batch
+listens for upstream peer-migration updates and revalidates the history's
+migration state before every asynchronous continuation and clipboard write.
 
 ## Desktop archive v2
 

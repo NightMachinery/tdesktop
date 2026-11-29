@@ -351,7 +351,7 @@ void CopyBatch::start() {
 			if (ranges::contains(strong->_ids, update.item->fullId())) strong->cancel();
 		}
 	}, _lifetime);
-	_session.get()->changes().realtimePeerUpdates(Data::PeerUpdate::Flag::Migration)
+	_session.get()->changes().peerUpdates(Data::PeerUpdate::Flag::Migration)
 		| rpl::on_next([=] {
 			if (const auto strong = weak.lock()) {
 				if (!strong->displayStatesValid()) strong->cancel();
