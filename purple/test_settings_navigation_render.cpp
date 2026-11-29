@@ -211,7 +211,7 @@ int main(int argc, char **argv) {
 
 	auto mediaCanvas = Canvas();
 	auto media = Ui::VerticalLayout(&mediaCanvas);
-	Row(&media, tr("lng_purple_video_message_float_keep"));
+	Row(&media, tr("lng_purple_floating_round_size"));
 	const auto help = Ui::AddDividerText(
 		&media, rpl::single(tr("lng_purple_video_message_size_about")));
 	Ui::AddSkip(&media);

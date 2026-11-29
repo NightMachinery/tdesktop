@@ -92,7 +92,7 @@ def render(build, qt, out):
         ], check=True)
         strings = (ROOT / "Telegram/Resources/langs/purple.strings").read_text()
         strings = dict(re.findall(
-            r'^"(lng_purple_(?:settings_|video_message_|media_recording|recording_keep_chats|archive_usage)\w*)"\s*=\s*("(?:[^"\\]|\\.)*");',
+            r'^"(lng_purple_(?:settings_|video_message_|floating_round_|media_recording|recording_keep_chats|archive_usage)\w*)"\s*=\s*("(?:[^"\\]|\\.)*");',
             strings, re.M))
         text = fixture / "strings.json"
         text.write_text(json.dumps({key: json.loads(value) for key, value in strings.items()}))

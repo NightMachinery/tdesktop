@@ -91,10 +91,18 @@ int main() {
 	Check(mobileFloat != rows.end() && mobileFloat->editable
 		&& mobileFloat->effective.toString() == QStringLiteral("90%"),
 		"Customize preserves the separate mobile setting");
-	const auto &desktopFloatDescriptor = DescribeSetting(SettingId::FloatingRoundSize);
-	Check(Decode(desktopFloatDescriptor, QStringLiteral("200px")) == SettingScalar(QStringLiteral("200px"))
-		&& !Decode(desktopFloatDescriptor, QStringLiteral("90%")),
-		"the Desktop editor accepts pixels and rejects mobile percentages");
+	const auto desktopFloatAddress = SettingAddress{
+		QStringLiteral("playback"), QStringLiteral("floating_round_size"),
+	};
+	const auto globalRevision = MapSettingsSource(global).revision;
+	const auto desktopPixels = EditSettingScalar(global, globalRevision,
+		desktopFloatAddress, SettingScalar(QStringLiteral("200px")));
+	const auto desktopPercent = EditSettingScalar(global, globalRevision,
+		desktopFloatAddress, SettingScalar(QStringLiteral("90%")));
+	Check(desktopPixels.status == SettingsEditStatus::Changed
+		&& desktopPercent.status == SettingsEditStatus::InvalidValue
+		&& desktopPercent.bytes == global,
+		"Desktop edits accept pixels and reject mobile percentages");
 	const auto archiveGlobal = QByteArray(
 		"[archive]\ntimed_download = 'on_open'\n[archive.timed_download_by_class]\nbot = 'off'\n"
 		"[archive.chats.\"user:17\"]\ntimed_download = 'on_open'\n");
