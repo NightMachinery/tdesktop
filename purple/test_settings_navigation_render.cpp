@@ -13,9 +13,11 @@
 #include <QtCore/QFile>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
+#include <QtCore/QPointer>
 #include <QtCore/QRegularExpression>
 #include <QtCore/QTimer>
 #include <QtGui/QFontDatabase>
+#include <QtGui/QKeyEvent>
 #include <QtGui/QPainter>
 #include <QtWidgets/QApplication>
 
@@ -87,6 +89,37 @@ Ui::SettingsButton *Row(
 	return button;
 }
 
+bool CheckSettingsButtonKeyboardActivation() {
+	auto parent = QWidget();
+	for (const auto hovered : { false, true }) {
+		for (const auto deleteOnClick : { false, true }) {
+			const auto button = new Ui::SettingsButton(
+				&parent,
+				rpl::single(u"Local passcode"_q),
+				st::settingsButton);
+			const auto weak = QPointer(button);
+			auto clicks = 0;
+			button->setSynteticOver(hovered);
+			button->setClickedCallback([&clicks, button, deleteOnClick] {
+				++clicks;
+				if (deleteOnClick) {
+					delete button;
+				}
+			});
+			auto press = QKeyEvent(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+			auto release = QKeyEvent(QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier);
+			QApplication::sendEvent(button, &press);
+			QApplication::sendEvent(button, &release);
+			if (clicks != 1 || weak.isNull() != deleteOnClick) {
+				std::cerr << "Expected one settings button activation, got "
+					<< clicks << '\n';
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
 bool Render(
 		not_null<Canvas*> canvas,
 		not_null<Ui::VerticalLayout*> layout,
@@ -125,6 +158,9 @@ int main(int argc, char **argv) {
 	style::SetScale(scale);
 	style::StartManager(scale);
 	style::main_palette::reset();
+	if (!CheckSettingsButtonKeyboardActivation()) {
+		return 1;
+	}
 	const auto theme = QString::fromLocal8Bit(argv[2]);
 	if (!theme.isEmpty()) {
 		ApplyNightPalette(theme);

@@ -1062,6 +1062,11 @@ near 2. Owners: B11 (two mute lines), then B7.
 
 ## Settings UI and instant replaces
 
+**`Telegram/lib_ui/ui/abstract_button.cpp`** uses one click for a keyboard
+release. The click dispatched by clearing the pressed state can replace
+the button synchronously. The settings render fixture exercises hovered
+and unhovered buttons, including callbacks that destroy the button.
+
 **`Telegram/SourceFiles/settings/sections/settings_advanced.cpp`** no longer
 includes or builds the Purple controls. `purple/purple_settings_section.cpp`
 owns a stock Settings section, its title, navigation factory and search metadata.
