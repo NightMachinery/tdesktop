@@ -679,6 +679,10 @@ atos -arch arm64 -o "Purple Telegram.app.dSYM/Contents/Resources/DWARF/Purple Te
     -l <load-address> <fault-address>
 ```
 
+For a build with the upstream widget helper, the installer uses Telegram's
+helper-aware signer to retain the helper's hardened runtime and entitlements.
+The signed app and helper use the same certificate.
+
 The dSYM carries line tables independently of subsequent builds. The
 installer also keeps `BuildPath/Purple Telegram.unstripped` with the
 original symbol table and debug map. Its line numbers still depend on

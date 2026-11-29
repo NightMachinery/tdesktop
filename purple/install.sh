@@ -167,16 +167,25 @@ fi
 #: that codesign never asks for the login password.
 #: https://github.com/NightMachinery/macos-local-signing
 SigningIdentity="${SigningIdentity:-Purple Telegram Local Signing}"
+SignCommand=(codesign --force --deep --sign)
+if [ -f "$Source/Contents/Helpers/TelegramWidgetHelper" ] \
+        || [ -d "$Source/Contents/XPCServices/TelegramWidgetHelper.xpc" ]; then
+    SignCommand=(python3 "$RepoPath/Telegram/build/sign_mac.py" --identity)
+fi
 if command -v macos-local-signing >/dev/null 2>&1 \
         && macos-local-signing ready "$SigningIdentity"; then
     echo "=== signing as '$SigningIdentity' ==="
-    macos-local-signing codesign "$SigningIdentity" --force --deep "$Source"
+    macos-local-signing run "$SigningIdentity" /bin/bash -c '
+        bundle=$1
+        shift
+        exec "$@" "$APPLE_SIGNING_IDENTITY" --keychain "$MACOS_LOCAL_SIGNING_KEYCHAIN" "$bundle"
+    ' purple-sign "$Source" "${SignCommand[@]}"
 else
     echo "=== signing ad-hoc ==="
     echo "    (to keep TCC grants across builds, install macos-local-signing from"
     echo "     https://github.com/NightMachinery/macos-local-signing and run, once:"
     echo "     macos-local-signing ensure '$SigningIdentity')"
-    codesign --force --deep --sign - "$Source"
+    "${SignCommand[@]}" - "$Source"
 fi
 
 echo "=== installing to $Target ==="
