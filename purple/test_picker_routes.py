@@ -61,9 +61,9 @@ parts.append(extract(frequent, 'void prepare() override').replace('void prepare(
 bot = (src / 'boxes/peers/add_bot_to_chat_box.cpp').read_text()
 (work / 'routes-bot-callback.inc').write_text(extract(bot, 'auto callback = crl::guard(this, [=] {') + ');\n')
 
-community = (src / 'boxes/peer_list_controllers.cpp').read_text()
-community = community[community.index('void ChooseCommunityChatBoxController::rowClicked('):]
-(work / 'routes-community.inc').write_text(extract(community, 'auto callback = [=](not_null<Data::Thread*> thread)') + ';\n')
+topic_picker = method('boxes/peer_list_controllers.cpp', 'void ShowChooseTopicBox(')
+(work / 'routes-community.inc').write_text(
+    extract(topic_picker, 'auto callback = [=](not_null<Data::Thread*> thread)') + ';\n')
 drops = (src / 'window/window_peer_menu.cpp').read_text()
 drops = drops[drops.index('base::weak_qptr<Ui::BoxContent> ShowDropMediaBox('):]
 first = drops.index('auto chosen = [')
@@ -93,12 +93,14 @@ inventory = {'boxes/peers/choose_peer_box.cpp': {'Purple::PickerConfirmBox(peer,
                                          'Purple::WatchPickerChild(box.data(), chat)': 1,
                                          'const auto current = Purple::PickerAction(chat, lifetime())': 1,
                                          'if (!current())': 5},
- 'boxes/peers/edit_participants_box.cpp': {'Purple::PickerActionCurrent(current,': 6,
+ 'boxes/peers/edit_participants_box.cpp': {'Purple::PickerActionCurrent(current,': 7,
                                            'Purple::WatchPickerBox(': 1},
  'boxes/peer_list_controllers.cpp': {'RecipientPickerBridge::WatchRows(this, [=] { refreshRows(true); })': 1,
                                      'Purple::PickerChildAllowed(_filter,': 3,
-                                     'Purple::PickerVisible(thread->peer())': 4,
-                                     'Purple::WatchPickerChild(owned.data(), peer)': 4},
+                                     'Purple::PickerVisible(thread->peer())': 3,
+                                     'Purple::WatchPickerChild(owned.data(), peer)': 2,
+                                     'Purple::WatchPickerChild(owned.data(), not_null(forum->channel()))': 1,
+                                     'ShowChooseTopicBox(this, guard, forum, &_callback, &_filter);': 2},
  'window/window_peer_menu.cpp': {'Purple::WatchPickerChild(box, forum->history()->peer)': 1,
                                  'Purple::WatchPickerChild(box, monoforum->owningHistory()->peer)': 1,
                                  'Purple::PickerFilter<Data::Thread>()': 1,
@@ -118,7 +120,7 @@ inventory = {'boxes/peers/choose_peer_box.cpp': {'Purple::PickerConfirmBox(peer,
                                 'Purple::WatchPickerBox(': 1}}
 inventory.update({
  'boxes/star_gift_auction_box.cpp': {'SendGiftBoxWithShow,': 2, '.show = show,': 1, 'boxClosed, show);': 1, 'ChooseAndShowAuctionBox(window, peer, state, close, show)': 1},
- 'boxes/star_gift_resale_box.cpp': {'.recipientShow = recipientShow,': 1, 'std::move(info), show)': 1},
+ 'boxes/star_gift_resale_box.cpp': {'.recipientShow = recipientShow,': 1, 'std::move(info),\n\t\t\t\toptions,\n\t\t\t\tshow));': 1},
  'boxes/transfer_gift_box.cpp': {'if (!show->valid()) return;': 1, 'done, true, show)': 1, 'done, false, show)': 1},
  'payments/payments_form.cpp': {'Purple::PickerPaymentAllowed(_id)': 3},
  'payments/payments_form.h': {'std::function<bool()> pickerCurrent;': 3},
@@ -145,7 +147,7 @@ for file, expected in inventory.items():
 
 factories = {
     'boxes/share_box.cpp': 3,
-    'boxes/peer_list_controllers.cpp': 4,
+    'boxes/peer_list_controllers.cpp': 3,
     'window/window_peer_menu.cpp': 2,
 }
 for file, count in factories.items():

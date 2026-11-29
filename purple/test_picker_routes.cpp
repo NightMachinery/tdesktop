@@ -287,6 +287,8 @@ struct CommunityCallback : base::has_weak_ptr {
 	Fn<void(not_null<Data::Thread*>)> prepare(Ui::BoxContent *box) {
 		auto guard = base::make_weak(this);
 		const auto weak = std::make_shared<base::weak_qptr<Ui::BoxContent>>(box);
+		const auto storedCallback = &_callback;
+		const auto storedFilter = &_filter;
 #include "routes-community.inc"
 		return callback;
 	}
@@ -491,6 +493,8 @@ void Cases() {
 		a.hidden = true; callback(&thread); CHECK(calls == 0); CHECK(box.closed == 1);
 		a.hidden = false; callback(&thread); CHECK(calls == 1);
 		community->_filter = [](auto) { return false; }; callback(&thread); CHECK(calls == 1);
+		community->_filter = nullptr; a.hidden = true; callback(&thread); CHECK(calls == 1);
+		a.hidden = false;
 		community.reset(); callback(&thread); CHECK(calls == 1);
 	}
 	{
