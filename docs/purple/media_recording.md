@@ -582,9 +582,11 @@ coverage.
 
 Completed native payloads transfer into the dock synchronously before native UI
 cleanup is deferred. The completed bytes and frozen context outlive the native
-bar; closing its window cannot drop the queued send. Account-session teardown
-still invalidates it. Finalization reserves the dock until cleanup completes, so
-a second capture cannot replace that payload in the interim.
+bar; closing its window cannot drop the queued send. The dock also retains
+upstream's video encoder source when the native send supplies one. Capture
+audio and recovered recordings send their existing encoded bytes. Account-session
+teardown still invalidates pending sends. Finalization reserves the dock until
+cleanup completes, so a second capture cannot replace that payload in the interim.
 
 Round bubble and strip pause controls share the same native ownership adapter.
 The strip reads native pause changes directly, including the asynchronous

@@ -367,7 +367,13 @@ void Send(Api::SendOptions options, bool scheduleChosen) {
 		NoteRecordingStop(&action.history->session(), 1, dock.once);
 		if (dock.ready) {
 			const auto ready = *dock.ready;
-			action.history->session().api().sendVoiceMessage(ready.bytes, ready.waveform, ready.duration, ready.video, action);
+			action.history->session().api().sendVoiceMessage(
+				ready.bytes,
+				ready.waveform,
+				ready.duration,
+				ready.video,
+				ready.videoSource,
+				action);
 			Media::Capture::instance()->stop();
 			Clear();
 			return;
@@ -377,7 +383,12 @@ void Send(Api::SendOptions options, bool scheduleChosen) {
 			if (dock.model.generation() != token || !dock.model.finishing()) return;
 			if (!result.bytes.isEmpty()) {
 				action.history->session().api().sendVoiceMessage(
-					std::move(result.bytes), std::move(result.waveform), result.duration, false, action);
+					std::move(result.bytes),
+					std::move(result.waveform),
+					result.duration,
+					false,
+					nullptr,
+					action);
 			}
 			Clear();
 		});

@@ -945,6 +945,7 @@ void SendRecordingBinItem(
 				waveform,
 				length,
 				(kind == Kind::Round),
+				nullptr,
 				action);
 			auto parts = std::vector<std::string>();
 			{
