@@ -98,6 +98,19 @@ int main() {
 			"Core Location Always and WhenInUse both allow a fix");
 		Check(MacLocationAccess(5) == LocationAccess::Unavailable,
 			"an unrecognized Core Location status conveys no authorization");
+		const auto waitsDuringRequest = [](int status) {
+			return WaitForMacWeatherAuthorization(
+				MacLocationAccess(status), false, true);
+		};
+		Check(waitsDuringRequest(0) && !waitsDuringRequest(3),
+			"an active weather request waits through status 0 and proceeds on 3");
+		Check(!waitsDuringRequest(1) && !waitsDuringRequest(2),
+			"restriction and denial are handled without waiting");
+		Check(WaitForMacWeatherAuthorization(MacLocationAccess(0), false, false),
+			"an already authorized refresh waits if its new manager starts at 0");
+		Check(WaitForMacWeatherAuthorization(MacLocationAccess(0), true, true)
+			&& !WaitForMacWeatherAuthorization(MacLocationAccess(0), true, false),
+			"only initial explicit permission can allow a prompt");
 		Check(LocationRetryDelay(0) == 60'000 && LocationRetryDelay(1) == 300'000
 			&& LocationRetryDelay(2) == 900'000 && LocationRetryDelay(6) == 900'000,
 			"location failures back off for one, five, then fifteen minutes");

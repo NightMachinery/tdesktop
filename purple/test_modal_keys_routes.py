@@ -810,10 +810,16 @@ assert "refreshWeatherIfConfigured();" not in between(
     privacy, "style::PaletteChanged()", "PrivacyBackdropWidget::~PrivacyBackdropWidget()")
 assert "resolveLocation" not in between(privacy, 'u"Use approximate location"_q', 'u"Turn off"_q')
 mac_location = read("platform/mac/current_geo_location_mac.mm")
-ordered(mac_location, "switch (MacLocationAccess(int(status)))",
+ordered(mac_location, "const auto access = MacLocationAccess(int(status));",
+        "if (_once && WaitForMacWeatherAuthorization(",
+        "access, _allowPrompt, _requestedLocation", "return;", "switch (access)",
         "case LocationAccess::NotDetermined:", "if (!_allowPrompt)",
         "if (_requestedAuthorization)", "_requestedAuthorization = YES",
-        "requestWhenInUseAuthorization")
+        "requestWhenInUseAuthorization", "case LocationAccess::Authorized:",
+        "_requestedLocation = YES", "requestLocation", "default:", "[self fail]")
+ordered(mac_location, "- (void) timedOut:(NSTimer *)timer", "[self fail]",
+        "timerWithTimeInterval:kWeatherLocationTimeoutSeconds",
+        "selector:@selector(timedOut:)", "_manager.delegate = self")
 ordered(mac_location, "CurrentWeatherLocationAccess()", "authorizationStatus",
         "locationServicesEnabled", "MacLocationAccess(int(status))", "LocationAccess::Disabled")
 ordered(privacy, "connectionTypeChanges(", "const auto proxy = WeatherProxy()",
