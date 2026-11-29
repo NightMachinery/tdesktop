@@ -36,6 +36,7 @@ if not exe.exists() or args.build_only:
     capture = [
         source / "purple/purple_archive_capture.cpp.o",
         source / "api/api_text_entities.cpp.o",
+        source / "data/data_location.cpp.o",
         source / "data/data_peer_id.cpp.o",
         source / "data/stickers/data_custom_emoji.cpp.o",
         source / "history/history_item_reply_markup.cpp.o",
