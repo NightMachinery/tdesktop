@@ -1006,7 +1006,7 @@ docs/purple/upstream_hooks.md.
 "lng_purple_delete_mine_through" = "Through (YYYY-MM-DD)";
 "lng_purple_delete_mine_counting" = "Counting your messages…";
 "lng_purple_delete_mine_count_error" = "Couldn't count your messages. Go back and try again.";
-"lng_purple_delete_mine_empty" = "You have no messages in this date range.";
+"lng_purple_delete_mine_empty" = "Search found no messages in this range. For recent posts missing from All time, try Last 24 hours.";
 "lng_purple_delete_mine_warning#one" = "Delete {count} of your messages in {name} for everyone. This can't be undone.";
 "lng_purple_delete_mine_warning#other" = "Delete {count} of your messages in {name} for everyone. This can't be undone.";
 "lng_purple_delete_mine_fast" = "Fast (admin)";

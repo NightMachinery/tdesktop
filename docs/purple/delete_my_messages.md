@@ -10,6 +10,9 @@ In a forum the range applies across the entire group.
   Custom uses two local dates in YYYY-MM-DD format, inclusive at both ends.
 - The preview shows your message count, the group, and the deletion method.
   Group admins with deletion rights can also remove their own reactions.
+  Telegram's All time search can miss recent posts after a deletion. Check
+  Last 24 hours if a recent post is missing. The final recount checks what
+  Telegram returns at completion. Run a new preview for later matches.
 - Confirm with capital `D` or focus the red Delete button with Tab and press
   Enter. Escape or `q` goes back. Deletion for everyone is irreversible.
 - The activity dock shows progress below any player and docked recording.
