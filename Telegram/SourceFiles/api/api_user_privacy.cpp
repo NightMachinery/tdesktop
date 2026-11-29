@@ -236,7 +236,9 @@ void UserPrivacy::reloadFresh(
 			_session->data().processUsers(data.vusers());
 			_session->data().processChats(data.vchats());
 			pushPrivacy(key, data.vrules());
-			const auto parsed = TLToRules(data.vrules(), _session->data());
+			const auto parsed = PrivacyRulesFromTL(
+				data.vrules(),
+				_session->data());
 			(*completion)(Purple::Representable(data.vrules(), parsed)
 				? std::optional(parsed)
 				: std::nullopt);

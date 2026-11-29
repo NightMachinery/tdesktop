@@ -1013,7 +1013,8 @@ callback and `afterRequest` ordering stay unchanged. `reloadFresh` continues to
 fetch, parse, update peers and call private `pushPrivacy`; it remains distinct
 from `apply()`. For LastSeen, `apply()` runs `updatePrivacyLastSeens()`, which
 cancels and resends `contacts.getStatuses`, while `reloadFresh` skips that side
-effect as before. The request, error and parsed-value paths stay upstream.
+effect as before. On v7.4.7, the fresh read uses `PrivacyRulesFromTL`
+before applying Purple's representability check.
 
 **`Telegram/SourceFiles/api/api_user_privacy.h`**: B17 leaves the header
 unchanged; the extended `save` signature and `reloadFresh` stay upstream.
