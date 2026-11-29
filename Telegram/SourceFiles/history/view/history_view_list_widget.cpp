@@ -5952,7 +5952,7 @@ void ListWidget::mouseActionUpdate(Purple::ImportSettingsHit *importHit) {
 			point == mousePosition
 				&& !reactionState.itemId
 				&& !replyBtnState.itemId
-				&& !dragStateUserpic);
+				&& !dragStateUserpicItemId);
 	}
 	const auto lnkChanged = ClickHandler::setActive(dragState.link, lnkhost);
 	_overSenderUserpicItemId = dragStateUserpicItemId;

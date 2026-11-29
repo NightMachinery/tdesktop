@@ -1217,7 +1217,8 @@ and logout state before calling the existing save path. It does not
 send, import, change focus or modify sync state.
 
 **`Telegram/SourceFiles/storage/storage_account.cpp`**: existing prefs reset
-and QByteArray extension stay. B5 adds one include and
+stays. Upstream's QByteArray specialization uses the same preference format.
+B5 adds one include and
 `Purple::SessionSettingsWritten(_owner, userDataInstance, userData.size())`
 after the existing encrypted-payload preparation. Purple records that actual
 payload count during the forced write, then logs after the save path returns
@@ -1404,6 +1405,10 @@ surface, not a new measurement of the older merge-base figures above.
 
 **`Telegram/SourceFiles/info/media/info_media_list_widget.h`**:
 - Forward declarations and private optional-output/read-only signatures.
+
+**`Telegram/SourceFiles/history/view/history_view_list_widget.cpp`**:
+- The settings-import hit test excludes sender-photo hits using the native
+  sender-photo message id.
 
 **`Telegram/SourceFiles/history/view/history_view_cursor_state.h`**:
 - Generic default-None content origin plus an independent producer message id,
