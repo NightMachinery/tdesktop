@@ -11,6 +11,7 @@
 namespace Purple::PrivacyVisual {
 
 #ifdef Q_OS_MAC
+[[nodiscard]] bool PrefersReducedMotion();
 [[nodiscard]] bool PrefersFlatColors();
 #endif // Q_OS_MAC
 

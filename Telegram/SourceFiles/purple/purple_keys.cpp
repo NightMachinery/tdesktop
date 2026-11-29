@@ -50,6 +50,7 @@
 #include "purple/purple_chat_palette.h"
 #include "purple/purple_config.h"
 #include "purple/purple_diagnostics_ui.h"
+#include "purple/purple_time_pulse.h"
 #include "purple/purple_exact_search.h"
 #include "purple/purple_folder_strip.h"
 #include "purple/purple_hint_hydra.h"
@@ -467,6 +468,7 @@ enum class Action {
 	OpenMainMenu,
 	OpenSettings,
 	CustomizeSettings,
+	PreviewTimePulse,
 	LogExport,
 	LogClear,
 	OpenSavedMessages,
@@ -651,6 +653,9 @@ const Command kCommands[] = {
 	{ Action::CustomizeSettings, "customize-settings", "files", "Needs an unlocked account window",
 		"config editor toml preferences work mode",
 		[] { return u"Customize Purple settings"_q; } },
+	{ Action::PreviewTimePulse, "preview-time-pulse", "open", "Needs an unlocked account window",
+		"time reminder active use glow appearance",
+		[] { return tr::lng_purple_time_pulse_preview(tr::now); } },
 	{ Action::LogExport, "log-export", "files", "Needs an unlocked account window",
 		"diagnostics troubleshoot support download",
 		[] { return u"Export Purple diagnostics"_q; } },
@@ -2010,6 +2015,8 @@ bool Available(Action action, const Target &target) {
 		return target.controller && !target.controller->session().supportMode();
 	case Action::CustomizeSettings:
 		return target.controller && CanCustomizeSettings(&target.controller->window());
+	case Action::PreviewTimePulse:
+		return target.controller && TimePulse::CanPreview(&target.controller->window());
 	case Action::LogExport:
 	case Action::LogClear:
 		return target.controller && Diagnostics::CanManage(&target.controller->window());
@@ -5038,6 +5045,10 @@ void Keys::dispatch(Action action, const Target &target, int count, ScrollPress 
 	case Action::CustomizeSettings:
 		clearPrefix();
 		ShowCustomizeSettings(&_window->controller());
+		break;
+	case Action::PreviewTimePulse:
+		clearPrefix();
+		TimePulse::Preview(&_window->controller());
 		break;
 	case Action::LogExport:
 		clearPrefix();

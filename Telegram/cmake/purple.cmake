@@ -383,6 +383,9 @@ PRIVATE
     purple/purple_screentime_history_widget.h
     purple/purple_screentime_recorder.cpp
     purple/purple_screentime_recorder.h
+    purple/purple_time_pulse.cpp
+    purple/purple_time_pulse.h
+    purple/purple_time_pulse_clock.h
     purple/purple_storage_passcode.cpp
     purple/purple_storage_passcode.h
     purple/purple_storage_passcode_wrap.cpp

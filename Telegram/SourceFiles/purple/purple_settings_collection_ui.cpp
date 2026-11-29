@@ -671,7 +671,8 @@ private:
 		}
 		auto readers = std::vector<Fn<QString()>>();
 		const auto editingClock = id == SettingId::WorldClocks && op == Op::Replace;
-		if ((insert && !_config.peerField) || editingClock) {
+		const auto editingPulse = id == SettingId::TimePulseCycle && op == Op::Replace;
+		if ((insert && !_config.peerField) || editingClock || editingPulse) {
 			auto fields = Structures::RecordFields(id);
 			if (editingClock) {
 				const auto parsed = ParseSettings(
@@ -682,12 +683,13 @@ private:
 					fields[1].initial = parsed.settings.worldClocks.front().label;
 				}
 			}
+			if (editingPulse && ParseTimePulseLevel(item.value)) fields[0].initial = item.value;
 			for (const auto &spec : fields) {
 				readers.push_back(recordField(spec));
 			}
 		}
 		if ((insert && !_config.peerField && readers.empty())
-			|| (op == Op::Replace && !editingClock)) {
+			|| (op == Op::Replace && !editingClock && !editingPulse)) {
 			literal = new QPlainTextEdit(QString::fromUtf8(insert
 				? Structures::RecordTemplate(id) : item.literal), _form);
 			literal->setAccessibleName(u"One TOML value or inline record"_q);

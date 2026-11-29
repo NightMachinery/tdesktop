@@ -51,6 +51,18 @@ int main() {
 		&& renamed.bytes.contains("'new'"), "named rename preserves unknowns and repairs references in one file");
 	check(!Overnight(u"06:00"_q, u"22:00"_q) && Overnight(u"22:00"_q, u"06:00"_q), "cross-midnight preview");
 	auto fieldError = QString();
+	const auto cycle = SettingAddress{ u"time_pulse"_q, u"cycle"_q };
+	const auto firstLevel = EncodeRecord(SettingId::TimePulseCycle, { u"very_strong"_q }, fieldError);
+	check(firstLevel == QByteArray("\"very_strong\"")
+		&& !EncodeRecord(SettingId::TimePulseCycle, { u"bright"_q }, fieldError),
+		"pulse cycle picker encodes only supported levels");
+	const auto firstEntry = ApplySettingsEdits(source, mapped.revision, {
+		ArrayEdit(cycle, SettingsCollectionOp::Insert, 0, 0, QByteArray("\"very_strong\"")) });
+	check(firstEntry.ok() && Items(firstEntry.bytes, cycle, false).size() == 1,
+		"absent pulse cycle can be created through the typed array route");
+	const auto emptyCycle = ApplySettingsEdits(firstEntry.bytes, MapSettingsSource(firstEntry.bytes).revision, {
+		ArrayEdit(cycle, SettingsCollectionOp::Erase, 0) });
+	check(!emptyCycle.ok(), "pulse cycle cannot become empty");
 	const auto rule = EncodeRecord(SettingId::FlatRules,
 		{u"22:00"_q, u"06:00"_q, u"work"_q, u"mon,fri"_q, u"true"_q}, fieldError);
 	check(rule && rule->contains("[\"mon\", \"fri\"]"), "typed rule groups hours and start-day chips");

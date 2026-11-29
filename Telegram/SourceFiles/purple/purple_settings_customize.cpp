@@ -425,9 +425,12 @@ public:
 		applyPalette();
 	}
 
-	void open() {
+	void open(QString selection) {
 		if (!capture()) return;
-		_selection = LastSelection.value(_window.data()).value(_accountId);
+		_selection = selection.isEmpty()
+			? LastSelection.value(_window.data()).value(_accountId)
+			: std::move(selection);
+		if (_selection == u"time_pulse"_q) _expanded.insert(_selection);
 		rebuild(true);
 		showRecoveryIfNeeded();
 	}
@@ -1659,6 +1662,17 @@ private:
 		const auto session = field ? LiveSessionFor(target.account) : nullptr;
 		auto peers = field ? PeerCatalogue(session, *field) : std::vector<SettingsPeerChoice>();
 		auto seed = std::vector<SettingsEdit>();
+		if (id == SettingId::TimePulseCycle) {
+			const auto map = MapSettingsSource(bytes);
+			if (std::none_of(map.nodes.begin(), map.nodes.end(), [&](const auto &node) {
+					return node.address == address;
+				})) {
+				for (const auto level : TimePulseSettings().cycle) {
+					seed.push_back(SettingsStructures::ArrayEdit(address, SettingsCollectionOp::Insert,
+						seed.size(), 0, TimePulseLevelName(level)));
+				}
+			}
+		}
 		if (field == PeerField::Notifications) {
 			const auto map = MapSettingsSource(bytes);
 			const auto explicitValues = std::any_of(map.nodes.begin(), map.nodes.end(), [&](const auto &node) {
@@ -2379,7 +2393,8 @@ bool CanCustomizeSettings(Window::Controller *window) {
 
 void ShowCustomizeSettings(
 		not_null<Window::Controller*> window,
-		QWidget *returnFocus) {
+		QWidget *returnFocus,
+		QString selection) {
 	if (!CanCustomizeSettings(window.get()) || Core::App().activeWindow() != window.get()) {
 		return;
 	}
@@ -2411,7 +2426,7 @@ void ShowCustomizeSettings(
 			});
 		});
 	}
-	layer->open();
+	layer->open(std::move(selection));
 	if (layer) layer->present(anim::type::normal);
 }
 

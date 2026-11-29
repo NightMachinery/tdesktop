@@ -107,7 +107,7 @@
     "SetPeekReadyTimeout": 1,
     "SetPeekStartDelay": 1,
     "SetTableBool": 1,
-    "SetTableString": 1
+    "SetTableString": 2
   },
   "Telegram/ThirdParty/purple_core/purple/purple_splice.h": {
     "SetAccountWorkMode": 1,

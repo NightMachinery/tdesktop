@@ -4,10 +4,13 @@
 
 namespace Purple::PrivacyVisual {
 
+bool PrefersReducedMotion() {
+	return [[NSWorkspace sharedWorkspace] accessibilityDisplayShouldReduceMotion];
+}
+
 bool PrefersFlatColors() {
-	const auto workspace = [NSWorkspace sharedWorkspace];
-	return [workspace accessibilityDisplayShouldIncreaseContrast]
-		|| [workspace accessibilityDisplayShouldReduceMotion];
+	return [[NSWorkspace sharedWorkspace] accessibilityDisplayShouldIncreaseContrast]
+		|| PrefersReducedMotion();
 }
 
 } // namespace Purple::PrivacyVisual

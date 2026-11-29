@@ -29,6 +29,14 @@ enum class LocationAccess {
 	}
 }
 
+[[nodiscard]] inline bool WaitForMacWeatherAuthorization(
+		LocationAccess access,
+		bool allowPrompt,
+		bool requestedLocation) {
+	return access == LocationAccess::NotDetermined
+		&& (!allowPrompt || requestedLocation);
+}
+
 [[nodiscard]] inline int LocationRetryDelay(int failures) {
 	constexpr auto kBackoffMs = std::array{ 60'000, 300'000, 900'000 };
 	return kBackoffMs[std::min(failures, int(kBackoffMs.size()) - 1)];

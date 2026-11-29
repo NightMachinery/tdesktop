@@ -137,6 +137,18 @@ void ArchivePolicyCases() {
 	CHECK(f.routing.settings(B).archive == disk.settings.archive);
 }
 
+void TimePulseCases() {
+	auto f = Fixture();
+	const auto result = f.scalar(B, { u"time_pulse"_q, u"levels"_q, u"gentle"_q, u"strength"_q }, .65);
+	CHECK(result.status == SettingsEditorStatus::Ready && result.review);
+	if (!result.review) return;
+	CHECK(result.review->preview().fileAccount == A);
+	CHECK(ApplySettingsEditorEdit(f.routing, *result.review, Current).status == SettingsEditorStatus::Saved);
+	CHECK(!QFileInfo::exists(f.other));
+	const auto disk = ParseSettings(QString::fromUtf8(Get(f.root)), f.root);
+	CHECK(disk.ok() && disk.settings.timePulse.look(TimePulseLevel::Gentle).strength == .65);
+}
+
 void ScopeCases() {
 	auto f = Fixture();
 	const auto global = f.scalar(B, { u"premium"_q, u"enabled_p"_q }, false);
@@ -537,6 +549,7 @@ void SaveCases() {
 int main(int argc, char **argv) {
 	const auto app = QCoreApplication(argc, argv);
 	ScopeCases();
+	TimePulseCases();
 	ArchivePolicyCases();
 	MembershipCases();
 	Refusals();

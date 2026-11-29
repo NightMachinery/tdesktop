@@ -63,6 +63,24 @@ int main() {
 			&& row->effective.toInt() == value && row->label == QString::fromLatin1(label),
 			"Customizable archive defaults are available before an archive table exists");
 	}
+	const auto pulseGroup = found(QStringLiteral("time_pulse"));
+	Check(pulseGroup != rows.end() && pulseGroup->branch, "Time pulse has a group with no explicit config");
+	const auto pulseStrength = found(QStringLiteral("time_pulse.levels.gentle.strength"));
+	Check(pulseStrength != rows.end() && pulseStrength->editable
+		&& pulseStrength->scope == SettingScope::AppWide && pulseStrength->effective.toDouble() == .32
+		&& pulseStrength->defaultValue == QStringLiteral("0.32"),
+		"all three level tables expose their actual built-in values");
+	const auto &strength = DescribeSetting(SettingId::TimePulseStrength);
+	Check(Decode(strength, QStringLiteral("0.65")) == SettingScalar(.65), "strength stages a double");
+	Check(!Decode(strength, QStringLiteral("1.01")) && !Decode(strength, QStringLiteral("nan")),
+		"strength refuses nonfinite and out-of-range values");
+	Check(Decode(DescribeSetting(SettingId::TimePulseColor), QStringLiteral("#ABCDEF"))
+		== SettingScalar(QStringLiteral("#ABCDEF")), "pulse color accepts RGB hex");
+	Check(!Decode(DescribeSetting(SettingId::TimePulseColor), QStringLiteral("amber")),
+		"pulse color refuses names");
+	const auto &pulseInterval = DescribeSetting(SettingId::TimePulseInterval);
+	Check(Decode(pulseInterval, QStringLiteral("1m")) == SettingScalar(QStringLiteral("60s"))
+		&& !Decode(pulseInterval, QStringLiteral("off")), "pulse duration is positive");
 	const auto archiveGlobal = QByteArray(
 		"[archive]\ntimed_download = 'on_open'\n[archive.timed_download_by_class]\nbot = 'off'\n"
 		"[archive.chats.\"user:17\"]\ntimed_download = 'on_open'\n");

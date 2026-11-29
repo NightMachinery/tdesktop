@@ -213,6 +213,8 @@ bool ScalarMatchesReader(const SettingsEdit &edit, const Settings &parsed) {
 		return actual.toBool() == *boolean;
 	} else if (const auto integer = std::get_if<int64>(&value)) {
 		return actual.toLongLong() == *integer;
+	} else if (const auto real = std::get_if<double>(&value)) {
+		return actual.toDouble() == *real;
 	}
 	const auto &text = std::get<QString>(value);
 	const auto codec = descriptor->codec;

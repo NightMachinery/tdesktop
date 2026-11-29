@@ -645,6 +645,15 @@
       ]
     },
     {
+      "name": "test_time_pulse",
+      "driver": "purple/test_time_pulse.sh",
+      "coverage": "Active time pulse accounting, missed reminders, and session reset",
+      "compiles": true,
+      "fixtures": [
+        "purple/test_time_pulse.cpp"
+      ]
+    },
+    {
       "name": "test_modal_keys_colors",
       "driver": "purple/test_modal_keys_colors.sh",
       "coverage": "Modal surface text contrast against theme colors",

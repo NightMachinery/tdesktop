@@ -52,9 +52,11 @@ proxy, with its configured credentials. In-flight weather requests switch
 routes when the app proxy changes. System proxy mode follows Qt's system proxy
 handling. Requests go direct with MTProto, Web, or a disabled app proxy.
 macOS street address lookup uses Apple's system service outside the app proxy.
-On macOS a location request has a 30-second timeout. While the cover is up,
-failed location attempts retry after one, five, then fifteen minutes. The
-app's `log.txt` records authorization, location and forecast outcomes,
+On macOS a location request has a 30-second timeout. A transient undetermined
+authorization during an authorized lookup waits for a result or the timeout
+without opening a permission dialog. While the cover is up, failed location
+attempts retry after one, five, then fifteen minutes. The app's `log.txt`
+records authorization, location and forecast outcomes,
 network error codes, and proxy mode under `Purple Weather:`. These entries
 contain no coordinates, addresses, or proxy details beyond mode.
 
@@ -132,6 +134,14 @@ have already disappeared. See
 The snapshot grows with the referenced lists' memberships, so `state.toml` can
 be much larger than it was before. Desktop reads the whole state with
 `QFile::readAll()` on startup and reload; it has no small state-file cap.
+
+## Time pulse
+
+The synced, app-wide `[time_pulse]` table enables a visual reminder every five
+minutes of active use by default. It controls the timing, the repeating cycle,
+the elapsed-time label and how each level looks. Desktop exposes the table in
+**Settings → Purple → Time pulse**. See [Time pulse](time_pulse.md) for the full
+example and preview command.
 
 ## Hint badges
 

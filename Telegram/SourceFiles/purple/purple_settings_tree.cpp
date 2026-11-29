@@ -5,6 +5,7 @@
 #include <QtCore/QRegularExpression>
 
 #include <array>
+#include <cmath>
 #include <map>
 
 namespace Purple::SettingsTree {
@@ -13,7 +14,7 @@ namespace {
 constexpr auto kSections = std::array{
 	"File & account", "Work Mode", "Schedule & Focus", "Peek",
 	"Recent & suggestions", "Notifications & Last Seen", "Playback & playlists",
-	"Recording & replies", "Screen time", "Archive v2", "Diagnostics",
+	"Recording & replies", "Screen time", "Archive v2", "Time pulse", "Diagnostics",
 };
 
 QString SectionKey(size_t index) {
@@ -35,6 +36,7 @@ size_t Section(const SettingAddress &address, bool known) {
 	if (root == u"recording"_q || root == u"media_reply"_q) return 7;
 	if (root == u"screen_time"_q) return 8;
 	if (root == u"archive"_q) return 9;
+	if (root == u"time_pulse"_q) return 10;
 	return 0;
 }
 
@@ -62,6 +64,7 @@ QString Label(const SettingAddress &address, const SettingDescriptor *descriptor
 		return u"Item %1"_q.arg(*position + 1);
 	}
 	auto text = std::get<QString>(address.back());
+	if (descriptor && descriptor->id == SettingId::TimePulse) return u"Reminder"_q;
 	if (descriptor && descriptor->key == "*") {
 		return text;
 	}
@@ -135,7 +138,9 @@ int DurationMinimum(SettingId id) {
 
 std::optional<int> Duration(const SettingDescriptor &descriptor, const QString &input) {
 	const auto seconds = ParseDuration(input);
-	if (!seconds) return std::nullopt;
+	if (!seconds || (!*seconds && descriptor.constraints == "positive duration")) {
+		return std::nullopt;
+	}
 	const auto options = Choices(descriptor);
 	if (!options.isEmpty() && std::none_of(options.begin(), options.end(), [&](const auto &option) {
 		return ParseDuration(option) == seconds;
@@ -146,6 +151,9 @@ std::optional<int> Duration(const SettingDescriptor &descriptor, const QString &
 }
 
 QString DefaultText(const Row &row) {
+	if (row.address.size() == 4 && row.address.front() == SettingAddressPart(u"time_pulse"_q)) {
+		return EffectiveSettingValue(Settings(), row.address).toString();
+	}
 	const auto fallback = QString::fromLatin1(row.descriptor->fallback);
 	if (fallback == u"@required"_q) return u"Required"_q;
 	if (fallback == u"@inherit"_q) return u"Inherit"_q;
@@ -301,6 +309,12 @@ std::vector<Row> Build(const LayerSettingsResult &layers, const std::vector<Sour
 			seed(address);
 		}
 	}
+	for (const auto level : {
+			TimePulseLevel::Gentle, TimePulseLevel::Stronger, TimePulseLevel::VeryStrong }) {
+		for (const auto field : { u"color"_q, u"strength"_q, u"breaths"_q }) {
+			seed({ u"time_pulse"_q, u"levels"_q, TimePulseLevelName(level), field });
+		}
+	}
 	for (auto &[key, row] : rows) {
 		if (!row.parent.isEmpty() && !rows.contains(row.parent)) {
 			row.parent = SectionKey(Section(row.address, row.descriptor != nullptr));
@@ -328,7 +342,9 @@ std::vector<Row> Build(const LayerSettingsResult &layers, const std::vector<Sour
 		row.resetLabel = !sameFile && row.scope == SettingScope::PerAccount
 			? u"Use global account value"_q
 			: (row.descriptor->fallback.starts_with("@") ? u"Use local fallback"_q : u"Use built-in"_q);
-		const auto builtIn = QString::fromLatin1(row.descriptor->fallback);
+		const auto builtIn = row.address.size() == 4
+			&& row.address.front() == SettingAddressPart(u"time_pulse"_q)
+			? row.defaultValue : QString::fromLatin1(row.descriptor->fallback);
 		const auto candidateDefault = builtIn.startsWith(u'"') ? builtIn.mid(1, builtIn.size() - 2) : builtIn;
 		const auto normalized = row.descriptor->codec == SettingCodec::Duration
 			? (ParseDuration(candidateDefault) == std::optional<int>(row.effective.toInt()))
@@ -380,7 +396,7 @@ std::vector<Row> Build(const LayerSettingsResult &layers, const std::vector<Sour
 		for (auto i = size_t(0); i != messages.size(); ++i) {
 			const auto key = u":diagnostic:"_q + parse.path + u':' + QString::number(i);
 			auto &row = rows[key];
-			row = { .key = key, .parent = SectionKey(9), .label = u"Source warning"_q,
+			row = { .key = key, .parent = SectionKey(kSections.size() - 1), .label = u"Source warning"_q,
 				.source = parse.path, .help = messages[i], .invalid = true };
 			if (fix != fixes.end() && fix->warning + size_t(hasError) == i) {
 				row.label = u"List name case · Use ‘%1’"_q.arg(fix->replacement);
@@ -424,7 +440,8 @@ VisibleRows View(const std::vector<Row> &rows, const QSet<QString> &expanded,
 	if (!tokens.empty()) {
 		for (const auto &row : rows) {
 			if (row.branch) continue;
-			const auto section = SectionKey(row.address.empty() ? 9 : Section(row.address, row.descriptor != nullptr));
+			const auto section = SectionKey(row.address.empty()
+				? kSections.size() - 1 : Section(row.address, row.descriptor != nullptr));
 			const auto haystack = (row.key + u' ' + row.label + u' ' + row.source + u' '
 				+ ScopeText(row.scope) + u' ' + byKey.at(section)->label + u' '
 				+ (row.descriptor ? row.help : QString()) + u' '
@@ -468,6 +485,7 @@ bool IsSecondsInteger(SettingId id) {
 
 bool IsScalar(SettingCodec codec) {
 	return codec == SettingCodec::Boolean || codec == SettingCodec::Integer
+		|| codec == SettingCodec::Real
 		|| codec == SettingCodec::String || codec == SettingCodec::Choice
 		|| codec == SettingCodec::Duration || codec == SettingCodec::Time;
 }
@@ -494,6 +512,14 @@ std::optional<SettingScalar> Decode(const SettingDescriptor &descriptor, const Q
 		const auto [lower, upper] = Bounds(descriptor);
 		if (ok && value >= lower && value <= upper) return SettingScalar(int64(value));
 	} break;
+	case SettingCodec::Real: {
+		auto ok = false;
+		const auto value = text.toDouble(&ok);
+		const auto [lower, upper] = Bounds(descriptor);
+		if (ok && std::isfinite(value) && value >= lower && value <= upper) {
+			return SettingScalar(value);
+		}
+	} break;
 	case SettingCodec::Choice:
 		if (Choices(descriptor).contains(text)) return SettingScalar(text);
 		break;
@@ -506,6 +532,9 @@ std::optional<SettingScalar> Decode(const SettingDescriptor &descriptor, const Q
 		if (ParseTimeOfDay(text)) return SettingScalar(text);
 		break;
 	case SettingCodec::String:
+		if (descriptor.id == SettingId::TimePulseColor) {
+			return ValidTimePulseColor(text) ? std::make_optional(SettingScalar(text)) : std::nullopt;
+		}
 		if (input.isValidUtf16() && (CanReset(descriptor) || !text.isEmpty())
 			&& (descriptor.id != SettingId::ReplyText || (!text.isEmpty() && input.size() <= 4096))) {
 			return SettingScalar(input);
