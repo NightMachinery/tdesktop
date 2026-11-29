@@ -73,7 +73,9 @@ void ShowChooseTopicBox(
 	const auto weak = std::make_shared<base::weak_qptr<Ui::BoxContent>>();
 	auto callback = [=](not_null<Data::Thread*> thread) {
 		const auto exists = guard.get();
-		if (!exists || !Purple::PickerChildAllowed(*storedFilter, thread)) {
+		if (!exists
+			|| !Purple::PickerVisible(thread->peer())
+			|| !Purple::PickerChildAllowed(*storedFilter, thread)) {
 			if (*weak) {
 				(*weak)->closeBox();
 			}
@@ -88,7 +90,9 @@ void ShowChooseTopicBox(
 		}
 	};
 	const auto filter = [=](not_null<Data::Thread*> thread) {
-		return guard && Purple::PickerChildAllowed(*storedFilter, thread);
+		return guard
+			&& Purple::PickerVisible(thread->peer())
+			&& Purple::PickerChildAllowed(*storedFilter, thread);
 	};
 	auto owned = Box<PeerListBox>(
 		std::make_unique<ChooseTopicBoxController>(

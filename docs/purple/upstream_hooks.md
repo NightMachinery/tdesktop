@@ -227,7 +227,8 @@ the numbers.
   Other chat-list controllers, including privacy/filter editors, retain their
   existing behavior. Cached recipient search is replayed after visibility changes.
   The shared forum-topic picker checks the active policy both when listing a
-  topic and when accepting it. It closes if the parent becomes hidden.
+  topic and when accepting it, including callers without a filter. It closes
+  if the parent becomes hidden.
 - `window/window_peer_menu.cpp`: both real forward/recipient controller click
   routes recheck picker visibility, including their multi-select overrides.
   Filter and selection-event hooks keep the current folder and Send controls
