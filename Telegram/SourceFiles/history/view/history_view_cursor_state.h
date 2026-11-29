@@ -28,6 +28,7 @@ enum class CursorState : char {
 	Forwarded,
 	FromPhoto,
 	LogAdminService,
+	Default,
 };
 
 enum class ContentOrigin : char {
@@ -101,6 +102,7 @@ struct StateRequest {
 enum class InfoDisplayType : char {
 	Default,
 	Image,
+	ImageLeftToRight,
 	Background,
 };
 

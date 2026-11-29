@@ -225,6 +225,8 @@ the numbers.
   rebuild/append/search guards and narrow friend access for the owned bridge.
   Other chat-list controllers, including privacy/filter editors, retain their
   existing behavior. Cached recipient search is replayed after visibility changes.
+  The shared forum-topic picker checks the active policy both when listing a
+  topic and when accepting it. It closes if the parent becomes hidden.
 - `window/window_peer_menu.cpp`: both real forward/recipient controller click
   routes recheck picker visibility, including their multi-select overrides.
   Filter and selection-event hooks keep the current folder and Send controls
@@ -887,10 +889,10 @@ around controller-owned lists.
 - TopPeersContent returns to its upstream body.
 
 **Telegram/SourceFiles/dialogs/ui/dialogs_stories_content.cpp** keeps the
-Purple::StoryShown(peer, ...) guard only in State::next(), recounts the
-filtered total after the loop, and merges story-source changes with
-Purple::WithPresetChanges(...). The upstream initializer remains intact, and
-Data::Stories itself stays unfiltered.
+Purple::StoryShown guards in State::next() now also cover the separate
+own-story and pending-upload entries. The outer producer keeps upstream's
+story, upload, configuration and viewed-state invalidations and adds
+Purple::WithPresetChanges(...). Data::Stories itself stays unfiltered.
 
 **Telegram/SourceFiles/data/components/top_peers.cpp** filters the copied
 TopPeers::list() result once with Purple::WithoutHiddenSuggestions. Peer
@@ -1892,7 +1894,8 @@ is outside the fading controls and never covers the title.
 methods and delegate streaming facts, clearing and teardown to Purple. Bound
 identity is document/message plus player kind, with shared-stream identity for
 viewer/PiP handoff. The overlay clears its call-resume flag; PiP has none. These
-methods never call playbackPauseResume.
+methods never call playbackPauseResume. The overlay updates the timer at the
+streaming handoff and clears its seek state before either upstream restart path.
 
 `core/application.cpp` starts the timer service after the player and finishes it
 before window and media teardown. `core/shortcuts.*` register the unbound command;

@@ -112,3 +112,12 @@
 [submodule "Telegram/ThirdParty/purple_edn"]
 	path = Telegram/ThirdParty/purple_edn
 	url = https://github.com/DotFox/edn.c.git
+[submodule "Telegram/ThirdParty/twidget"]
+	path = Telegram/ThirdParty/twidget
+	url = https://github.com/TelegramMessenger/twidget.git
+[submodule "Telegram/ThirdParty/widget-sandbox"]
+	path = Telegram/ThirdParty/widget-sandbox
+	url = https://github.com/TelegramMessenger/widget-sandbox.git
+[submodule "Telegram/ThirdParty/nova-safe"]
+	path = Telegram/ThirdParty/nova-safe
+	url = https://github.com/TelegramMessenger/nova-safe.git
