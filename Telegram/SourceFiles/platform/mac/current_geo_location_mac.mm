@@ -20,6 +20,7 @@ namespace {
 
 using Purple::PrivacyWeather::LocationAccess;
 using Purple::PrivacyWeather::MacLocationAccess;
+using Purple::PrivacyWeather::WaitForMacWeatherAuthorization;
 
 constexpr auto kWeatherLocationTimeoutSeconds = 30;
 static_assert(kCLAuthorizationStatusNotDetermined == 0);
@@ -79,7 +80,12 @@ BOOL _requestedLocation;
 	if (_once) {
 		LOG(("Purple Weather: location delegate authorization status %1").arg(int(status)));
 	}
-	switch (MacLocationAccess(int(status))) {
+	const auto access = MacLocationAccess(int(status));
+	if (_once && WaitForMacWeatherAuthorization(
+			access, _allowPrompt, _requestedLocation)) {
+		return;
+	}
+	switch (access) {
 	case LocationAccess::NotDetermined:
 		if (!_allowPrompt) {
 			[self fail];
