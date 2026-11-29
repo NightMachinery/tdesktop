@@ -663,35 +663,27 @@ without it, and the detector says so once per launch instead of going quiet.
 
 ### Symbolicating a crash
 
-`macdeployqt` strips the binary in place, so `install.sh` first copies the
-unstripped one to `out/Purple Telegram.unstripped`. That copy has the same
-`LC_UUID` as the installed binary, so a crash report matches it directly:
+`install.sh` runs `dsymutil` before stripping the linked executable, while
+the linked object files are still available. An explicit scratch `Target`
+gets `Purple Telegram.app.dSYM` and `Purple Telegram.app.dSYM.uuid` beside
+the app. The default installation to `/Applications` keeps those files in
+`BuildPath`. Keep both files when moving a production stage. The receipt
+is one line with an `architecture=UUID` pair for each Mach-O slice.
+
+Match the crash report's executable UUID and architecture to the receipt
+and use its image load address with the fault address:
 
 ```bash
-atos -o "out/Purple Telegram.unstripped" -l <load address> <address>
-dsymutil "out/Purple Telegram.unstripped"     # standalone .dSYM, if preferred
+dwarfdump --uuid "Purple Telegram.app.dSYM"
+atos -arch arm64 -o "Purple Telegram.app.dSYM/Contents/Resources/DWARF/Purple Telegram" \
+    -l <load-address> <fault-address>
 ```
 
-Function names live in that copy and survive anything. Line numbers come from a
-debug map of 1842 `OSO` entries pointing at the `.o` files under `out/`, so they
-only resolve while those are intact — **symbolicate before the next build, not
-after**, or run `dsymutil` once to freeze the line info into a `.dSYM`.
-
-That debug map carries line tables and nothing else, which is all `atos` and
-`dsymutil` want from it; see "How much debug info" for what is missing and how
-to get it back.
-
-`atos` sometimes prints the addresses straight back at you, unchanged, for this
-binary — no name, no file. When that happens, do not conclude the symbols are
-gone. Dump them and look the address up by hand:
-
-```bash
-nm -n "out/Purple Telegram.unstripped" > /tmp/syms.txt
-```
-
-`nm -n` sorts by address, so the symbol you want is the last one at or below
-the address in the report, once you have subtracted the load address. That is
-what actually resolved the notification crash below.
+The dSYM carries line tables independently of subsequent builds. The
+installer also keeps `BuildPath/Purple Telegram.unstripped` with the
+original symbol table and debug map. Its line numbers still depend on
+the original object files. `nm -n` on this copy can locate the nearest
+symbol when `atos` prints the address unchanged.
 
 Do not be tempted to pass `-no-strip` to keep symbols in the bundle instead.
 `macdeployqt` runs `install_name_tool` once per Qt framework reference and each

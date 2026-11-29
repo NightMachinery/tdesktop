@@ -50,15 +50,59 @@ fi
 # Stripping it ourselves first leaves 232MB for that loop to chew through, and
 # the strip itself takes two seconds.
 #
-# Keep the symbols before we do. This copy has the same LC_UUID as the shipped
-# binary, so crash reports symbolicate against it, and it still carries the
-# debug map pointing at out/'s object files:
-#     atos -o "out/Purple Telegram.unstripped" -l <load address> <address>
-#     dsymutil "out/Purple Telegram.unstripped"     # for a standalone .dSYM
+# Resolve line tables while the linked executable's object files are available.
 Binary="$Source/Contents/MacOS/$AppName"
 Unstripped="$BuildPath/$AppName.unstripped"
-echo "=== keeping symbols in $Unstripped ==="
-cp "$Binary" "$Unstripped"
+SymbolDirectory="$(dirname "$Target")"
+if [ "$Target" = "/Applications/$AppName.app" ]; then
+    SymbolDirectory="$BuildPath"
+fi
+
+macho_uuids() {
+    local output
+    output="$(/usr/bin/dwarfdump --uuid "$1")" || return
+    printf '%s\n' "$output" | awk '
+        $1 == "UUID:" {
+            gsub(/[()]/, "", $3)
+            print $3 "=" $2
+        }
+    ' | LC_ALL=C sort
+}
+
+BinaryUUIDs="$(macho_uuids "$Binary")"
+if [ -z "$BinaryUUIDs" ]; then
+    echo "No Mach-O UUID in $Binary." >&2
+    exit 1
+fi
+mkdir -p "$SymbolDirectory"
+SymbolWork="$(mktemp -d "$SymbolDirectory/.purple-symbols.XXXXXXXX")"
+trap 'rm -rf "$SymbolWork"' EXIT
+SymbolInput="$Binary"
+if [ -f "$Unstripped" ] && [ "$(macho_uuids "$Unstripped")" = "$BinaryUUIDs" ]; then
+    SymbolInput="$SymbolWork/$AppName"
+    /bin/cp -c "$Unstripped" "$SymbolInput"
+fi
+DsymName="$AppName.app.dSYM"
+Dsym="$SymbolWork/$DsymName"
+echo "=== generating $DsymName ==="
+nice -n 10 /usr/bin/dsymutil -j 2 "$SymbolInput" -o "$Dsym"
+
+Dwarf="$Dsym/Contents/Resources/DWARF/$AppName"
+Slices="$(printf '%s\n' "$BinaryUUIDs" | wc -l)"
+if [ "$(macho_uuids "$Dsym")" != "$BinaryUUIDs" ] \
+        || ! /usr/bin/otool -arch all -l "$Dwarf" | awk -v slices="$Slices" '
+            $1 == "sectname" { lines = ($2 == "__debug_line") }
+            lines && $1 == "size" && $2 !~ /^0x0+$/ { ++tables }
+            END { exit !(tables == slices) }
+        '; then
+    echo "Cannot keep matching line tables for $Binary. Relink with debug information first." >&2
+    exit 1
+fi
+
+if [ "$SymbolInput" = "$Binary" ]; then
+    echo "=== keeping unstripped binary in $Unstripped ==="
+    cp "$Binary" "$Unstripped"
+fi
 strip -S -x "$Binary"
 
 # macdeployqt only needs to do its real work once. After the first deploy the
@@ -138,6 +182,15 @@ fi
 echo "=== installing to $Target ==="
 rm -rf "$Target"
 ditto "$Source" "$Target"
+
+if [ "$(macho_uuids "$Target/Contents/MacOS/$AppName")" != "$BinaryUUIDs" ]; then
+    echo "Deployed executable UUID differs from $DsymName." >&2
+    exit 1
+fi
+ditto "$Dsym" "$SymbolDirectory/$DsymName"
+printf '%s\n' "$BinaryUUIDs" | paste -sd ' ' - > "$SymbolWork/$DsymName.uuid"
+mv -f "$SymbolWork/$DsymName.uuid" "$SymbolDirectory/$DsymName.uuid"
+echo "=== kept $SymbolDirectory/$DsymName and its UUID receipt ==="
 
 echo "=== installed ==="
 /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$Target/Contents/Info.plist"
