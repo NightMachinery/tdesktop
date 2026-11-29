@@ -4,3 +4,6 @@ purpleDeleteMineStripHeight: 40px;
 purpleDeleteMineAvatarSize: 26px;
 purpleDeleteMineStripInset: 8px;
 purpleDeleteMineProgressLine: 2px;
+purpleDeleteMineRulesWidth: 438px;
+purpleDeleteMineRulesHeight: 548px;
+purpleDeleteMineRuleFocusLine: 2px;

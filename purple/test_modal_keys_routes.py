@@ -1026,4 +1026,21 @@ ordered(palette, "void prepare() override", "ForEachChat(_session, _recent")
 ordered(palette, "void rowClicked(", "Searchable(peer, _recent)",
         "[window, id, recent]", "Searchable(peer, recent)", "showPeerHistory")
 
+delete_ui = read("purple/purple_delete_mine_ui.cpp")
+delete_scan = between(delete_ui, "void DeleteMineBox::startScan(",
+                      "void DeleteMineBox::showExamples(")
+ordered(delete_scan, "_request = DeleteMineRequest", ".rules = _selection.rules",
+        ".topicRoot = _topicRoot", "PreviewDeleteMine", "if (finished)",
+        "_request->count = scan.count", "_request->newestId = scan.newestId")
+assert "SubmitDeleteMine" not in delete_scan
+ordered(delete_ui, "void DeleteMineBox::confirm()", "!_complete", "SubmitDeleteMine")
+ordered(delete_ui, "void DeleteMineBox::jumpTo(", "RememberPreview(",
+        "showPeerHistory(", "lng_purple_delete_mine_return_to_preview")
+delete_mine = read("purple/purple_delete_mine.cpp")
+ordered(delete_mine, "MTPmessages_Search SearchMine(", "Flag::f_top_msg_id",
+        "MTP_int(request.topicRoot)", "SearchFilter(request.rules.content)")
+ordered(delete_mine, "SearchPage ReadPage(", "peerFromMTP(entry.vpeer_id())",
+        "request.topicRoot != reply.topic", "DeleteMineMatches(request.rules, traits)")
+ordered(delete_mine, "void DeleteMineService::search()", "SearchMine(", "ReadPage(")
+
 print("Modal key, status line, which-key, cheatsheet, M-x, localleader, hints and background routes passed")

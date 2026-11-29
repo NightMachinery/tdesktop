@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <optional>
 #include <vector>
@@ -40,6 +41,129 @@ enum class DeleteMinePath {
 	ChannelAdmin,
 };
 
+enum class DeleteMineKind {
+	Text,
+	Photo,
+	Video,
+	Round,
+	Voice,
+	Music,
+	File,
+	Gif,
+	Sticker,
+	Poll,
+	Location,
+	Contact,
+	Link,
+};
+
+enum class DeleteMineOrigin {
+	Written,
+	Channel,
+	Person,
+	Group,
+	Unknown,
+};
+
+enum class DeleteMineForwardPeer {
+	User,
+	Broadcast,
+	Group,
+	Unknown,
+};
+
+enum class DeleteMineCaption {
+	Any,
+	With,
+	Without,
+};
+
+enum class DeleteMineReplies {
+	Any,
+	OnlyReplies,
+	OnlyNonReplies,
+};
+
+template <typename Type>
+[[nodiscard]] constexpr std::uint32_t DeleteMineBit(Type value) {
+	return std::uint32_t(1) << int(value);
+}
+
+struct DeleteMineRules {
+	std::uint32_t content = 0;
+	std::uint32_t origin = 0;
+	DeleteMineCaption caption = DeleteMineCaption::Any;
+	DeleteMineReplies replies = DeleteMineReplies::Any;
+	bool keepPinned = true;
+
+	[[nodiscard]] bool unfiltered() const {
+		return !content && !origin && caption == DeleteMineCaption::Any
+			&& replies == DeleteMineReplies::Any && !keepPinned;
+	}
+};
+
+struct DeleteMineTraits {
+	std::uint32_t content = 0;
+	DeleteMineOrigin origin = DeleteMineOrigin::Written;
+	bool media = false;
+	bool caption = false;
+	bool reply = false;
+	bool pinned = false;
+};
+
+[[nodiscard]] constexpr DeleteMineOrigin DeleteMineClassifyOrigin(
+		bool forwarded,
+		DeleteMineForwardPeer peer,
+		bool hiddenName) {
+	if (!forwarded) {
+		return DeleteMineOrigin::Written;
+	}
+	switch (peer) {
+	case DeleteMineForwardPeer::User: return DeleteMineOrigin::Person;
+	case DeleteMineForwardPeer::Broadcast: return DeleteMineOrigin::Channel;
+	case DeleteMineForwardPeer::Group: return DeleteMineOrigin::Group;
+	case DeleteMineForwardPeer::Unknown:
+		return hiddenName ? DeleteMineOrigin::Person : DeleteMineOrigin::Unknown;
+	}
+	return DeleteMineOrigin::Unknown;
+}
+
+[[nodiscard]] inline bool DeleteMineMatches(
+		const DeleteMineRules &rules,
+		const DeleteMineTraits &item) {
+	const auto explicitContent = (rules.content & item.content) != 0;
+	const auto captionMatches = (rules.caption == DeleteMineCaption::Any)
+		|| (item.media
+			? (item.caption == (rules.caption == DeleteMineCaption::With))
+			: explicitContent);
+	return (!rules.content || explicitContent)
+		&& (!rules.origin || (rules.origin & DeleteMineBit(item.origin)))
+		&& captionMatches
+		&& (rules.replies == DeleteMineReplies::Any
+			|| (item.reply == (rules.replies == DeleteMineReplies::OnlyReplies)))
+		&& (!rules.keepPinned || !item.pinned);
+}
+
+[[nodiscard]] inline std::optional<DeleteMineKind> DeleteMineServerKind(
+		std::uint32_t content) {
+	for (const auto kind : { DeleteMineKind::Photo, DeleteMineKind::Video,
+			DeleteMineKind::Round, DeleteMineKind::Voice, DeleteMineKind::Music,
+			DeleteMineKind::File, DeleteMineKind::Gif, DeleteMineKind::Link }) {
+		if (content == DeleteMineBit(kind)) {
+			return kind;
+		}
+	}
+	return std::nullopt;
+}
+
+[[nodiscard]] inline bool RetryDeleteMineLocally(
+		std::uint32_t content,
+		bool alreadyLocal,
+		const QString &error) {
+	return !alreadyLocal && DeleteMineServerKind(content).has_value()
+		&& error == QLatin1String("INPUT_FILTER_INVALID");
+}
+
 inline constexpr auto kDeleteMineBatchSize = 100;
 
 [[nodiscard]] inline int DeleteMineTimerSlice(qint64 remaining) {
@@ -50,10 +174,11 @@ inline constexpr auto kDeleteMineBatchSize = 100;
 [[nodiscard]] inline DeleteMinePath ChooseDeleteMinePath(
 		bool supergroup,
 		bool canDeleteOthers,
-		DeleteMineRange range) {
+		DeleteMineRange range,
+		bool unfiltered = true) {
 	return !supergroup
 		? DeleteMinePath::GroupBatch
-		: (canDeleteOthers && range.all())
+		: (canDeleteOthers && range.all() && unfiltered)
 		? DeleteMinePath::ChannelAdmin
 		: DeleteMinePath::ChannelBatch;
 }

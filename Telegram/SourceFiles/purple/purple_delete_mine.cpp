@@ -4,11 +4,14 @@
 #include "base/timer.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
+#include "data/data_forum_topic.h"
+#include "data/data_search_controller.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "main/main_session.h"
+#include "storage/storage_shared_media.h"
 
 #include <deque>
 #include <map>
@@ -18,43 +21,215 @@ namespace {
 
 constexpr auto kResultTime = crl::time(5000);
 
+[[nodiscard]] MTPMessagesFilter SearchFilter(std::uint32_t content) {
+	using Type = Storage::SharedMediaType;
+	switch (DeleteMineServerKind(content).value_or(DeleteMineKind::Text)) {
+	case DeleteMineKind::Photo: return Api::PrepareSearchFilter(Type::Photo);
+	case DeleteMineKind::Video: return Api::PrepareSearchFilter(Type::Video);
+	case DeleteMineKind::Round: return Api::PrepareSearchFilter(Type::RoundFile);
+	case DeleteMineKind::Voice: return Api::PrepareSearchFilter(Type::VoiceFile);
+	case DeleteMineKind::Music: return Api::PrepareSearchFilter(Type::MusicFile);
+	case DeleteMineKind::File: return Api::PrepareSearchFilter(Type::File);
+	case DeleteMineKind::Gif: return Api::PrepareSearchFilter(Type::GIF);
+	case DeleteMineKind::Link: return Api::PrepareSearchFilter(Type::Link);
+	default: return MTP_inputMessagesFilterEmpty();
+	}
+}
+
 [[nodiscard]] MTPmessages_Search SearchMine(
-		not_null<PeerData*> peer,
-		DeleteMineRange range,
+		const DeleteMineRequest &request,
 		int cursor,
 		int limit) {
+	using Flag = MTPmessages_Search::Flag;
+	auto flags = MTPmessages_Search::Flags(Flag::f_from_id);
+	if (request.topicRoot) {
+		flags |= Flag::f_top_msg_id;
+	}
 	return MTPmessages_Search(
-		MTP_flags(MTPmessages_Search::Flag::f_from_id),
-		peer->input(),
+		MTP_flags(flags),
+		request.peer->input(),
 		MTP_string(QString()),
 		MTP_inputPeerSelf(),
 		MTP_inputPeerEmpty(),
 		MTP_vector<MTPReaction>(),
-		MTP_int(0), // top_msg_id
-		MTP_inputMessagesFilterEmpty(),
-		MTP_int(range.after),
-		MTP_int(range.before),
+		MTP_int(request.topicRoot),
+		request.localFilter ? MTP_inputMessagesFilterEmpty() : SearchFilter(request.rules.content),
+		MTP_int(request.range.after),
+		MTP_int(request.range.before),
 		MTP_int(cursor),
 		MTP_int(0), // add_offset
 		MTP_int(limit),
-		MTP_int(0), // max_id
+		MTP_int(request.newestId < std::numeric_limits<int>::max()
+			&& request.newestId ? request.newestId + 1 : 0),
 		MTP_int(0), // min_id
 		MTP_long(0));
+}
+
+[[nodiscard]] DeleteMineKind DocumentKind(const MTPDmessageMediaDocument &media) {
+	const auto document = media.vdocument();
+	if (media.is_round()) {
+		return DeleteMineKind::Round;
+	} else if (media.is_voice()) {
+		return DeleteMineKind::Voice;
+	} else if (!document || document->type() != mtpc_document) {
+		return media.is_video() ? DeleteMineKind::Video : DeleteMineKind::File;
+	}
+	auto animated = false;
+	auto video = media.is_video();
+	for (const auto &attribute : document->c_document().vattributes().v) {
+		switch (attribute.type()) {
+		case mtpc_documentAttributeSticker:
+		case mtpc_documentAttributeCustomEmoji:
+			return DeleteMineKind::Sticker;
+		case mtpc_documentAttributeAudio:
+			return attribute.c_documentAttributeAudio().is_voice()
+				? DeleteMineKind::Voice
+				: DeleteMineKind::Music;
+		case mtpc_documentAttributeAnimated:
+			animated = true;
+			break;
+		case mtpc_documentAttributeVideo:
+			if (attribute.c_documentAttributeVideo().is_round_message()) {
+				return DeleteMineKind::Round;
+			}
+			video = true;
+			break;
+		}
+	}
+	return (animated || document->c_document().vmime_type().v == "image/gif")
+		? DeleteMineKind::Gif
+		: video ? DeleteMineKind::Video : DeleteMineKind::File;
+}
+
+[[nodiscard]] std::optional<DeleteMineKind> MessageKind(const MTPDmessage &entry) {
+	const auto media = entry.vmedia();
+	if (!media) {
+		return DeleteMineKind::Text;
+	}
+	switch (media->type()) {
+	case mtpc_messageMediaEmpty:
+	case mtpc_messageMediaWebPage: return DeleteMineKind::Text;
+	case mtpc_messageMediaPhoto: return DeleteMineKind::Photo;
+	case mtpc_messageMediaDocument: return DocumentKind(media->c_messageMediaDocument());
+	case mtpc_messageMediaGeo:
+	case mtpc_messageMediaGeoLive:
+	case mtpc_messageMediaVenue: return DeleteMineKind::Location;
+	case mtpc_messageMediaContact: return DeleteMineKind::Contact;
+	case mtpc_messageMediaPoll: return DeleteMineKind::Poll;
+	default: return std::nullopt;
+	}
+}
+
+[[nodiscard]] bool HasLink(const MTPDmessage &entry) {
+	if (const auto media = entry.vmedia(); media && media->type() == mtpc_messageMediaWebPage) {
+		return true;
+	}
+	const auto entities = entry.ventities();
+	return entities && ranges::any_of(entities->v, [](const MTPMessageEntity &entity) {
+		return entity.type() == mtpc_messageEntityUrl
+			|| entity.type() == mtpc_messageEntityTextUrl;
+	});
+}
+
+struct ForwardSource {
+	DeleteMineOrigin origin = DeleteMineOrigin::Written;
+	QString name;
+};
+
+[[nodiscard]] ForwardSource MessageForward(
+		not_null<Main::Session*> session,
+		const MTPDmessage &entry) {
+	const auto forward = entry.vfwd_from();
+	if (!forward) {
+		return {};
+	}
+	using Peer = DeleteMineForwardPeer;
+	const auto &info = forward->data();
+	const auto from = info.vfrom_id();
+	const auto hidden = info.vfrom_name();
+	const auto peer = from ? session->data().peerLoaded(peerFromMTP(*from)) : nullptr;
+	const auto type = [&] {
+		if (!from) {
+			return Peer::Unknown;
+		} else if (from->type() == mtpc_peerUser) {
+			return Peer::User;
+		} else if (from->type() == mtpc_peerChat || (peer && peer->isMegagroup())) {
+			return Peer::Group;
+		}
+		return (peer && peer->isBroadcast()) ? Peer::Broadcast : Peer::Unknown;
+	}();
+	return {
+		DeleteMineClassifyOrigin(true, type, !from && hidden && !hidden->v.isEmpty()),
+		peer ? peer->name() : hidden ? qs(*hidden) : QString(),
+	};
+}
+
+struct ReplyScope {
+	int topic = Data::ForumTopic::kGeneralId;
+	bool reply = false;
+};
+
+[[nodiscard]] ReplyScope MessageReply(const MTPDmessage &entry) {
+	const auto reply = entry.vreply_to();
+	if (!reply) {
+		return {};
+	} else if (reply->type() != mtpc_messageReplyHeader) {
+		return { .reply = true };
+	}
+	const auto &data = reply->c_messageReplyHeader();
+	const auto id = data.vreply_to_msg_id().value_or_empty();
+	const auto top = data.vreply_to_top_id().value_or(id);
+	return data.is_forum_topic()
+		? ReplyScope{ .topic = int(top), .reply = id && id != top }
+		: ReplyScope{ .reply = id != 0 };
+}
+
+[[nodiscard]] QString MessageSnippet(const MTPDmessage &entry) {
+	const auto text = qs(entry.vmessage()).simplified();
+	const auto media = entry.vmedia();
+	if (text.isEmpty() && media && media->type() == mtpc_messageMediaPoll) {
+		return qs(media->c_messageMediaPoll().vpoll().data().vquestion().data().vtext()).simplified();
+	}
+	return text;
+}
+
+[[nodiscard]] int VoiceDuration(const MTPDmessage &entry) {
+	const auto media = entry.vmedia();
+	if (!media || media->type() != mtpc_messageMediaDocument) {
+		return 0;
+	}
+	const auto document = media->c_messageMediaDocument().vdocument();
+	if (!document || document->type() != mtpc_document) {
+		return 0;
+	}
+	for (const auto &attribute : document->c_document().vattributes().v) {
+		if (attribute.type() == mtpc_documentAttributeAudio) {
+			return attribute.c_documentAttributeAudio().vduration().v;
+		}
+	}
+	return 0;
 }
 
 struct SearchPage {
 	int cursor = 0;
 	std::vector<int> ids;
+	std::vector<DeleteMineExample> examples;
 };
 
 [[nodiscard]] SearchPage ReadPage(
 		const MTPmessages_Messages &result,
 		const DeleteMineRequest &request,
-		int cursor) {
+		int cursor,
+		bool examples = false) {
 	auto page = SearchPage();
-	const auto self = request.peer->session().userPeerId();
+	const auto session = &request.peer->session();
+	const auto self = session->userPeerId();
 	result.match([](const MTPDmessages_messagesNotModified &) {
 	}, [&](const auto &data) {
+		if (examples || request.rules.origin) {
+			session->data().processUsers(data.vusers());
+			session->data().processChats(data.vchats());
+		}
 		for (const auto &message : data.vmessages().v) {
 			message.match([&](const auto &entry) {
 				const auto id = entry.vid().v;
@@ -68,76 +243,133 @@ struct SearchPage {
 			const auto &entry = message.c_message();
 			const auto id = entry.vid().v;
 			const auto from = entry.vfrom_id();
-			if (id > 0 && (!cursor || id < cursor)
-				&& peerFromMTP(entry.vpeer_id()) == request.peer->id
-				&& from && peerFromMTP(*from) == self
-				&& request.range.contains(entry.vdate().v)) {
-				page.ids.push_back(id);
+			if (id <= 0 || (cursor && id >= cursor)
+				|| (request.newestId && id > request.newestId)
+				|| peerFromMTP(entry.vpeer_id()) != request.peer->id
+				|| !from || peerFromMTP(*from) != self
+				|| !request.range.contains(entry.vdate().v)) {
+				continue;
+			}
+			const auto reply = MessageReply(entry);
+			if (request.topicRoot && request.topicRoot != reply.topic) {
+				continue;
+			}
+			const auto kind = MessageKind(entry);
+			const auto forward = MessageForward(session, entry);
+			const auto link = HasLink(entry);
+			const auto traits = DeleteMineTraits{
+				.content = (kind ? DeleteMineBit(*kind) : 0)
+					| (link ? DeleteMineBit(DeleteMineKind::Link) : 0),
+				.origin = forward.origin,
+				.media = kind != DeleteMineKind::Text,
+				.caption = !entry.vmessage().v.isEmpty(),
+				.reply = reply.reply,
+				.pinned = entry.is_pinned(),
+			};
+			if (!DeleteMineMatches(request.rules, traits)) {
+				continue;
+			}
+			page.ids.push_back(id);
+			if (examples) {
+				page.examples.push_back({
+					.id = id,
+					.date = entry.vdate().v,
+					.album = entry.vgrouped_id().value_or_empty(),
+					.duration = (kind == DeleteMineKind::Voice) ? VoiceDuration(entry) : 0,
+					.kind = (kind == DeleteMineKind::Text && link) ? DeleteMineKind::Link : kind,
+					.origin = forward.origin,
+					.text = MessageSnippet(entry),
+					.source = forward.name,
+				});
 			}
 		}
 	});
 	ranges::sort(page.ids);
 	page.ids.erase(std::unique(page.ids.begin(), page.ids.end()), page.ids.end());
+	ranges::sort(page.examples, std::greater<>(), &DeleteMineExample::id);
 	return page;
 }
 
-class MineCounter final : public QObject {
+class MineScanner final : public QObject {
 public:
-	MineCounter(
+	MineScanner(
 		not_null<QObject*> owner,
-		not_null<PeerData*> peer,
-		DeleteMineRange range,
+		DeleteMineRequest filter,
 		bool stopAtFirst,
-		Fn<void(int)> done,
+		bool collectExamples,
+		Fn<void(const DeleteMineScan &, bool)> update,
 		Fn<void()> fail);
 
 private:
 	void next();
 
-	const DeleteMineRequest _filter;
+	DeleteMineRequest _filter;
 	const bool _stopAtFirst;
+	const bool _collectExamples;
 	MTP::Sender _api;
-	Fn<void(int)> _done;
+	Fn<void(const DeleteMineScan &, bool)> _update;
 	Fn<void()> _fail;
 	int _cursor = 0;
-	int _count = 0;
+	DeleteMineScan _scan;
 };
 
-MineCounter::MineCounter(
+MineScanner::MineScanner(
 		not_null<QObject*> owner,
-		not_null<PeerData*> peer,
-		DeleteMineRange range,
+		DeleteMineRequest filter,
 		bool stopAtFirst,
-		Fn<void(int)> done,
+		bool collectExamples,
+		Fn<void(const DeleteMineScan &, bool)> update,
 		Fn<void()> fail)
 : QObject(owner)
-, _filter{ peer, range }
+, _filter(filter)
 , _stopAtFirst(stopAtFirst)
-, _api(&peer->session().mtp())
-, _done(std::move(done))
-, _fail(std::move(fail)) {
+, _collectExamples(collectExamples)
+, _api(&filter.peer->session().mtp())
+, _update(std::move(update))
+, _fail(std::move(fail))
+, _scan{ .localFilter = filter.localFilter } {
 	next();
 }
 
-void MineCounter::next() {
+void MineScanner::next() {
 	_api.request(SearchMine(
-		_filter.peer,
-		_filter.range,
+		_filter,
 		_cursor,
 		_stopAtFirst ? 1 : kDeleteMineBatchSize
 	)).done([=](const MTPmessages_Messages &result) {
-		const auto page = ReadPage(result, _filter, _cursor);
-		_count += int(page.ids.size());
-		if (page.cursor && (!_stopAtFirst || !_count)) {
-			_cursor = page.cursor;
-			next();
-		} else {
-			const auto count = _count;
-			auto done = std::move(_done);
-			deleteLater();
-			done(count);
+		const auto collect = _collectExamples
+			&& _scan.examples.size() < kDeleteMineBatchSize;
+		auto page = ReadPage(result, _filter, _cursor, collect);
+		_scan.count += int(page.ids.size());
+		if (!page.ids.empty()) {
+			_scan.newestId = std::max(_scan.newestId, page.ids.back());
 		}
-	}).fail([=] {
+		for (auto &example : page.examples) {
+			if (_scan.examples.size() >= kDeleteMineBatchSize) {
+				break;
+			} else if (_scan.examples.empty() || _scan.examples.back().id != example.id) {
+				_scan.examples.push_back(std::move(example));
+			}
+		}
+		if (page.cursor && (!_stopAtFirst || !_scan.count)) {
+			_cursor = page.cursor;
+			const auto alive = QPointer(this);
+			_update(_scan, false);
+			if (alive) {
+				next();
+			}
+		} else {
+			auto scan = std::move(_scan);
+			auto update = std::move(_update);
+			deleteLater();
+			update(scan, true);
+		}
+	}).fail([=](const MTP::Error &error) {
+		if (RetryDeleteMineLocally(_filter.rules.content, _filter.localFilter, error.type())) {
+			_filter.localFilter = _scan.localFilter = true;
+			next();
+			return;
+		}
 		auto fail = std::move(_fail);
 		deleteLater();
 		fail();
@@ -225,7 +457,7 @@ DeleteMineService::DeleteMineService(not_null<Main::Session*> session)
 }
 
 bool DeleteMineService::submit(DeleteMineRequest request, bool canQueue) {
-	if (!CanDeleteMine(request.peer) || request.count <= 0) {
+	if (!CanDeleteMine(request.peer) || request.count <= 0 || request.newestId <= 0) {
 		return false;
 	} else if (_running || _queued) {
 		if (!canQueue || _queued) {
@@ -244,8 +476,7 @@ void DeleteMineService::start(DeleteMineRequest request) {
 	_batches.clear();
 	_cursor = _deleted = 0;
 	_stopping = false;
-	_failed = !CanDeleteMine(request.peer)
-		|| request.path != DeleteMineMethod(request.peer, request.range);
+	_failed = !CanDeleteMine(request.peer) || request.path != DeleteMineMethod(request);
 	if (_failed) {
 		finish(-1);
 		return;
@@ -291,8 +522,7 @@ void DeleteMineService::advance(Step step) {
 void DeleteMineService::search() {
 	const auto request = *_running;
 	_api.request(SearchMine(
-		request.peer,
-		request.range,
+		request,
 		_cursor,
 		kDeleteMineBatchSize
 	)).done([=](const MTPmessages_Messages &result) {
@@ -311,7 +541,13 @@ void DeleteMineService::search() {
 			}
 		}
 	}).fail([=](const MTP::Error &error) {
-		onError(Step::Search, error);
+		if (!_stopping && RetryDeleteMineLocally(
+				request.rules.content, request.localFilter, error.type())) {
+			_running->localFilter = true;
+			search();
+		} else {
+			onError(Step::Search, error);
+		}
 	}).handleFloodErrors().send();
 }
 
@@ -394,7 +630,10 @@ void DeleteMineService::applyAdminCompletion() {
 }
 
 DeleteMineService::Step DeleteMineService::afterMessages() const {
-	return _running->removeReactions ? Step::Reactions : Step::Count;
+	return (_running->removeReactions && _running->rules.unfiltered()
+		&& _running->range.all() && !_running->topicRoot)
+		? Step::Reactions
+		: Step::Count;
 }
 
 void DeleteMineService::removeReactions() {
@@ -423,8 +662,7 @@ void DeleteMineService::removeReactions() {
 void DeleteMineService::recount() {
 	CountDeleteMine(
 		&_countScope,
-		_running->peer,
-		_running->range,
+		*_running,
 		false,
 		[=](int count) { finish(count); },
 		[=] { finish(-1); });
@@ -518,24 +756,36 @@ bool CanDeleteMineReactions(not_null<PeerData*> peer) {
 	return false;
 }
 
-DeleteMinePath DeleteMineMethod(
-		not_null<PeerData*> peer,
-		DeleteMineRange range) {
+DeleteMinePath DeleteMineMethod(const DeleteMineRequest &request) {
 	return ChooseDeleteMinePath(
-		peer->isMegagroup(),
-		CanDeleteMineReactions(peer),
-		range);
+		request.peer->isMegagroup(),
+		CanDeleteMineReactions(request.peer),
+		request.range,
+		!request.topicRoot && request.rules.unfiltered());
 }
 
 void CountDeleteMine(
 		not_null<QObject*> owner,
-		not_null<PeerData*> peer,
-		DeleteMineRange range,
+		DeleteMineRequest filter,
 		bool stopAtFirst,
 		Fn<void(int)> done,
 		Fn<void()> fail) {
-	new MineCounter(
-		owner, peer, range, stopAtFirst, std::move(done), std::move(fail));
+	new MineScanner(owner, filter, stopAtFirst, false, [done = std::move(done)](
+			const DeleteMineScan &scan,
+			bool finished) {
+		if (finished) {
+			done(scan.count);
+		}
+	}, std::move(fail));
+}
+
+void PreviewDeleteMine(
+		not_null<QObject*> owner,
+		DeleteMineRequest filter,
+		bool collectExamples,
+		Fn<void(const DeleteMineScan &, bool)> update,
+		Fn<void()> fail) {
+	new MineScanner(owner, filter, false, collectExamples, std::move(update), std::move(fail));
 }
 
 DeleteMineProgress DeleteMineCurrent(not_null<Main::Session*> session) {

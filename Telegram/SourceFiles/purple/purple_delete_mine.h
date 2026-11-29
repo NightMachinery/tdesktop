@@ -53,20 +53,45 @@ struct DeleteMineRequest {
 	DeleteMinePath path = DeleteMinePath::GroupBatch;
 	int count = 0;
 	bool removeReactions = false;
+	DeleteMineRules rules;
+	int topicRoot = 0;
+	int newestId = 0;
+	bool localFilter = false;
+};
+
+struct DeleteMineExample {
+	int id = 0;
+	int date = 0;
+	uint64 album = 0;
+	int duration = 0;
+	std::optional<DeleteMineKind> kind;
+	DeleteMineOrigin origin = DeleteMineOrigin::Written;
+	QString text;
+	QString source;
+};
+
+struct DeleteMineScan {
+	int count = 0;
+	int newestId = 0;
+	bool localFilter = false;
+	std::vector<DeleteMineExample> examples;
 };
 
 [[nodiscard]] bool CanDeleteMine(PeerData *peer);
 [[nodiscard]] bool CanDeleteMineReactions(not_null<PeerData*> peer);
-[[nodiscard]] DeleteMinePath DeleteMineMethod(
-	not_null<PeerData*> peer,
-	DeleteMineRange range);
+[[nodiscard]] DeleteMinePath DeleteMineMethod(const DeleteMineRequest &request);
 
 void CountDeleteMine(
 	not_null<QObject*> owner,
-	not_null<PeerData*> peer,
-	DeleteMineRange range,
+	DeleteMineRequest filter,
 	bool stopAtFirst,
 	Fn<void(int)> done,
+	Fn<void()> fail);
+void PreviewDeleteMine(
+	not_null<QObject*> owner,
+	DeleteMineRequest filter,
+	bool collectExamples,
+	Fn<void(const DeleteMineScan &, bool)> update,
 	Fn<void()> fail);
 
 [[nodiscard]] DeleteMineProgress DeleteMineCurrent(
@@ -83,7 +108,8 @@ void AddDeleteMineMenuAction(
 	not_null<Ui::PopupMenu*> menu);
 void ShowDeleteMine(
 	not_null<Window::SessionController*> controller,
-	not_null<PeerData*> peer);
+	not_null<PeerData*> peer,
+	int topicRoot = 0);
 
 void AttachDeleteMineStrip(
 	not_null<Ui::RpWidget*> parent,

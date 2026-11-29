@@ -57,6 +57,84 @@ int main() {
 		"date-limited supergroup admin uses batches");
 	check(ChooseDeleteMinePath(true, false, all) == DeleteMinePath::ChannelBatch,
 		"supergroup member uses batches");
+	check(ChooseDeleteMinePath(true, true, all, DeleteMineRules().unfiltered())
+		== DeleteMinePath::ChannelBatch, "default pin protection forces the batch path");
+	const auto any = DeleteMineRules{ .keepPinned = false };
+	check(ChooseDeleteMinePath(true, true, all, any.unfiltered())
+		== DeleteMinePath::ChannelAdmin, "unfiltered all-time scope permits the admin path");
+	const auto text = DeleteMineBit(DeleteMineKind::Text);
+	const auto photo = DeleteMineBit(DeleteMineKind::Photo);
+	const auto voice = DeleteMineBit(DeleteMineKind::Voice);
+	const auto channel = DeleteMineBit(DeleteMineOrigin::Channel);
+	const auto person = DeleteMineBit(DeleteMineOrigin::Person);
+	const auto match = [&](bool a, bool b, bool c, bool d) {
+		return DeleteMineMatches({
+			.content = photo | voice,
+			.origin = channel | person,
+			.caption = DeleteMineCaption::Without,
+			.replies = DeleteMineReplies::OnlyNonReplies,
+		}, {
+			.content = a ? photo : text,
+			.origin = b ? DeleteMineOrigin::Channel : DeleteMineOrigin::Group,
+			.media = a,
+			.caption = c,
+			.reply = d,
+		});
+	};
+	for (const auto content : { false, true }) {
+		for (const auto origin : { false, true }) {
+			for (const auto caption : { false, true }) {
+				for (const auto reply : { false, true }) {
+					check(match(content, origin, caption, reply)
+						== (content && origin && !caption && !reply),
+						"the facets compose with AND");
+				}
+			}
+		}
+	}
+	check(DeleteMineMatches({ .content = photo | voice, .origin = channel | person }, {
+		.content = voice, .origin = DeleteMineOrigin::Person, .media = true,
+	}), "content and origin choices use OR within their facet");
+	check(!DeleteMineMatches({}, { .content = text, .pinned = true }),
+		"default rules protect pinned messages");
+	check(DeleteMineMatches(any, { .content = text, .pinned = true }),
+		"explicitly disabling pin protection includes pinned matches");
+	check(!DeleteMineMatches({ .caption = DeleteMineCaption::Without }, { .content = text }),
+		"caption-only selection requires media");
+	check(DeleteMineMatches({ .content = text | photo, .caption = DeleteMineCaption::Without },
+		{ .content = text }), "explicit text choice remains while caption filters media");
+	const auto albumRule = DeleteMineRules{
+		.content = photo,
+		.caption = DeleteMineCaption::With,
+	};
+	check(DeleteMineMatches(albumRule, { .content = photo, .media = true, .caption = true })
+		&& !DeleteMineMatches(albumRule, { .content = photo, .media = true }),
+		"an album can contribute one matching item while keeping its sibling");
+	check(DeleteMineClassifyOrigin(false, DeleteMineForwardPeer::Unknown, false)
+		== DeleteMineOrigin::Written, "no forward header means written by me");
+	check(DeleteMineClassifyOrigin(true, DeleteMineForwardPeer::User, false)
+		== DeleteMineOrigin::Person, "a known user or bot is a person forward");
+	check(DeleteMineClassifyOrigin(true, DeleteMineForwardPeer::Unknown, true)
+		== DeleteMineOrigin::Person, "a name-only forward is a person forward");
+	check(DeleteMineClassifyOrigin(true, DeleteMineForwardPeer::Broadcast, false)
+		== DeleteMineOrigin::Channel, "a broadcast channel has its own origin");
+	check(DeleteMineClassifyOrigin(true, DeleteMineForwardPeer::Group, false)
+		== DeleteMineOrigin::Group, "both basic groups and supergroups are group forwards");
+	check(DeleteMineClassifyOrigin(true, DeleteMineForwardPeer::Unknown, false)
+		== DeleteMineOrigin::Unknown, "unknown sources are not guessed");
+	check(DeleteMineServerKind(photo) == DeleteMineKind::Photo
+		&& DeleteMineServerKind(voice) == DeleteMineKind::Voice,
+		"one supported kind can use a Telegram search filter");
+	check(!DeleteMineServerKind(photo | voice) && !DeleteMineServerKind(text)
+		&& !DeleteMineServerKind(DeleteMineBit(DeleteMineKind::Sticker))
+		&& !DeleteMineServerKind(0), "mixed and unsupported kinds use local classification");
+	const auto rejected = QStringLiteral("INPUT_FILTER_INVALID");
+	check(RetryDeleteMineLocally(photo, false, rejected)
+		&& !RetryDeleteMineLocally(photo, true, rejected),
+		"a rejected optimization falls back to local classification once");
+	check(!RetryDeleteMineLocally(photo | voice, false, rejected)
+		&& !RetryDeleteMineLocally(photo, false, QStringLiteral("CHAT_ADMIN_REQUIRED")),
+		"local-only searches and other server failures retain their normal result");
 
 	auto ids = std::vector<int>(201);
 	std::iota(ids.begin(), ids.end(), 1);

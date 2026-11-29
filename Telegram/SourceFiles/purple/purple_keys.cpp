@@ -5069,10 +5069,12 @@ void Keys::dispatch(Action action, const Target &target, int count, ScrollPress 
 	case Action::OpenChatMenu:
 		launch(Native::ShowChatMenu);
 		break;
-	case Action::DeleteMine:
+	case Action::DeleteMine: {
 		clearPrefix();
-		ShowDeleteMine(current, target.chat.peer());
+		const auto topic = target.chat.topic();
+		ShowDeleteMine(current, target.chat.peer(), topic ? int(topic->rootId().bare) : 0);
 		break;
+	}
 	case Action::CancelDeleteMine:
 		clearPrefix();
 		CancelDeleteMine(&current->session());
