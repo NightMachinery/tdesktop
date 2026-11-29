@@ -43,7 +43,7 @@ RustPrefix="${RustPrefix:-$LibrariesPath/local/tdesktop_rust}"
 RustToolchain="${RustToolchain:-1.96.1}"
 TlottieCommit="${TlottieCommit:-92df98dc209bc39b1e567ec74a8c86a0af5239de}"
 WalletEngineCommit="${WalletEngineCommit:-e59e0d89d7ee90c388bf36e3334c5b276f396697}"
-PatchesCommit="${PatchesCommit:-aec474953ff7ee9b6e4cd9b8658288ea86d124f3}"
+PatchesCommit="${PatchesCommit:-71afe87937d8e0a8d7b316fa458b632ad9d68578}"
 Target=aarch64-apple-darwin
 
 Workflow="$RepoPath/.github/workflows/mac_packaged.yml"
