@@ -496,15 +496,25 @@ QString DeleteMineBox::rangeSummary() const {
 
 QString DeleteMineBox::summary() const {
 	const auto &rules = _selection.rules;
-	return tr::lng_purple_delete_mine_rules_summary(
-		tr::now,
-		lt_name, (!rules.content && rules.caption == DeleteMineCaption::Any)
-			? tr::lng_purple_delete_mine_all_messages(tr::now)
-			: contentSummary(),
-		lt_value, rules.origin
-			? originSummary()
-			: tr::lng_purple_delete_mine_any_origin(tr::now),
-		lt_time, rangeSummary());
+	auto active = QStringList();
+	if (rules.content || rules.caption != DeleteMineCaption::Any) {
+		active.push_back(contentSummary());
+	}
+	if (rules.origin) {
+		active.push_back(originSummary());
+	}
+	if (kPresets[_selection.preset] != DeleteMinePreset::All) {
+		active.push_back(rangeSummary());
+	}
+	if (rules.replies != DeleteMineReplies::Any) {
+		active.push_back(RepliesLabel(rules.replies));
+	}
+	if (rules.keepPinned) {
+		active.push_back(tr::lng_purple_delete_mine_pinned_kept(tr::now));
+	}
+	return active.isEmpty()
+		? tr::lng_purple_delete_mine_all_messages(tr::now)
+		: active.join(u" · "_q);
 }
 
 QString DeleteMineBox::emptyMessage() const {

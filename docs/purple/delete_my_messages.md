@@ -10,6 +10,9 @@ forum's All view to search the whole group.
   to match each selected facet. Two choices in one facet are alternatives.
   Caption choices narrow media. An explicit Text only choice can be combined
   with media and captions. Pinned messages are protected by default.
+  The rule sheet and deletion confirmation list the active filters and pin
+  protection. With every filter clear and pin protection off, they show
+  **All my messages**.
 - Move with `j` and `k` or the arrow keys, then press Enter to choose a row.
   Each displayed letter opens or changes its row directly. Custom dates are
   inclusive local dates in YYYY-MM-DD format. The last rules stay on this device.
