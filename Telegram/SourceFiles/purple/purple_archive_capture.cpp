@@ -154,9 +154,14 @@ void ObserveArchiveShortSent(not_null<Main::Session*> session, not_null<HistoryI
 void ObserveArchiveDelete(not_null<Main::Session*> session, PeerId peer, const QVector<MTPint> &ids, int pts) {
 	const auto token = "delete/" + QByteArray::number(pts);
 	for (const auto &id : ids) {
-		if (!IsServerMsgId(MsgId(id.v))) continue;
-		auto event = Event(peer, MsgId(id.v), Observation::Delete, token);
-		if (peer) event.preimage = Preimage(session->data().message(peer, MsgId(id.v)));
+		const auto message = MsgId(id.v);
+		if (!IsServerMsgId(message)) continue;
+		const auto item = peer
+			? session->data().message(peer, message)
+			: session->data().nonChannelMessage(message);
+		const auto chat = item ? item->history()->peer.get() : nullptr;
+		auto event = Event(chat ? chat->id : peer, message, Observation::Delete, token, chat);
+		event.preimage = Preimage(item);
 		(void)Queue(session, std::move(event));
 	}
 }

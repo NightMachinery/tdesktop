@@ -98,11 +98,19 @@ int main() {
 		};
 		Check(privatePath(path), "diagnostics use mode 0600");
 #endif
+		Check(journal.append(u"Purple Archive: stage=capture reason=delete_unresolved media=none count=1 byte_power=0."),
+			"unresolved deletes remain in the journal");
+		Check(journal.append(u"Purple Archive: stage=capture reason=baseline_deferred media=none count=72 byte_power=0."),
+			"baseline deferrals remain in the journal");
+		Check(journal.exportText({}).contains(u"reason=delete_unresolved"),
+			"full export includes unresolved deletes");
 		const auto copy = journal.copy(u"Local archive",
 			u"Visible heading\nVisible archive notice and detail; peer=123456");
 		Check(copy.startsWith(QStringLiteral("Visible heading\nVisible archive notice"))
 			&& copy.count(QStringLiteral("peer=id-1")) == 2
 			&& copy.contains(QStringLiteral("message_id=id-2"))
+			&& copy.contains(u"reason=baseline_deferred")
+			&& !copy.contains(u"reason=delete_unresolved")
 			&& !copy.contains(QStringLiteral("fixture section")),
 			"copy retains visible notice text and matching subsystem with stable pseudonyms");
 		for (auto i = 0; i != 70; ++i) {

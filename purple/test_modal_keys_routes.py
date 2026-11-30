@@ -760,6 +760,11 @@ ordered(config_cpp, "PurpleNoticeWindow(session)", "hasConfigPeerIds", "ShowPurp
         "config:reload:")
 archive_cpp = read("purple/purple_archive_v2_service.cpp")
 archive_ui = read("purple/purple_archive_v2_ui.cpp")
+delete = between(read("api/api_updates.cpp"), "case mtpc_updateDeleteMessages:", "case mtpc_updateNewChannelMessage:")
+ordered(delete, "ObserveArchiveDelete(_session, PeerId()", "processNonChannelMessagesDeleted")
+delete_capture = between(read("purple/purple_archive_capture.cpp"), "void ObserveArchiveDelete", "void RecordArchiveExpiry")
+ordered(delete_capture, "nonChannelMessage(message)", "item->history()->peer", "Event(chat ? chat->id : peer",
+        "event.preimage = Preimage(item)", "Queue(session, std::move(event))")
 ordered(archive_cpp, "void StartSession", "LogIncident", "crl::on_main",
         "SessionLease(live) != route", "PublishIncident(live")
 ordered(archive_cpp, "void Logout", "writer->logout", "CloseViews", "Accounts.erase")

@@ -76,6 +76,13 @@ number deferred per drain as `baseline_deferred`. If a live observation
 cannot fit even after reclaiming replayable space, `text_queue_full` can
 trigger the incomplete-history warning.
 
+When a non-channel delete arrives, Desktop looks up the message in memory
+before removing it from the chat. This can preserve its text and formatting
+even if the archive has no version yet. If the message is absent from memory,
+the archive tries its saved non-channel index. Unresolved deletes still
+appear in the full diagnostics export. The Recent diagnostics view omits
+those entries so they leave room for actionable reports.
+
 ### Whole files and space limits
 
 A whole-file completion must match the admitted account generation, message

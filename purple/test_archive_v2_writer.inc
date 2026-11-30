@@ -712,6 +712,21 @@ void CutoverDeleteResolution() {
 	CHECK(store.history(one.identity, 0, 1)->status == MessageStatus::Deleted);
 	CHECK(store.history(channel.identity, 0, 1)->status == MessageStatus::Live);
 	CHECK(store.history(two.identity, 0, 1)->status == MessageStatus::Live);
+
+	const auto loaded = CapturedEvent{
+		.storeId = store.id(),
+		.identity = { { PeerTokenKind::Chat, 42 }, one.identity.message + 1 },
+		.kind = ChatClass::Group,
+		.event = Observation::Delete,
+		.eventId = "delete/loaded",
+		.preimage = "synthetic text from memory",
+		.observedAt = one.observedAt,
+	};
+	CHECK(!store.body(loaded.identity, 1));
+	CHECK(store.capture(loaded).committed);
+	const auto saved = store.history(loaded.identity, 0, 1);
+	CHECK(saved && saved->status == MessageStatus::Deleted && !saved->missingPreimage
+		&& saved->rows.size() == 1 && saved->rows.front().value.body == loaded.preimage);
 }
 
 }

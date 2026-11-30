@@ -251,7 +251,10 @@ QString Journal::copy(QStringView scope, QStringView notice) {
 	auto recent = QStringList();
 	for (auto i = lines.rbegin(); i != lines.rend() && recent.size() < kNoticeLines; ++i) {
 		const auto stampEnd = i->indexOf(u' ');
-		if (stampEnd >= 0 && QStringView(*i).mid(stampEnd).startsWith(marker)) {
+		if (stampEnd < 0) continue;
+		const auto line = QStringView(*i).mid(stampEnd);
+		if (line.startsWith(marker)
+			&& !line.startsWith(u" [Archive] stage=capture reason=delete_unresolved ")) {
 			recent.prepend(*i);
 		}
 	}
