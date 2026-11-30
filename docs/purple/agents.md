@@ -140,6 +140,8 @@ Lessons from coordinating Codex workers through Paseo on this fork:
   device checks hold; P2 findings become follow-ups. Deliver (install the
   desktop build, send the APK) as soon as it lands; delivery needs no extra
   approval.
+- After installing a desktop build into `/Applications`, restart Purple with
+  the idle timer instead of asking the owner to (see the next section).
 - Write each brief as a file the worker reads, with the exact paths, hashes,
   rules and the result file to write. Copy the accident-handling rules into
   every GUI brief, since a runner treats anything unmentioned as a stop.
@@ -178,10 +180,29 @@ Do not use `killall Telegram`, `pkill Telegram`, or any `-f` pattern containing
 "Telegram": the first two match by short name across every client, and `-f`
 additionally matches the shell running the command itself.
 
-Only quit what the current task started. `install.sh` replaces the bundle at
-`/Applications`, so it does need the fork closed - ask the user to quit it, or
-quit it by bundle id if they have said you may. Never quit a client you did not
+Only quit what the current task started. Never quit a client you did not
 launch on the assumption that it is "probably the fork".
+
+### Restarting the installed fork after an install
+
+The owner's standing rule: after replacing `/Applications/Purple Telegram.app`,
+restart the running fork on an idle timer, on every Mac you installed to, and do
+not ask the owner to restart it. Start the timer detached in the same step as the
+install:
+
+```bash
+nohup purple/restart_when_idle.sh >/tmp/purple-restart.log 2>&1 </dev/null &
+# on scion, copy the script over first and run it the same way through ssh
+```
+
+The script records the PIDs running the `/Applications` executable (never a
+stage or another Telegram client), waits until macOS reports 15 minutes without
+keyboard or mouse input (`HIDIdleTime`; pass another number of minutes as its
+argument), quits those PIDs through `NSRunningApplication.terminate` (the same
+graceful quit the Dock sends, with no Automation prompt), and reopens the
+`/Applications` bundle by path. It exits without acting when Purple is not
+running or the owner restarts it first, and leaves Purple running if it does not
+quit within 60 seconds. Read its log afterwards and report the result.
 
 ## The Purple fork
 

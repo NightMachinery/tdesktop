@@ -205,6 +205,11 @@ entry to make a clean succeed.
 
 For Purple macOS build and install rules, read docs/purple/agents.md.
 
+After installing a Purple build into `/Applications`, never ask the owner to
+restart it: run `purple/restart_when_idle.sh` detached on that Mac, which waits
+until the Mac has been idle for 15 minutes and then restarts Purple. Details in
+docs/purple/agents.md.
+
 ### Linux
 - Build dependencies in `../Libraries`
 - Set `QT` environment variable if needed
