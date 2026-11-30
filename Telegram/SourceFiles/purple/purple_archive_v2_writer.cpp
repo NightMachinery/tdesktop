@@ -12,8 +12,8 @@
 namespace Purple::ArchiveV2 {
 namespace {
 
-constexpr auto kEvents = size_t(256);
-constexpr auto kBytes = int64(4 * 1024 * 1024);
+constexpr auto kEvents = size_t(2048);
+constexpr auto kBytes = int64(16 * 1024 * 1024);
 
 int64 Weight(const CapturedEvent &event) {
 	auto bytes = int64(sizeof(CapturedEvent)) + event.storeId.size() + event.eventId.size()
@@ -40,6 +40,7 @@ struct Writer::State {
 	std::shared_ptr<BlobInput> writing;
 	int64 bytes = 0;
 	uint64_t dropped = 0;
+	uint64_t deferred = 0;
 	bool stopped = false;
 	bool finished = false;
 	std::optional<std::chrono::steady_clock::time_point> quitDeadline;
@@ -69,13 +70,38 @@ StoreEffect Writer::post(CapturedEvent event) {
 		const auto last = std::get_if<CapturedEvent>(&_state->jobs.back());
 		if (last && last->event == Observation::Baseline && !last->fillsMissing
 			&& last->storeId == event.storeId && last->identity == event.identity && last->eventId == event.eventId) {
+			last->replayable = last->replayable && event.replayable;
 			return {};
 		}
 	}
 	if (_state->jobs.size() >= kEvents || size > kBytes - _state->bytes) {
-		++_state->dropped;
-		_state->changed.notify_one();
-		return { u"text_queue_full"_q };
+		if (event.replayable) {
+			++_state->deferred;
+			_state->changed.notify_one();
+			return { u"baseline_deferred"_q };
+		}
+		const auto replayable = [](const State::Job &job) {
+			const auto queued = std::get_if<CapturedEvent>(&job);
+			return queued && queued->replayable;
+		};
+		auto available = kBytes - _state->bytes;
+		auto count = uint64_t(0);
+		auto &jobs = _state->jobs;
+		const auto last = std::ranges::find_if(jobs, [&](const State::Job &job) {
+			if (!replayable(job)) return false;
+			available += Weight(std::get<CapturedEvent>(job));
+			++count;
+			return size <= available;
+		});
+		if (last == jobs.end()) {
+			++_state->dropped;
+			_state->changed.notify_one();
+			return { u"text_queue_full"_q };
+		}
+		const auto end = std::next(last);
+		jobs.erase(std::remove_if(jobs.begin(), end, replayable), end);
+		_state->bytes = kBytes - available;
+		_state->deferred += count;
 	}
 	_state->bytes += size;
 	_state->jobs.emplace_back(std::move(event));
@@ -166,12 +192,18 @@ void Writer::run(std::shared_ptr<State> state, StoreOptions options) {
 	const auto drain = [&] {
 		auto events = std::vector<CapturedEvent>();
 		auto query = std::optional<State::Query>();
+		auto dropped = uint64_t(0);
+		auto deferred = uint64_t(0);
 		{
 			const auto lock = std::lock_guard(state->mutex);
-			if (state->stopped || state->jobs.empty()) return false;
-			if (auto task = std::get_if<State::Query>(&state->jobs.front())) {
-				query = std::move(*task);
-				state->jobs.pop_front();
+			if (state->stopped) return;
+			dropped = std::exchange(state->dropped, 0);
+			deferred = std::exchange(state->deferred, 0);
+			if (!state->jobs.empty()) {
+				if (const auto task = std::get_if<State::Query>(&state->jobs.front())) {
+					query = std::move(*task);
+					state->jobs.pop_front();
+				}
 			}
 			while (!query && events.size() != 32 && !state->jobs.empty()) {
 				const auto event = std::get_if<CapturedEvent>(&state->jobs.front());
@@ -182,16 +214,20 @@ void Writer::run(std::shared_ptr<State> state, StoreOptions options) {
 				state->jobs.pop_front();
 			}
 		}
+		if (state->lease->live.load()) {
+			if (dropped) report({ u"text_queue_full"_q, false, IncidentStage::Capture, dropped }, store->id(), IncidentStage::Capture);
+			if (deferred) report({ u"baseline_deferred"_q, false, IncidentStage::Capture, deferred }, store->id(), IncidentStage::Capture);
+		}
 		if (query && (query->generation.isEmpty() || query->generation == store->id())) query->operation(*store);
 		for (auto &effect : store->captureBatch(events)) {
 			if (state->lease->live.load()) report(std::move(effect), store->id(), IncidentStage::Capture);
 		}
-		return query.has_value() || !events.empty();
 	};
 	auto retry = std::chrono::steady_clock::time_point();
 	for (;;) {
 		auto lock = std::unique_lock(state->mutex);
-		const auto hasWork = [&] { return state->stopped || state->quitDeadline || state->dropped || !state->jobs.empty() || !state->blobs.empty(); };
+		const auto hasTextWork = [&] { return state->dropped || state->deferred || !state->jobs.empty(); };
+		const auto hasWork = [&] { return state->stopped || state->quitDeadline || hasTextWork() || !state->blobs.empty(); };
 		const auto now = std::chrono::steady_clock::now();
 		if (!hasWork() && (!store->maintenancePending() || now < retry)) {
 			const auto midnight = std::chrono::seconds(86400
@@ -211,32 +247,27 @@ void Writer::run(std::shared_ptr<State> state, StoreOptions options) {
 		}
 		if (state->quitDeadline && (state->jobs.empty() || std::chrono::steady_clock::now() >= *state->quitDeadline)) return;
 		const auto quitting = state->quitDeadline.has_value();
-		if (state->dropped) {
-			const auto dropped = std::exchange(state->dropped, 0);
+		const auto reset = state->jobs.empty() ? nullptr : std::get_if<ResetReview>(&state->jobs.front());
+		if (reset) {
+			const auto review = *reset;
+			state->jobs.pop_front();
 			lock.unlock();
-			report({ u"text_queue_full"_q, false, IncidentStage::Capture, dropped }, store->id(), IncidentStage::Capture);
-		} else if (!state->jobs.empty()) {
-			if (const auto expected = std::get_if<ResetReview>(&state->jobs.front())) {
-				const auto review = *expected;
-				state->jobs.pop_front();
-				lock.unlock();
-				auto effect = store->reset(review);
-				const auto id = store->id();
-				if (effect.committed || !state->lease->live.load()) {
-					const auto logout = [&] {
-						const auto guard = std::lock_guard(state->mutex);
-						return state->logout;
-					}();
-					if (logout) effect = store->logout({});
-					store.reset();
-					report(std::move(effect), id, IncidentStage::Cleanup);
-					return;
-				}
+			auto effect = store->reset(review);
+			const auto id = store->id();
+			if (effect.committed || !state->lease->live.load()) {
+				const auto logout = [&] {
+					const auto guard = std::lock_guard(state->mutex);
+					return state->logout;
+				}();
+				if (logout) effect = store->logout({});
+				store.reset();
 				report(std::move(effect), id, IncidentStage::Cleanup);
-			} else {
-				lock.unlock();
-				drain();
+				return;
 			}
+			report(std::move(effect), id, IncidentStage::Cleanup);
+		} else if (hasTextWork()) {
+			lock.unlock();
+			drain();
 		} else if (!state->blobs.empty()) {
 			auto blob = state->writing = std::move(state->blobs.front());
 			state->blobs.pop_front();

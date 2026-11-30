@@ -43,7 +43,7 @@ public:
 		}
 		for (const auto detail : { u"policy_description_only", u"policy_invalid", u"over_file_limit", u"over_allowance",
 				u"no_source", u"expired", u"transfer_failed", u"copy_incomplete", u"scope_retired",
-				u"delete_unresolved", u"media_queue_full", u"pointer_changed", u"reset_review_stale" }) {
+				u"delete_unresolved", u"baseline_deferred", u"media_queue_full", u"pointer_changed", u"reset_review_stale" }) {
 			if (reason == detail) return { detail };
 		}
 		if (stage == IncidentStage::Cleanup && reason.startsWith(u"discard-") && reason.size() < 80

@@ -66,6 +66,16 @@ generation also proves it can unwrap that generation against its own login.
 Recovery resumes deletion for the directory identity recorded by the pointer.
 Normal quit drains pending text for up to 220 ms through the event loop.
 
+Each account's writer queue holds up to 2,048 jobs and 16 MiB of captured
+text and metadata. Baselines observed while loading history can be captured
+again when the same messages are loaded. At capacity, the writer defers those
+baselines. It makes room for arrivals, sent metadata, edits, deletions,
+expiries and consumes by evicting the oldest replayable baselines. Surviving jobs retain their
+order. Diagnostics reports the
+number deferred per drain as `baseline_deferred`. If a live observation
+cannot fit even after reclaiming replayable space, `text_queue_full` can
+trigger the incomplete-history warning.
+
 ### Whole files and space limits
 
 A whole-file completion must match the admitted account generation, message

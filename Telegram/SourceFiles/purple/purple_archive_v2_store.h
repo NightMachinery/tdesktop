@@ -66,6 +66,7 @@ struct CapturedEvent {
 	QByteArray preimage;
 	int64 observedAt = 0;
 	bool fillsMissing = false;
+	bool replayable = false;
 	std::vector<Attachment> attachments;
 };
 

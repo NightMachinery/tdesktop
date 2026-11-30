@@ -83,6 +83,7 @@ void Accept(not_null<Main::Session*> session, const MTPDmessage &data, Observati
 	const auto peer = peerFromMTP(data.vpeer_id());
 	const auto msg = MsgId(data.vid().v);
 	auto captured = Event(peer, msg, event, std::move(token), session->data().peerLoaded(peer));
+	captured.replayable = event == Observation::Baseline && !arrival;
 	CaptureArchiveBody(session.get(), data, captured);
 	if (event == Observation::Edit) captured.preimage = Preimage(session->data().message(peer, msg));
 	const auto request = arrival && !captured.attachments.empty() && !captured.attachments.front().timed;

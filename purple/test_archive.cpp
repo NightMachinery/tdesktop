@@ -118,6 +118,7 @@ int main(int argc, char** argv) {
 	V2Fixtures::LogoutAtResetDelivery();
 	V2Fixtures::ActiveDirectorySubstitution();
 	V2Fixtures::QueueCancellation();
+	V2Fixtures::QueuePriority();
 	V2Fixtures::CutoverCredentialsAndQuit();
 	V2Fixtures::CutoverDeleteResolution();
 	V2Fixtures::MediaGate();

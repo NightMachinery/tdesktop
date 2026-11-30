@@ -342,6 +342,8 @@ void ConfirmedPagesAndNoticeDeduplication() {
 	CHECK(attention.observe(Stage::Startup, {}, false).reason.isEmpty());
 	CHECK(attention.observe(Stage::WholeFile, u"disk_full", false).warning == Warn::None);
 	CHECK(attention.observe(Stage::Cleanup, u"cleanup_pending", false).warning == Warn::None);
+	const auto deferred = attention.observe(Stage::Capture, u"baseline_deferred", false);
+	CHECK(deferred.reason == u"baseline_deferred" && deferred.warning == Warn::None);
 	CHECK(attention.observe(Stage::Capture, u"text_queue_full", false).warning == Warn::MessageLost);
 	CHECK(attention.observe(Stage::Capture, u"text_write_failed", false).warning == Warn::None);
 	CHECK(attention.observe(Stage::Capture, u"disk_full", false).warning == Warn::CapturePaused);

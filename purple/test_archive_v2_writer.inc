@@ -543,7 +543,7 @@ void QueueCancellation() {
 	CHECK(!writer.saving(item, 2, 1) && !writer.saving(item, 3, 0));
 	CHECK(writer.post(Sample(id, "coalesced")));
 	CHECK(writer.post(Sample(id, "coalesced")));
-	for (auto i = 0; i != 255; ++i) CHECK(writer.post(Sample(id, QByteArray::number(i))));
+	for (auto i = 0; i != 2047; ++i) CHECK(writer.post(Sample(id, QByteArray::number(i))));
 	CHECK(writer.post(Sample(id, "overflow")).reason == u"text_queue_full"_q);
 	writer.logout(id);
 	CHECK(!lease->live.load() && !writer.saving(item, 3, 1));
@@ -555,6 +555,78 @@ void QueueCancellation() {
 		CHECK(result.committed && state->reports.load() == 2);
 	}
 	CHECK(!QFileInfo::exists(ActivePath(Options(temp.path()), id)));
+}
+
+void QueuePriority() {
+	Section = "v2 replayable history yields to live observations at the queue limit";
+	using namespace std::chrono_literals;
+	struct State {
+		QTemporaryDir temp;
+		std::promise<QByteArray> opened;
+		std::promise<void> release;
+		std::atomic<uint64_t> deferred = 0;
+		std::atomic<int> deferralReports = 0;
+		std::atomic<int> lossReports = 0;
+	};
+	const auto state = std::make_shared<State>();
+	auto opened = state->opened.get_future();
+	const auto release = state->release.get_future().share();
+	auto writer = Writer(Options(state->temp.path()), [state, release](StoreEffect effect, QByteArray id) {
+		if (effect.stage == IncidentStage::Startup) {
+			state->opened.set_value(effect ? std::move(id) : QByteArray());
+			release.wait();
+		} else if (effect.reason == u"baseline_deferred"_q) {
+			state->deferred += effect.count;
+			++state->deferralReports;
+		} else if (effect.reason == u"text_queue_full"_q) {
+			++state->lossReports;
+		}
+	});
+	const auto unblock = gsl::finally([&] {
+		if (release.wait_for(0s) != std::future_status::ready) state->release.set_value();
+	});
+	const auto ready = opened.wait_for(10s) == std::future_status::ready;
+	CHECK(ready);
+	if (!ready) return;
+	const auto id = opened.get();
+	CHECK(id.size() == 16);
+	auto promoted = Sample(id);
+	promoted.replayable = true;
+	CHECK(writer.post(promoted));
+	promoted.replayable = false;
+	CHECK(writer.post(promoted));
+	auto oldest = promoted;
+	oldest.identity.message++;
+	oldest.replayable = true;
+	CHECK(writer.post(oldest));
+	auto newer = oldest;
+	newer.identity.message++;
+	CHECK(writer.post(newer));
+	auto rejected = newer;
+	rejected.identity.message++;
+	auto deletion = Sample(id, "delete", {});
+	deletion.identity.message = rejected.identity.message + 1;
+	deletion.event = Observation::Delete;
+	deletion.preimage = "synthetic delete preimage";
+	for (auto i = 0; i != 2045; ++i) {
+		CHECK(writer.post(Sample(id, QByteArray::number(i))));
+	}
+	CHECK(writer.post(rejected).reason == u"baseline_deferred"_q);
+	CHECK(writer.post(deletion));
+	const auto deadline = std::chrono::steady_clock::now() + 10s;
+	CHECK(writer.drainUntil(deadline));
+	state->release.set_value();
+	while (writer.drainUntil(deadline)) std::this_thread::sleep_for(2ms);
+	const auto finished = std::chrono::steady_clock::now() < deadline;
+	CHECK(finished);
+	if (!finished) return;
+	CHECK(state->deferred == 2 && state->deferralReports == 1 && state->lossReports == 0);
+	auto store = V2Store(Options(state->temp.path()));
+	CHECK(store.open());
+	CHECK(!store.body(oldest.identity, 1) && !store.body(rejected.identity, 1));
+	CHECK(store.body(promoted.identity, 1) && store.body(newer.identity, 1));
+	const auto saved = store.history(deletion.identity, 0, 1);
+	CHECK(saved && saved->status == MessageStatus::Deleted);
 }
 
 
