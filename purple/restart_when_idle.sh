@@ -23,7 +23,7 @@ purple_pids() {
 
 idle_seconds() {
 	/usr/sbin/ioreg -c IOHIDSystem \
-		| /usr/bin/awk '/HIDIdleTime/ { print int($NF / 1000000000); exit }'
+		| /usr/bin/awk '/HIDIdleTime/ && !seen { print int($NF / 1000000000); seen = 1 }'
 }
 
 stamp() { /bin/date '+%F %T'; }
