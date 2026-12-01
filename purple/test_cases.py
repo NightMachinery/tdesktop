@@ -256,6 +256,15 @@ CASES = {
         'libraries': ['Telegram/libpurple_edn.a'],
         'frameworks': ['QtCore', 'QtGui'],
     },
+    'copy-html': {
+        'program': 'copy_html_cases.cpp',
+        'units': ['purple/purple_clipboard_html.cpp'],
+        'objects': ['Telegram/lib_crl/CMakeFiles/lib_crl.dir/crl/dispatch/crl_dispatch_async.cpp.o'],
+        'build_libraries': ['libcrypto.a', 'libxxhash.dylib'],
+        'libraries': ['Telegram/lib_ui/liblib_ui.a', 'Telegram/lib_base/liblib_base.a'],
+        'frameworks': ['QtCore', 'QtGui', 'QtWidgets', 'QtSvg', 'Foundation', 'AppKit', 'Metal'],
+        'link': ['-lobjc'],
+    },
     'copy-article': {
         # The real ordinary formatter and article writer over the real RichPage
         # model, lib_ui text and the IV inline-object and link codecs.

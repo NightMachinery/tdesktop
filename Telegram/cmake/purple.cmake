@@ -106,6 +106,8 @@ PRIVATE
     purple/purple_markdown_current.h
     purple/purple_markdown_source.cpp
     purple/purple_markdown_source.h
+    purple/purple_clipboard_html.cpp
+    purple/purple_clipboard_html.h
     purple/purple_copy.cpp
     purple/purple_copy.h
     purple/purple_copy_messages.cpp

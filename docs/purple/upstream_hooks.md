@@ -1497,6 +1497,13 @@ for the closed grammar, strict wire and explicit remaining qualification gates.
 
 ## Unrestricted copying and Markdown export
 
+`iv/iv_rich_message_html_export.cpp` uses `Purple::SetMessageClipboard()`
+when ordinary message or selection copy has no native rich blocks.
+`history/history_inner_widget.cpp` and
+`history/view/history_view_context_menu.cpp` use the same call for grouped
+media captions. It applies the configured HTML formatting to the existing MIME
+data. See [Copying messages as HTML and Markdown](copy_markdown.md).
+
 `history/view/history_view_context_menu.cpp` adds two Purple menu calls beside
 existing Copy actions. `history/view/history_view_list_widget.cpp` delegates
 copy/media/selection restrictions to Purple policy with early returns; forwarding

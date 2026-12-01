@@ -1,4 +1,17 @@
-# Copy as Markdown
+# Copying messages as HTML and Markdown
+
+Normal Copy puts formatted HTML on the clipboard, including leading and
+repeated spaces. Tabs outside preformatted blocks use four-column tab stops.
+
+By default, the HTML recognizes typed lists, headings, quotes, fenced code,
+and rules. List indentation controls nesting, and blank lines separate
+paragraphs. Existing Telegram formatting is retained inside these blocks.
+Set `[copy] markdown_structure_p = false` in the app-wide settings, or turn
+off **Copy → Markdown structure** in the settings editor, to keep those
+markers literal. Both modes retain the ordinary plain-text and Telegram
+clipboard formats.
+
+## Copy as Markdown
 
 Message context menus offer Copy as Markdown beside Copy, including captions,
 albums and selected text/messages. Ordinary content uses the existing rich-text

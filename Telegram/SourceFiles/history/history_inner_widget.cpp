@@ -4264,7 +4264,7 @@ void HistoryInner::copyContextText(FullMsgId itemId) {
 	if (const auto item = session().data().message(itemId)) {
 		if (!showCopyRestriction(item)) {
 			if (const auto group = session().data().groups().find(item)) {
-				TextUtilities::SetClipboardText(HistoryGroupText(group));
+				Purple::SetMessageClipboard(HistoryGroupText(group));
 			} else {
 				Iv::SetRichBlocksClipboard(
 					HistoryItemText(item),

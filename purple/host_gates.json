@@ -17,6 +17,7 @@
       "delete-mine": "Telegram/SourceFiles/purple/tests/delete_mine_cases.cpp",
       "chat-palette": "Telegram/SourceFiles/purple/tests/chat_palette_cases.cpp",
       "sync-merge": "Telegram/SourceFiles/purple/tests/sync_merge_cases.cpp",
+      "copy-html": "Telegram/SourceFiles/purple/tests/copy_html_cases.cpp",
       "copy-article": "Telegram/SourceFiles/purple/tests/copy_article_cases.cpp",
       "peek-file": "Telegram/SourceFiles/purple/tests/peek_file_cases.cpp",
       "peek-admission": "Telegram/SourceFiles/purple/tests/peek_admission_cases.cpp",
@@ -542,6 +543,22 @@
       ],
       "fixtures": [
         "Telegram/SourceFiles/purple/tests/emoji_export_shutdown_cases.cpp"
+      ]
+    },
+    {
+      "name": "cases-copy-html",
+      "driver": "purple/test_cases.py",
+      "compiles": true,
+      "args": [
+        "--build-dir",
+        "{build}",
+        "--output-dir",
+        "{out}",
+        "--case",
+        "copy-html"
+      ],
+      "fixtures": [
+        "Telegram/SourceFiles/purple/tests/copy_html_cases.cpp"
       ]
     },
     {

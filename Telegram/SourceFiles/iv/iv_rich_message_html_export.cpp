@@ -6,6 +6,8 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "iv/iv_rich_message_html_export.h"
+
+#include "purple/purple_copy.h"
 #include "purple/purple_user_control.h"
 
 #include "base/base_file_utilities.h"
@@ -1542,7 +1544,7 @@ void SetRichBlocksClipboard(
 		RichPageBlocksSlice slice,
 		Main::Session *session) {
 	if (slice.empty()) {
-		TextUtilities::SetClipboardText(text);
+		Purple::SetMessageClipboard(text);
 		return;
 	}
 	const auto html = RichBlocksClipboardHtml(slice, session);

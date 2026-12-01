@@ -1,5 +1,8 @@
 #include "purple/purple_copy.h"
 
+#include "purple/purple_clipboard_html.h"
+#include "purple/purple_config.h"
+
 #include "data/data_groups.h"
 #include "data/data_session.h"
 #include "history/view/history_view_list_widget.h"
@@ -12,6 +15,8 @@
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/popup_menu.h"
 
+#include <QtCore/QMimeData>
+#include <QtGui/QGuiApplication>
 #include <QtGui/QTextDocument>
 
 #include "styles/style_menu_icons.h"
@@ -22,6 +27,12 @@ namespace {
 MarkdownCopyToken CurrentMarkdownCopy;
 
 } // namespace
+
+void SetMessageClipboard(const TextForMimeData &text) {
+	if (auto data = MessageClipboardMimeData(text, ActiveSettings().copyMarkdownStructure)) {
+		QGuiApplication::clipboard()->setMimeData(data.release());
+	}
+}
 
 MarkdownCopyToken BeginMarkdownCopy() {
 	CurrentMarkdownCopy = std::make_shared<MarkdownCopyOperation>();

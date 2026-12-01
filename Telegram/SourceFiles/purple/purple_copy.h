@@ -12,6 +12,8 @@ namespace HistoryView { class ListWidget; }
 
 namespace Purple {
 
+void SetMessageClipboard(const TextForMimeData &text);
+
 [[nodiscard]] inline bool CopyRestrictionsDisabled() {
 	return true;
 }

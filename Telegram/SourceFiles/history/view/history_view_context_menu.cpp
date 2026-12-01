@@ -1911,7 +1911,7 @@ void FillContextMenuItems(
 						if (!list->showCopyRestriction(item)) {
 							if (asGroup) {
 								if (const auto group = owner->groups().find(item)) {
-									TextUtilities::SetClipboardText(HistoryGroupText(group));
+									Purple::SetMessageClipboard(HistoryGroupText(group));
 									return;
 								}
 							}
