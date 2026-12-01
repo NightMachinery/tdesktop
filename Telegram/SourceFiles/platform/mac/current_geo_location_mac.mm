@@ -50,6 +50,14 @@ BOOL _allowPrompt;
 BOOL _once;
 BOOL _requestedAuthorization;
 BOOL _requestedLocation;
+BOOL _updatingLocation;
+}
+
+- (void) armTimeout {
+	[_timeout invalidate];
+	_timeout = [NSTimer timerWithTimeInterval:kWeatherLocationTimeoutSeconds
+		target:self selector:@selector(timedOut:) userInfo:nil repeats:NO];
+	[[NSRunLoop mainRunLoop] addTimer:_timeout forMode:NSRunLoopCommonModes];
 }
 
 - (void) finish:(Core::GeoLocation)result {
@@ -105,6 +113,8 @@ BOOL _requestedLocation;
 		if (_once) {
 			if (!_requestedLocation) {
 				_requestedLocation = YES;
+				// Time spent on the permission prompt does not count.
+				[self armTimeout];
 				[_manager requestLocation];
 			}
 		} else {
@@ -126,9 +136,7 @@ BOOL _requestedLocation;
 		_manager = [[CLLocationManager alloc] init];
 		_manager.desiredAccuracy = kCLLocationAccuracyThreeKilometers;
 		if (_once) {
-			_timeout = [NSTimer timerWithTimeInterval:kWeatherLocationTimeoutSeconds
-				target:self selector:@selector(timedOut:) userInfo:nil repeats:NO];
-			[[NSRunLoop mainRunLoop] addTimer:_timeout forMode:NSRunLoopCommonModes];
+			[self armTimeout];
 		}
 		_manager.delegate = self;
 		if ([CLLocationManager locationServicesEnabled]) {
@@ -159,8 +167,14 @@ BOOL _requestedLocation;
 	if (_once) {
 		LOG(("Purple Weather: Core Location error %1").arg(qlonglong(error.code)));
 	}
-	if (_once || error.code != kCLErrorLocationUnknown) {
+	if (error.code != kCLErrorLocationUnknown) {
 		[self fail];
+	} else if (_once && !_updatingLocation) {
+		// No fix yet, typically right after permission is granted.
+		// requestLocation gives up here, so keep updating until the
+		// first fix or the timeout.
+		_updatingLocation = YES;
+		[_manager startUpdatingLocation];
 	}
 }
 
