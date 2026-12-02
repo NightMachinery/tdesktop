@@ -36,18 +36,22 @@ weather**. With no saved choice, the source is approximate current location.
 An explicit Off, including a saved blank city from the original weather
 setting, or a previously configured town is preserved. Purple requests
 system location when the cover is visible and needs a forecast. If the
-system lookup fails, Purple uses [Free IP API](https://freeipapi.com/) to
-estimate the location from the request's public IP address. On macOS,
-this requires location permission and enabled Location Services. If you
-use a VPN or proxy, the estimate can be for the exit's city. Purple keeps
-only a cell rounded to 0.1 degrees in memory, refreshes it at most once
-every six hours after a successful lookup, and replaces it when a system
-fix arrives. The forecast status marks an IP estimate as approximate.
+system lookup has no fix, Purple uses [Free IP API](https://freeipapi.com/)
+to estimate the location from the request's public IP address. On macOS,
+this requires location permission and enabled Location Services. The IP
+lookup can start when Core Location first reports that it has no fix,
+while Core Location continues looking. A VPN or proxy can give the exit's
+city. Purple keeps only a cell rounded to 0.1 degrees in memory,
+refreshes it at most once every six hours after a successful lookup, and
+replaces it when a system fix arrives. The forecast status marks an IP
+estimate as approximate.
 If Purple has no forecast, the cover shows a short reason beside the clocks
 in the current-conditions slot. It distinguishes location access problems, town
 lookup failures, connection and proxy errors, and forecast errors. Loading
-only appears after three seconds. With weather Off, the cover shows no
-weather status. **Settings → Purple → Privacy screen weather** shows the
+appears after three seconds during the initial forecast wait. It appears
+immediately when system location has no fix and an IP lookup is pending.
+With weather Off, the cover shows no weather status.
+**Settings → Purple → Privacy screen weather** shows the
 location status and offers town or postal-code search. Full covers show a
 timeline of up to 24 hours and a shared-scale range for each of the next three days.
 Narrow or short covers use up to 12 hours. Short covers omit the daily band

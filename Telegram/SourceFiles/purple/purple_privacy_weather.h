@@ -46,6 +46,7 @@ enum class UnavailableReason {
 		bool enabled,
 		bool hasSnapshot,
 		std::optional<LocationAccess> location,
+		bool ipFallbackPending,
 		std::optional<UnavailableReason> failure,
 		qint64 elapsed) {
 	using Reason = UnavailableReason;
@@ -58,7 +59,8 @@ enum class UnavailableReason {
 		case LocationAccess::Restricted: return Reason::LocationRestricted;
 		case LocationAccess::Disabled: return Reason::LocationDisabled;
 		case LocationAccess::NotDetermined: return Reason::LocationPermissionNeeded;
-		case LocationAccess::Unavailable: return Reason::LocationUnavailable;
+		case LocationAccess::Unavailable:
+			return ipFallbackPending ? Reason::Loading : Reason::LocationUnavailable;
 		case LocationAccess::Authorized: break;
 		}
 	}
@@ -72,6 +74,12 @@ struct GeoPoint {
 	double longitude = 0.0;
 	QString displayName;
 };
+
+[[nodiscard]] inline bool CanStartIpFallbackEarly(
+		LocationAccess access,
+		bool hasSystemCell) {
+	return access == LocationAccess::Authorized && !hasSystemCell;
+}
 
 struct CurrentLocation {
 	std::optional<GeoPoint> system;
@@ -87,6 +95,10 @@ struct CurrentLocation {
 
 	[[nodiscard]] bool canLookupIp(qint64 now) const {
 		return !system && allowIp && now >= _nextIpAttempt;
+	}
+
+	[[nodiscard]] bool ipFallbackPending(bool lookupInFlight) const {
+		return allowIp && !cell() && (lookupInFlight || !_ipFailures);
 	}
 
 	void ipLookupFinished(std::optional<GeoPoint> cell, qint64 now) {
@@ -109,12 +121,15 @@ private:
 
 [[nodiscard]] inline QString LocationStatusText(
 		std::optional<LocationAccess> issue,
-		bool usingIp) {
+		bool usingIp,
+		bool ipFallbackPending) {
 	if (usingIp) {
 		return QStringLiteral("System location is unavailable; using an "
 			"approximate location from your IP address.");
 	} else if (!issue) {
 		return {};
+	} else if (*issue == LocationAccess::Unavailable && ipFallbackPending) {
+		return QStringLiteral("Finding your approximate location…");
 	}
 	const auto reason = [&] {
 		switch (*issue) {

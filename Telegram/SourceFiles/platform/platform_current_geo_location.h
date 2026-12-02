@@ -26,7 +26,8 @@ void ResolveCurrentExactLocation(Fn<void(Core::GeoLocation)> callback);
 -> Purple::PrivacyWeather::LocationAccess;
 void ResolveCurrentWeatherLocation(
 	bool allowPrompt,
-	Fn<void(Core::GeoLocation)> callback);
+	Fn<void(Core::GeoLocation)> callback,
+	Fn<void()> noFix);
 void ResolveWeatherAddress(
 	const QString &address,
 	Fn<void(Core::GeoLocation)> callback);

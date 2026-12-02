@@ -364,12 +364,14 @@ on the modal status line and cheatsheet footer.
   - **Weather.** The cover shows current conditions beside the clocks and a
     24-hour temperature and precipitation timeline above the next three days.
     Narrow or short covers show up to 12 hours. Current location is the default.
-    When a system lookup fails, Purple can estimate the area through Free IP API,
-    which receives the request's public IP. A VPN or proxy can give the exit's
+    When a system lookup has no fix, Purple can estimate the area through Free IP API,
+    which receives the request's public IP. On macOS the IP lookup can run
+    while the system keeps looking. A VPN or proxy can give the exit's
     city. The forecast status marks this estimate as approximate. See the
     [location and permission details](config.md#privacy-cover). If a forecast
     is missing, the current-conditions slot shows a short reason. Loading
-    appears after three seconds. Weather Off leaves the cover free of
+    appears after three seconds during the initial forecast wait, and immediately
+    while the IP lookup is pending. Weather Off leaves the cover free of
     weather status. **Settings → Purple → Privacy screen weather** shows
     location status and lets you choose a town or postal code, look up a street
     address with Apple on macOS, or turn weather off. Weather source and

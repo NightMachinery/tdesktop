@@ -249,7 +249,10 @@ public:
 
 	[[nodiscard]] QString locationStatusText() const {
 		return (WeatherSource() == "current")
-			? PrivacyWeather::LocationStatusText(_locationIssue, _location.usingIp())
+			? PrivacyWeather::LocationStatusText(
+				_locationIssue,
+				_location.usingIp(),
+				_location.ipFallbackPending(_ipLookup != nullptr))
 			: QString();
 	}
 
@@ -268,6 +271,7 @@ public:
 				enabled,
 				hasSnapshot,
 				_location.cell() ? std::nullopt : _locationIssue,
+				_location.ipFallbackPending(_ipLookup != nullptr),
 				_failure,
 				elapsed));
 		}
@@ -408,7 +412,20 @@ public:
 			ensureFresh();
 		};
 #ifdef Q_OS_MAC
-		Platform::ResolveCurrentWeatherLocation(allowPrompt, done);
+		const auto noFix = [=] {
+			if (generation != _generation
+				|| !_locating
+				|| !PrivacyWeather::CanStartIpFallbackEarly(
+					Platform::CurrentWeatherLocationAccess(),
+					_location.system.has_value())) {
+				return;
+			}
+			setSystemLocation(std::nullopt, true);
+			_locationIssue = LocationAccess::Unavailable;
+			WeatherChanges.fire({});
+			ensureFresh();
+		};
+		Platform::ResolveCurrentWeatherLocation(allowPrompt, done, noFix);
 #else // Q_OS_MAC
 		Platform::ResolveCurrentExactLocation(done);
 #endif // Q_OS_MAC
@@ -557,12 +574,13 @@ private:
 			}
 			if (currentLocationKey() != previous) {
 				clearForecast();
-				WeatherChanges.fire({});
 			}
+			WeatherChanges.fire({});
 			if (cell) {
 				ensureFresh();
 			}
 		});
+		WeatherChanges.fire({});
 	}
 
 	void resolveLegacyPlace() {

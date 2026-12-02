@@ -33,7 +33,7 @@ static_assert(kCLAuthorizationStatusAuthorizedAlways == 3);
 @interface LocationDelegate : NSObject<CLLocationManagerDelegate>
 
 - (id) initWithCallback:(Fn<void(Core::GeoLocation)>)callback
-	allowPrompt:(BOOL)allowPrompt once:(BOOL)once;
+	allowPrompt:(BOOL)allowPrompt once:(BOOL)once noFix:(Fn<void()>)noFix;
 - (void) locationManager:(CLLocationManager *)manager didUpdateLocations:(NSArray<CLLocation *> *)locations;
 - (void) locationManager:(CLLocationManager *)manager didFailWithError:(NSError *)error;
 - (void) locationManager:(CLLocationManager *) manager didChangeAuthorizationStatus:(CLAuthorizationStatus) status;
@@ -46,6 +46,7 @@ static_assert(kCLAuthorizationStatusAuthorizedAlways == 3);
 CLLocationManager *_manager;
 NSTimer *_timeout;
 Fn<void(Core::GeoLocation)> _callback;
+Fn<void()> _noFix;
 BOOL _allowPrompt;
 BOOL _once;
 BOOL _requestedAuthorization;
@@ -128,11 +129,12 @@ BOOL _updatingLocation;
 }
 
 - (id) initWithCallback:(Fn<void(Core::GeoLocation)>)callback
-		allowPrompt:(BOOL)allowPrompt once:(BOOL)once {
+		allowPrompt:(BOOL)allowPrompt once:(BOOL)once noFix:(Fn<void()>)noFix {
 	if (self = [super init]) {
 		_allowPrompt = allowPrompt;
 		_once = once;
 		_callback = std::move(callback);
+		_noFix = std::move(noFix);
 		_manager = [[CLLocationManager alloc] init];
 		_manager.desiredAccuracy = kCLLocationAccuracyThreeKilometers;
 		if (_once) {
@@ -174,7 +176,11 @@ BOOL _updatingLocation;
 		// requestLocation gives up here, so keep updating until the
 		// first fix or the timeout.
 		_updatingLocation = YES;
+		const auto noFix = std::move(_noFix);
 		[_manager startUpdatingLocation];
+		if (noFix) {
+			noFix();
+		}
 	}
 }
 
@@ -200,7 +206,7 @@ namespace Platform {
 
 void ResolveCurrentExactLocation(Fn<void(Core::GeoLocation)> callback) {
 	[[LocationDelegate alloc] initWithCallback:std::move(callback)
-		allowPrompt:YES once:NO];
+		allowPrompt:YES once:NO noFix:Fn<void()>()];
 }
 
 Purple::PrivacyWeather::LocationAccess CurrentWeatherLocationAccess() {
@@ -221,9 +227,10 @@ Purple::PrivacyWeather::LocationAccess CurrentWeatherLocationAccess() {
 
 void ResolveCurrentWeatherLocation(
 		bool allowPrompt,
-		Fn<void(Core::GeoLocation)> callback) {
+		Fn<void(Core::GeoLocation)> callback,
+		Fn<void()> noFix) {
 	[[LocationDelegate alloc] initWithCallback:std::move(callback)
-		allowPrompt:allowPrompt once:YES];
+		allowPrompt:allowPrompt once:YES noFix:std::move(noFix)];
 }
 
 void ResolveWeatherAddress(

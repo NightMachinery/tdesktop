@@ -813,7 +813,10 @@ ordered(privacy, "void resolveLocation()", "CurrentWeatherLocationAccess()",
         "SurfaceState.mayPromptForLocation()", "access == LocationAccess::NotDetermined",
         "locationDeferred(access)",
         "CanRequestLocation(access, _locationPrompted)", "_locationPrompted |= allowPrompt",
-        "ResolveCurrentWeatherLocation(allowPrompt, done)")
+        "const auto noFix = [=]", "generation != _generation",
+        "CanStartIpFallbackEarly(", "Platform::CurrentWeatherLocationAccess()",
+        "setSystemLocation(std::nullopt, true)", "ensureFresh()",
+        "ResolveCurrentWeatherLocation(allowPrompt, done, noFix)")
 ordered(privacy, "void PrivacyBackdropWidget::showEvent(", "refreshWeatherIfConfigured()")
 assert "refreshWeatherIfConfigured();" not in between(
     privacy, "style::PaletteChanged()", "PrivacyBackdropWidget::~PrivacyBackdropWidget()")
@@ -826,6 +829,9 @@ ordered(mac_location, "const auto access = MacLocationAccess(int(status));",
         "if (_requestedAuthorization)", "_requestedAuthorization = YES",
         "requestWhenInUseAuthorization", "case LocationAccess::Authorized:",
         "_requestedLocation = YES", "requestLocation", "default:", "[self fail]")
+ordered(mac_location, "if (error.code != kCLErrorLocationUnknown)",
+        "else if (_once && !_updatingLocation)", "_updatingLocation = YES",
+        "startUpdatingLocation", "noFix()")
 ordered(mac_location, "- (void) armTimeout", "timerWithTimeInterval:kWeatherLocationTimeoutSeconds",
         "selector:@selector(timedOut:)", "NSRunLoopCommonModes")
 ordered(mac_location, "- (void) timedOut:(NSTimer *)timer", "[self fail]")

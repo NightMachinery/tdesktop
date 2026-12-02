@@ -144,18 +144,26 @@ int main() {
 		for (const auto access : { Access::Authorized, Access::NotDetermined,
 				Access::Denied, Access::Restricted, Access::Disabled, Access::Unavailable }) {
 			Check(!CanFallbackToIp(access, false),
-				"no IP lookup without a completed system attempt");
+				"no IP lookup for a final status without a completed system attempt");
 			Check(CanFallbackToIp(access, true) == (access == Access::Unavailable),
 				"only an eligible location failure allows IP fallback");
+			Check(CanStartIpFallbackEarly(access, false) == (access == Access::Authorized),
+				"only authorized access allows an early IP lookup");
+			Check(!CanStartIpFallbackEarly(access, true),
+				"a cached system fix suppresses the early IP lookup");
 		}
 		const auto start = qint64(1'000'000'000);
 		auto location = CurrentLocation();
-		Check(!location.canLookupIp(start) && !location.cell(),
+		Check(!location.canLookupIp(start) && !location.cell()
+			&& !location.ipFallbackPending(false),
 			"IP lookup waits until system resolution permits it");
 		location.allowIp = CanFallbackToIp(Access::Unavailable, true);
-		Check(location.canLookupIp(start), "first eligible lookup starts immediately");
+		Check(location.canLookupIp(start) && location.ipFallbackPending(false)
+			&& location.ipFallbackPending(true),
+			"first eligible lookup is pending before and during the request");
 		location.ipLookupFinished(ip, start);
-		Check(location.usingIp() && location.cell() && location.cell()->latitude == 51.5,
+		Check(location.usingIp() && location.cell() && location.cell()->latitude == 51.5
+			&& !location.ipFallbackPending(false),
 			"rounded IP cell supplies weather without a system fix");
 		const auto refresh = start + kCurrentLocationInterval;
 		Check(!location.canLookupIp(refresh - 1) && location.canLookupIp(refresh),
@@ -173,7 +181,9 @@ int main() {
 		for (const auto delay : { 60'000, 300'000, 900'000, 900'000 }) {
 			location.ipLookupFinished(std::nullopt, attempt);
 			Check(!location.cell() && !location.canLookupIp(attempt + delay - 1)
-				&& location.canLookupIp(attempt + delay),
+				&& location.canLookupIp(attempt + delay)
+				&& !location.ipFallbackPending(false)
+				&& location.ipFallbackPending(true),
 				"failed IP lookups clear the cell and back off");
 			attempt += delay;
 		}
@@ -182,12 +192,21 @@ int main() {
 		location.ipLookupFinished(std::nullopt, attempt);
 		Check(location.canLookupIp(attempt + 60'000),
 			"successful IP lookup resets the failure backoff");
-		Check(LocationStatusText(Access::Unavailable, true) == QStringLiteral(
+		Check(LocationStatusText(Access::Unavailable, true, false) == QStringLiteral(
 			"System location is unavailable; using an approximate location from your IP address."),
 			"settings disclose the IP fallback");
-		Check(LocationStatusText(Access::Unavailable, false).startsWith(
+		Check(LocationStatusText(Access::Unavailable, false, true) == QStringLiteral(
+			"Finding your approximate location…"),
+			"settings show progress while the IP lookup is pending");
+		Check(LocationStatusText(Access::Unavailable, false, false).startsWith(
 			QStringLiteral("System location is unavailable.")),
 			"settings keep the location failure message after an IP lookup fails");
+		for (const auto access : { Access::Denied, Access::Restricted,
+				Access::Disabled, Access::NotDetermined }) {
+			Check(LocationStatusText(access, false, true)
+				== LocationStatusText(access, false, false),
+				"pending IP fallback leaves permission messages unchanged in settings");
+		}
 		const auto time = QStringLiteral("14:05");
 		Check(ForecastStatusText(time, false, true, true) == QStringLiteral(
 			"Updated 14:05 · approximate location · Open-Meteo"),
@@ -202,27 +221,36 @@ int main() {
 	{
 		using Reason = UnavailableReason;
 		using Access = LocationAccess;
-		const auto missing = [](auto access, auto failure, qint64 elapsed = 0) {
-			return MissingWeatherReason(true, false, access, failure, elapsed);
+		const auto missing = [](
+				auto access,
+				auto failure,
+				qint64 elapsed = 0,
+				bool ipFallbackPending = false) {
+			return MissingWeatherReason(
+				true, false, access, ipFallbackPending, failure, elapsed);
 		};
-		Check(MissingWeatherReason(false, false, Access::Denied, {}, kLoadingDelayMs)
+		Check(MissingWeatherReason(false, false, Access::Denied, false, {}, kLoadingDelayMs)
 			== Reason::Hidden, "weather off suppresses even a known location issue");
-		Check(MissingWeatherReason(true, true, {}, Reason::ProxyFailed, kLoadingDelayMs)
+		Check(MissingWeatherReason(true, true, {}, false, Reason::ProxyFailed, kLoadingDelayMs)
 			== Reason::Hidden, "a cached forecast keeps its update caption during a failure");
 		Check(missing(std::nullopt, std::nullopt, kLoadingDelayMs - 1) == Reason::Hidden,
 			"loading starts with an empty caption");
 		Check(missing(Access::Authorized, std::nullopt, kLoadingDelayMs) == Reason::Loading,
 			"loading caption appears after the grace period");
-		Check(missing(Access::Denied, std::nullopt) == Reason::LocationDenied,
-			"location denied gets its own caption immediately");
-		Check(missing(Access::Restricted, std::nullopt) == Reason::LocationRestricted,
-			"restricted location gets its own caption");
-		Check(missing(Access::Disabled, std::nullopt) == Reason::LocationDisabled,
-			"disabled Location Services gets its own caption");
-		Check(missing(Access::NotDetermined, std::nullopt) == Reason::LocationPermissionNeeded,
-			"unresolved location permission gets its own caption");
+		for (const auto pending : { false, true }) {
+			Check(missing(Access::Denied, std::nullopt, 0, pending) == Reason::LocationDenied,
+				"location denied gets its own caption immediately");
+			Check(missing(Access::Restricted, std::nullopt, 0, pending) == Reason::LocationRestricted,
+				"restricted location gets its own caption");
+			Check(missing(Access::Disabled, std::nullopt, 0, pending) == Reason::LocationDisabled,
+				"disabled Location Services gets its own caption");
+			Check(missing(Access::NotDetermined, std::nullopt, 0, pending)
+				== Reason::LocationPermissionNeeded, "unresolved permission gets its own caption");
+		}
+		Check(missing(Access::Unavailable, Reason::ForecastFailed, 0, true) == Reason::Loading,
+			"pending IP fallback shows loading immediately");
 		Check(missing(Access::Unavailable, Reason::ForecastFailed) == Reason::LocationUnavailable,
-			"unavailable location takes precedence over a previous forecast error");
+			"unavailable location takes precedence when the IP lookup failed or is disabled");
 		for (const auto reason : { Reason::TownLookupFailed, Reason::ConnectionFailed,
 				Reason::ProxyFailed, Reason::ForecastFailed }) {
 			Check(missing(std::nullopt, reason) == reason, "request failure gets its caption immediately");
