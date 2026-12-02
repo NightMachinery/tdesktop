@@ -15,6 +15,7 @@
 
 #include <cmath>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace Purple::PrivacyWeather {
@@ -22,6 +23,7 @@ namespace Purple::PrivacyWeather {
 inline constexpr auto kGenericUserAgent = "ClockWidget/1.0";
 inline constexpr auto kFixedAcceptLanguage = "en-US,en;q=0.9";
 inline constexpr auto kLocationPref = "purple-privacy-weather-location";
+inline constexpr qint64 kCurrentLocationInterval = 6 * 60 * 60 * 1000;
 inline constexpr qint64 kRefreshIntervalMs = 30 * 60 * 1000;
 inline constexpr qint64 kFailureBackoffMs = 15 * 60 * 1000;
 inline constexpr auto kLoadingDelayMs = 3000;
@@ -70,6 +72,80 @@ struct GeoPoint {
 	double longitude = 0.0;
 	QString displayName;
 };
+
+struct CurrentLocation {
+	std::optional<GeoPoint> system;
+	bool allowIp = false;
+
+	[[nodiscard]] const GeoPoint *cell() const {
+		return system ? &*system : usingIp() ? &*_ip : nullptr;
+	}
+
+	[[nodiscard]] bool usingIp() const {
+		return !system && allowIp && _ip.has_value();
+	}
+
+	[[nodiscard]] bool canLookupIp(qint64 now) const {
+		return !system && allowIp && now >= _nextIpAttempt;
+	}
+
+	void ipLookupFinished(std::optional<GeoPoint> cell, qint64 now) {
+		if (cell) {
+			_ip = std::move(cell);
+			_nextIpAttempt = now + kCurrentLocationInterval;
+			_ipFailures = 0;
+		} else {
+			_ip.reset();
+			_nextIpAttempt = now + LocationRetryDelay(_ipFailures++);
+		}
+	}
+
+private:
+	std::optional<GeoPoint> _ip;
+	qint64 _nextIpAttempt = 0;
+	int _ipFailures = 0;
+
+};
+
+[[nodiscard]] inline QString LocationStatusText(
+		std::optional<LocationAccess> issue,
+		bool usingIp) {
+	if (usingIp) {
+		return QStringLiteral("System location is unavailable; using an "
+			"approximate location from your IP address.");
+	} else if (!issue) {
+		return {};
+	}
+	const auto reason = [&] {
+		switch (*issue) {
+		case LocationAccess::Denied:
+			return QStringLiteral("Location permission was denied.");
+		case LocationAccess::Restricted:
+			return QStringLiteral("Location access is restricted.");
+		case LocationAccess::Disabled:
+			return QStringLiteral("Location Services is off.");
+		case LocationAccess::NotDetermined:
+			return QStringLiteral("Location permission is still needed.");
+		default:
+			return QStringLiteral("System location is unavailable.");
+		}
+	}();
+	return reason + QStringLiteral(" You can search for a town or postal code below.");
+}
+
+[[nodiscard]] inline QString ForecastStatusText(
+		const QString &updated,
+		bool failed,
+		bool fresh,
+		bool usingIp) {
+	return (failed
+		? QStringLiteral("Offline · last updated %1").arg(updated)
+		: !fresh
+		? QStringLiteral("Forecast may be outdated · %1").arg(updated)
+		: QStringLiteral("Updated %1").arg(updated))
+		+ (usingIp ? QStringLiteral(" · approximate location") : QString())
+		+ QStringLiteral(" · Open-Meteo");
+}
 
 struct HourlyWeather {
 	QDateTime time;
@@ -185,6 +261,16 @@ struct WeatherSnapshot {
 		.longitude = std::round(longitude * 10.) / 10.,
 		.displayName = {},
 	};
+}
+
+[[nodiscard]] inline std::optional<GeoPoint> ParseIpLocation(
+		const QByteArray &jsonBytes) {
+	const auto fields = QJsonDocument::fromJson(jsonBytes).object();
+	const auto latitude = fields.value(QStringLiteral("latitude"));
+	const auto longitude = fields.value(QStringLiteral("longitude"));
+	return (latitude.isDouble() && longitude.isDouble())
+		? RoundedCell(latitude.toDouble(), longitude.toDouble())
+		: std::nullopt;
 }
 
 [[nodiscard]] inline std::vector<GeoPoint> ParsePlaces(const QByteArray &jsonBytes) {

@@ -363,9 +363,12 @@ on the modal status line and cheatsheet footer.
     calendar date. A label is visible on the cover.
   - **Weather.** The cover shows current conditions beside the clocks and a
     24-hour temperature and precipitation timeline above the next three days.
-    Narrow or short covers show up to 12 hours. It uses approximate current location by default
-    and waits until the cover is shown to request it. If a forecast is
-    missing, the current-conditions slot shows a short reason. Loading
+    Narrow or short covers show up to 12 hours. Current location is the default.
+    When a system lookup fails, Purple can estimate the area through Free IP API,
+    which receives the request's public IP. A VPN or proxy can give the exit's
+    city. The forecast status marks this estimate as approximate. See the
+    [location and permission details](config.md#privacy-cover). If a forecast
+    is missing, the current-conditions slot shows a short reason. Loading
     appears after three seconds. Weather Off leaves the cover free of
     weather status. **Settings → Purple → Privacy screen weather** shows
     location status and lets you choose a town or postal code, look up a street
@@ -374,9 +377,9 @@ on the modal status line and cheatsheet footer.
     enter the results, then use Up/Down or `k`/`j` in modal mode. Press Return
     to choose the focused place. The cover uses a generic location
     label. Forecasts send the rounded area to
-    Open-Meteo. Town searches send the text you submit. Both requests use an
-    enabled SOCKS5 or HTTP app proxy, follow Qt's system proxy settings in
-    system mode, and go direct when the app proxy is off or uses MTProto or
+    Open-Meteo. Town searches send the text you submit. These requests and IP
+    lookups use an enabled SOCKS5 or HTTP app proxy, follow Qt's system proxy
+    settings in system mode, and go direct when the app proxy is off or uses MTProto or
     Web. On macOS, address lookup sends the submitted address to Apple through
     its system service, outside the app proxy.
 - **Forum groups and threaded bots:** `SPC b t` / `, t` opens the live-updating

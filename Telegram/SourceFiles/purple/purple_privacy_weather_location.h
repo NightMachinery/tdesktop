@@ -54,6 +54,12 @@ enum class LocationAccess {
 	return legacy->isEmpty() ? "off" : "place";
 }
 
+[[nodiscard]] inline bool CanFallbackToIp(
+		LocationAccess issue,
+		bool attempted) {
+	return attempted && issue == LocationAccess::Unavailable;
+}
+
 [[nodiscard]] inline bool CanRequestLocation(
 		LocationAccess access,
 		bool prompted) {

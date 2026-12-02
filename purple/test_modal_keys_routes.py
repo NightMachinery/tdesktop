@@ -804,7 +804,11 @@ ordered(privacy, "QByteArray WeatherSource()", "const auto legacy =", "const aut
 ordered(privacy, "NetworkProxy(proxy.isSystem(), proxy.isEnabled(),",
         "MTP::ToNetworkProxy(proxy.selected())")
 ordered(privacy, "void ensureFresh()", "PrivacyScreenActiveAny()",
-        'source != "off"', "resolveLocation()")
+        'active && source == "current"', "resolveLocation()", "_location.canLookupIp(now)",
+        "resolveIpLocation()", 'source != "off"')
+ordered(privacy, "void resolveIpLocation()", "CurrentWeatherLocationAccess()",
+        "access != LocationAccess::Authorized", "return;", "get(QUrl(",
+        "_ipLookup != reply", "ParseIpLocation(reply->readAll())", "ipLookupFinished")
 ordered(privacy, "void resolveLocation()", "CurrentWeatherLocationAccess()",
         "SurfaceState.mayPromptForLocation()", "access == LocationAccess::NotDetermined",
         "locationDeferred(access)",
@@ -822,9 +826,11 @@ ordered(mac_location, "const auto access = MacLocationAccess(int(status));",
         "if (_requestedAuthorization)", "_requestedAuthorization = YES",
         "requestWhenInUseAuthorization", "case LocationAccess::Authorized:",
         "_requestedLocation = YES", "requestLocation", "default:", "[self fail]")
-ordered(mac_location, "- (void) timedOut:(NSTimer *)timer", "[self fail]",
-        "timerWithTimeInterval:kWeatherLocationTimeoutSeconds",
-        "selector:@selector(timedOut:)", "_manager.delegate = self")
+ordered(mac_location, "- (void) armTimeout", "timerWithTimeInterval:kWeatherLocationTimeoutSeconds",
+        "selector:@selector(timedOut:)", "NSRunLoopCommonModes")
+ordered(mac_location, "- (void) timedOut:(NSTimer *)timer", "[self fail]")
+ordered(mac_location, "if (self = [super init])", "if (_once)",
+        "[self armTimeout]", "_manager.delegate = self")
 ordered(mac_location, "CurrentWeatherLocationAccess()", "authorizationStatus",
         "locationServicesEnabled", "MacLocationAccess(int(status))", "LocationAccess::Disabled")
 ordered(privacy, "connectionTypeChanges(", "const auto proxy = WeatherProxy()",

@@ -145,7 +145,7 @@ using PrivacyWeather::WeatherSnapshot;
 constexpr auto kWeatherSourcePref = "privacy_weather_source";
 constexpr auto kWeatherPlacePref = "privacy_weather_place_cell";
 constexpr auto kWeatherUnitsPref = "privacy_weather_units";
-constexpr auto kCurrentLocationInterval = qint64(6 * 60 * 60 * 1000);
+constexpr auto kIpLocationUrl = "https://free.freeipapi.com/api/v1/json";
 constexpr auto kFreshForecast = qint64(60 * 60 * 1000);
 constexpr auto kExpireForecast = qint64(24 * 60 * 60 * 1000);
 
@@ -248,19 +248,9 @@ public:
 	}
 
 	[[nodiscard]] QString locationStatusText() const {
-		if (WeatherSource() != "current" || !_locationIssue) {
-			return {};
-		}
-		const auto reason = [&] {
-			switch (*_locationIssue) {
-			case LocationAccess::Denied: return u"Location permission was denied."_q;
-			case LocationAccess::Restricted: return u"Location access is restricted."_q;
-			case LocationAccess::Disabled: return u"Location Services is off."_q;
-			case LocationAccess::NotDetermined: return u"Location permission is still needed."_q;
-			default: return u"System location is unavailable."_q;
-			}
-		}();
-		return reason + u" You can search for a town or postal code below."_q;
+		return (WeatherSource() == "current")
+			? PrivacyWeather::LocationStatusText(_locationIssue, _location.usingIp())
+			: QString();
 	}
 
 	[[nodiscard]] bool fresh(qint64 now) const {
@@ -275,23 +265,34 @@ public:
 		const auto hasSnapshot = (snapshot(ms) != nullptr);
 		if (!enabled || !hasSnapshot) {
 			return MissingWeatherText(PrivacyWeather::MissingWeatherReason(
-				enabled, hasSnapshot, _locationIssue, _failure, elapsed));
+				enabled,
+				hasSnapshot,
+				_location.cell() ? std::nullopt : _locationIssue,
+				_failure,
+				elapsed));
 		}
 		const auto updated = QLocale::system().toString(
 			QDateTime::fromMSecsSinceEpoch(_updated, now.timeZone()).time(),
 			QLocale::ShortFormat);
-		return (_failure
-			? u"Offline · last updated %1"_q.arg(updated)
-			: !fresh(ms)
-			? u"Forecast may be outdated · %1"_q.arg(updated)
-			: u"Updated %1"_q.arg(updated)) + u" · Open-Meteo"_q;
+		return PrivacyWeather::ForecastStatusText(
+			updated, _failure.has_value(), fresh(ms), _location.usingIp());
 	}
 
 	void ensureFresh() {
 		const auto source = WeatherSource();
 		const auto now = QDateTime::currentMSecsSinceEpoch();
+		const auto active = PrivacyScreenActiveAny();
+		if (active && source == "current") {
+			if (!_locating && now >= _nextLocationAttempt) {
+				resolveLocation();
+				return;
+			}
+			if (!_ipLookup && _location.canLookupIp(now)) {
+				resolveIpLocation();
+			}
+		}
 		if (!PrivacyWeather::CanFetchForecast(
-				PrivacyScreenActiveAny(),
+				active,
 				source != "off",
 				_forecast != nullptr,
 				_nextAttempt,
@@ -299,12 +300,9 @@ public:
 			return;
 		}
 		if (source == "current") {
-			if (!_locating && now >= _nextLocationAttempt) {
-				resolveLocation();
-				return;
-			}
-			if (_currentCell && !_locating) {
-				fetch(*_currentCell);
+			const auto cell = _location.cell();
+			if (cell && (!_locating || _location.usingIp())) {
+				fetch(*cell);
 			}
 		} else if (const auto cell = ConfiguredWeatherCell()) {
 			fetch(*cell);
@@ -317,27 +315,19 @@ public:
 
 	void sourceChanged() {
 		++_generation;
-		if (const auto reply = base::take(_forecast)) {
-			reply->abort();
-		}
-		_currentCell.reset();
+		setSystemLocation(std::nullopt, false);
+		clearForecast();
 		_legacyCell.reset();
-		_snapshot.reset();
-		_updated = 0;
-		_nextAttempt = 0;
 		_nextLocationAttempt = 0;
 		_locationFailures = 0;
 		_locating = false;
-		_failure.reset();
 		_locationIssue.reset();
 		WeatherChanges.fire({});
 	}
 
-	void locationUnavailable(LocationAccess issue) {
-		_currentCell.reset();
-		_snapshot.reset();
-		_nextAttempt = 0;
-		_failure.reset();
+	void locationUnavailable(LocationAccess issue, bool attempted = false) {
+		setSystemLocation(std::nullopt,
+			PrivacyWeather::CanFallbackToIp(issue, attempted));
 		_locationIssue = issue;
 		const auto delay = PrivacyWeather::LocationRetryDelay(_locationFailures++);
 		const auto retryAt = QDateTime::currentMSecsSinceEpoch() + delay;
@@ -349,6 +339,9 @@ public:
 			}
 		});
 		WeatherChanges.fire({});
+		if (_location.allowIp) {
+			ensureFresh();
+		}
 	}
 
 	void locationDeferred(LocationAccess issue) {
@@ -363,6 +356,7 @@ public:
 		const auto access = Platform::CurrentWeatherLocationAccess();
 		if (!SurfaceState.mayPromptForLocation()
 			&& access == LocationAccess::NotDetermined) {
+			setSystemLocation(std::nullopt, false);
 			locationDeferred(access);
 			return;
 		}
@@ -371,6 +365,10 @@ public:
 			return;
 		}
 		const auto allowPrompt = (access == LocationAccess::NotDetermined);
+		if (allowPrompt && _location.allowIp) {
+			setSystemLocation(std::nullopt, false);
+			locationDeferred(access);
+		}
 		_locationPrompted |= allowPrompt;
 #else // Q_OS_MAC
 		if (!SurfaceState.mayPromptForLocation()) {
@@ -392,20 +390,17 @@ public:
 			if (!cell) {
 #ifdef Q_OS_MAC
 				const auto access = Platform::CurrentWeatherLocationAccess();
-				locationUnavailable(access == LocationAccess::Authorized
-					? LocationAccess::Unavailable
-					: access);
-#else // Q_OS_MAC
-				locationUnavailable(LocationAccess::Unavailable);
+				if (access != LocationAccess::Authorized) {
+					locationUnavailable(access);
+					return;
+				}
 #endif // Q_OS_MAC
+				locationUnavailable(LocationAccess::Unavailable, true);
 				return;
 			}
-			if (!_currentCell || CellKey(*cell) != CellKey(*_currentCell)) {
-				_snapshot.reset();
-				_nextAttempt = 0;
-			}
-			_currentCell = cell;
-			_nextLocationAttempt = QDateTime::currentMSecsSinceEpoch() + kCurrentLocationInterval;
+			setSystemLocation(cell, false);
+			_nextLocationAttempt = QDateTime::currentMSecsSinceEpoch()
+				+ PrivacyWeather::kCurrentLocationInterval;
 			_locationFailures = 0;
 			_locationIssue.reset();
 			LOG(("Purple Weather: location request succeeded"));
@@ -457,6 +452,7 @@ private:
 			_proxy = proxy;
 			const auto old = base::take(_nam);
 			const auto interrupted = (base::take(_forecast) != nullptr);
+			_ipLookup = nullptr;
 			if (old) {
 				for (const auto reply : old->findChildren<QNetworkReply*>()) {
 					if (reply->isRunning()) {
@@ -490,6 +486,83 @@ private:
 			QNetworkRequest::AlwaysNetwork);
 		request.setTransferTimeout(8000);
 		return _nam->get(request);
+	}
+
+	void clearForecast() {
+		if (const auto reply = base::take(_forecast)) {
+			reply->abort();
+		}
+		_snapshot.reset();
+		_updated = 0;
+		_nextAttempt = 0;
+		_failure.reset();
+	}
+
+	[[nodiscard]] std::pair<QByteArray, bool> currentLocationKey() const {
+		const auto cell = _location.cell();
+		return {cell ? CellKey(*cell) : QByteArray(), _location.usingIp()};
+	}
+
+	void setSystemLocation(std::optional<GeoPoint> cell, bool allowIp) {
+		const auto previous = currentLocationKey();
+		_location.system = std::move(cell);
+		_location.allowIp = allowIp;
+		if (!allowIp) {
+			if (const auto reply = base::take(_ipLookup)) {
+				reply->abort();
+			}
+		}
+		if (currentLocationKey() != previous) {
+			clearForecast();
+		}
+	}
+
+	void resolveIpLocation() {
+#ifdef Q_OS_MAC
+		const auto access = Platform::CurrentWeatherLocationAccess();
+		if (access != LocationAccess::Authorized) {
+			locationUnavailable(access);
+			return;
+		}
+#endif // Q_OS_MAC
+		LOG(("Purple Weather: IP location lookup started, proxy mode %1").arg(
+			WeatherProxyMode(_proxy)));
+		const auto reply = _ipLookup = get(QUrl(QString::fromLatin1(kIpLocationUrl)));
+		connect(reply, &QNetworkReply::finished, this, [=] {
+			reply->deleteLater();
+			if (_ipLookup != reply) {
+				return;
+			}
+			_ipLookup = nullptr;
+#ifdef Q_OS_MAC
+			const auto access = Platform::CurrentWeatherLocationAccess();
+			if (access != LocationAccess::Authorized) {
+				locationUnavailable(access);
+				return;
+			}
+#endif // Q_OS_MAC
+			const auto previous = currentLocationKey();
+			const auto error = reply->error();
+			const auto status = reply->attribute(
+				QNetworkRequest::HttpStatusCodeAttribute).toInt();
+			const auto cell = (error == QNetworkReply::NoError && status == 200)
+				? PrivacyWeather::ParseIpLocation(reply->readAll())
+				: std::nullopt;
+			_location.ipLookupFinished(cell, QDateTime::currentMSecsSinceEpoch());
+			if (!cell) {
+				LOG(("Purple Weather: IP location lookup failed, network error %1, HTTP status %2"
+					).arg(int(error)).arg(status));
+			} else {
+				LOG(("Purple Weather: IP location lookup succeeded"));
+			}
+			if (currentLocationKey() != previous) {
+				clearForecast();
+				WeatherChanges.fire({});
+			}
+			if (cell) {
+				ensureFresh();
+			}
+		});
 	}
 
 	void resolveLegacyPlace() {
@@ -579,7 +652,8 @@ private:
 	QNetworkProxy _proxy = WeatherProxy();
 	QNetworkAccessManager *_nam = nullptr;
 	QNetworkReply *_forecast = nullptr;
-	std::optional<GeoPoint> _currentCell;
+	QNetworkReply *_ipLookup = nullptr;
+	PrivacyWeather::CurrentLocation _location;
 	std::optional<GeoPoint> _legacyCell;
 	std::optional<WeatherSnapshot> _snapshot;
 	qint64 _nextLocationAttempt = 0;
@@ -594,6 +668,7 @@ private:
 	bool _locationPrompted = false;
 #endif // Q_OS_MAC
 	rpl::lifetime _lifetime;
+
 };
 
 void ChangeWeatherSource(QByteArray source, std::optional<GeoPoint> place = {}) {
@@ -1219,7 +1294,9 @@ void ShowPrivacyWeatherSettings(not_null<Window::SessionController*> controller)
 		box->addRow(object_ptr<Ui::FlatLabel>(box, rpl::single(
 			u"Weather uses approximate current location by default. Open-Meteo "
 			"receives the rounded area for forecasts and the text you "
-			"submit for town searches. Requests use your SOCKS5 or HTTP app proxy "
+			"submit for town searches. If the system cannot provide a location, "
+			"Free IP API uses your public IP address to estimate one. "
+			"Requests use your SOCKS5 or HTTP app proxy "
 			"when enabled, follow Qt in system proxy mode, and go direct otherwise."_q), st::boxLabel));
 #ifdef Q_OS_MAC
 		box->addRow(object_ptr<Ui::FlatLabel>(box, rpl::single(
@@ -1232,9 +1309,17 @@ void ShowPrivacyWeatherSettings(not_null<Window::SessionController*> controller)
 #endif // Q_OS_MAC
 		const auto field = box->addRow(object_ptr<Ui::InputField>(
 			box, st::defaultInputField, rpl::single(placeholder)));
-		const auto status = box->addRow(object_ptr<Ui::FlatLabel>(
-			box, rpl::single(WeatherStore::Instance().locationStatusText()),
-			st::boxLabel));
+		const auto locationStatus = [] {
+			return WeatherStore::Instance().locationStatusText();
+		};
+		const auto searchStatus = box->lifetime().make_state<rpl::variable<QString>>();
+		box->addRow(object_ptr<Ui::FlatLabel>(box, rpl::combine(
+			rpl::single(locationStatus())
+				| rpl::then(WeatherChanges.events() | rpl::map(locationStatus)),
+			searchStatus->value(),
+			[](const QString &location, const QString &search) {
+				return search.isEmpty() ? location : search;
+			}), st::boxLabel));
 		const auto results = box->addRow(object_ptr<Ui::VerticalLayout>(box));
 		const auto weak = QPointer(box.get());
 		const auto generation = box->lifetime().make_state<int>(0);
@@ -1293,7 +1378,7 @@ void ShowPrivacyWeatherSettings(not_null<Window::SessionController*> controller)
 		field->changes() | rpl::on_next([=] {
 			++*generation;
 			clearResults();
-			status->setText(WeatherStore::Instance().locationStatusText());
+			*searchStatus = QString();
 		}, field->lifetime());
 		const auto accept = [=](const GeoPoint &cell) {
 			if (weak && WeatherSettingsVisible()) {
@@ -1325,13 +1410,13 @@ void ShowPrivacyWeatherSettings(not_null<Window::SessionController*> controller)
 			}
 			const auto serial = ++*generation;
 			clearResults();
-			status->setText(u"Looking up places…"_q);
+			*searchStatus = u"Looking up places…"_q;
 			WeatherStore::Instance().findPlaces(query, [=] {
 				return weak && serial == *generation && WeatherSettingsVisible();
 			}, [=](std::vector<GeoPoint> places) {
-				status->setText(places.empty()
+				*searchStatus = places.empty()
 					? u"No places found. Try adding a country or region."_q
-					: u"Choose a place to use its rounded area."_q);
+					: u"Choose a place to use its rounded area."_q;
 				for (auto &place : places) {
 					auto title = base::take(place.displayName);
 					addResult(std::move(title), std::move(place));
@@ -1356,7 +1441,7 @@ void ShowPrivacyWeatherSettings(not_null<Window::SessionController*> controller)
 			}
 			const auto serial = ++*generation;
 			clearResults();
-			status->setText(u"Apple receives the address you submit. Looking it up…"_q);
+			*searchStatus = u"Apple receives the address you submit. Looking it up…"_q;
 			Platform::ResolveWeatherAddress(query, [=](Core::GeoLocation location) {
 				if (!weak || serial != *generation || !WeatherSettingsVisible()) {
 					return;
@@ -1364,9 +1449,9 @@ void ShowPrivacyWeatherSettings(not_null<Window::SessionController*> controller)
 				const auto cell = location.exact()
 					? PrivacyWeather::RoundedCell(location.point.x(), location.point.y())
 					: std::nullopt;
-				status->setText(cell
+				*searchStatus = cell
 					? u"Confirm to use the rounded area."_q
-					: u"Address unavailable. Try a town or postal code."_q);
+					: u"Address unavailable. Try a town or postal code."_q;
 				if (cell) {
 					addResult(u"Use this area"_q, *cell);
 				}

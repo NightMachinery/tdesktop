@@ -67,6 +67,24 @@ int main() {
 	const auto badSnap = ParseForecastResponse(R"(not-json)", QStringLiteral("London"));
 	Check(!badSnap.has_value(), "rejects malformed forecast JSON");
 
+	const auto ip = ParseIpLocation(
+		R"({"latitude":51.5072,"longitude":-0.1276,"cityName":"London"})");
+	Check(ip && ip->latitude == 51.5 && ip->longitude == -0.1
+		&& ip->displayName.isEmpty(), "IP lookup keeps only the rounded cell");
+	Check(ParseIpLocation(R"({"latitude":0,"longitude":0})").has_value(),
+		"zero coordinates are valid numbers");
+	for (const auto invalid : {
+			R"({"latitude":51.5})",
+			R"({"longitude":-0.1})",
+			R"({"latitude":"51.5","longitude":-0.1})",
+			R"({"latitude":51.5,"longitude":null})",
+			R"({"latitude":90.01,"longitude":0})",
+			R"({"latitude":0,"longitude":-180.01})",
+			R"({"latitude":0,"longitude":)",
+			R"([{"latitude":0,"longitude":0}])" }) {
+		Check(!ParseIpLocation(invalid), "rejects invalid IP lookup data");
+	}
+
 	{
 		Check(EffectiveSource({}, std::nullopt) == "current",
 			"untouched settings use approximate location");
@@ -119,6 +137,66 @@ int main() {
 			Check(!CanRequestLocation(access, false),
 				"blocked access cannot start location or request permission");
 		}
+	}
+
+	{
+		using Access = LocationAccess;
+		for (const auto access : { Access::Authorized, Access::NotDetermined,
+				Access::Denied, Access::Restricted, Access::Disabled, Access::Unavailable }) {
+			Check(!CanFallbackToIp(access, false),
+				"no IP lookup without a completed system attempt");
+			Check(CanFallbackToIp(access, true) == (access == Access::Unavailable),
+				"only an eligible location failure allows IP fallback");
+		}
+		const auto start = qint64(1'000'000'000);
+		auto location = CurrentLocation();
+		Check(!location.canLookupIp(start) && !location.cell(),
+			"IP lookup waits until system resolution permits it");
+		location.allowIp = CanFallbackToIp(Access::Unavailable, true);
+		Check(location.canLookupIp(start), "first eligible lookup starts immediately");
+		location.ipLookupFinished(ip, start);
+		Check(location.usingIp() && location.cell() && location.cell()->latitude == 51.5,
+			"rounded IP cell supplies weather without a system fix");
+		const auto refresh = start + kCurrentLocationInterval;
+		Check(!location.canLookupIp(refresh - 1) && location.canLookupIp(refresh),
+			"successful IP lookup is cached for six hours");
+		location.system = RoundedCell(52.5, 13.4);
+		Check(!location.canLookupIp(refresh) && !location.usingIp()
+			&& location.cell() && location.cell()->latitude == 52.5,
+			"a later system fix wins over the cached IP cell");
+		location.system.reset();
+		location.allowIp = CanFallbackToIp(Access::Denied, true);
+		Check(!location.cell() && !location.canLookupIp(refresh),
+			"denied access hides the IP cell and prevents another lookup");
+		location.allowIp = CanFallbackToIp(Access::Unavailable, true);
+		auto attempt = refresh;
+		for (const auto delay : { 60'000, 300'000, 900'000, 900'000 }) {
+			location.ipLookupFinished(std::nullopt, attempt);
+			Check(!location.cell() && !location.canLookupIp(attempt + delay - 1)
+				&& location.canLookupIp(attempt + delay),
+				"failed IP lookups clear the cell and back off");
+			attempt += delay;
+		}
+		location.ipLookupFinished(ip, attempt);
+		attempt += kCurrentLocationInterval;
+		location.ipLookupFinished(std::nullopt, attempt);
+		Check(location.canLookupIp(attempt + 60'000),
+			"successful IP lookup resets the failure backoff");
+		Check(LocationStatusText(Access::Unavailable, true) == QStringLiteral(
+			"System location is unavailable; using an approximate location from your IP address."),
+			"settings disclose the IP fallback");
+		Check(LocationStatusText(Access::Unavailable, false).startsWith(
+			QStringLiteral("System location is unavailable.")),
+			"settings keep the location failure message after an IP lookup fails");
+		const auto time = QStringLiteral("14:05");
+		Check(ForecastStatusText(time, false, true, true) == QStringLiteral(
+			"Updated 14:05 · approximate location · Open-Meteo"),
+			"IP forecast status credits Open-Meteo and signals approximate location");
+		Check(ForecastStatusText(time, true, false, true) == QStringLiteral(
+			"Offline · last updated 14:05 · approximate location · Open-Meteo"),
+			"cached IP forecast retains its disclosure when offline");
+		Check(ForecastStatusText(time, false, true, false) == QStringLiteral(
+			"Updated 14:05 · Open-Meteo"), "system forecast keeps its existing status");
 	}
 
 	{

@@ -35,9 +35,16 @@ The weather source and units are set on this device in **Privacy screen
 weather**. With no saved choice, the source is approximate current location.
 An explicit Off, including a saved blank city from the original weather
 setting, or a previously configured town is preserved. Purple requests
-system location when the cover is visible and needs a forecast. If it has
-no forecast, the cover shows a short reason beside the clocks in the
-current-conditions slot. It distinguishes location access problems, town
+system location when the cover is visible and needs a forecast. If the
+system lookup fails, Purple uses [Free IP API](https://freeipapi.com/) to
+estimate the location from the request's public IP address. On macOS,
+this requires location permission and enabled Location Services. If you
+use a VPN or proxy, the estimate can be for the exit's city. Purple keeps
+only a cell rounded to 0.1 degrees in memory, refreshes it at most once
+every six hours after a successful lookup, and replaces it when a system
+fix arrives. The forecast status marks an IP estimate as approximate.
+If Purple has no forecast, the cover shows a short reason beside the clocks
+in the current-conditions slot. It distinguishes location access problems, town
 lookup failures, connection and proxy errors, and forecast errors. Loading
 only appears after three seconds. With weather Off, the cover shows no
 weather status. **Settings → Purple → Privacy screen weather** shows the
@@ -47,18 +54,20 @@ Narrow or short covers use up to 12 hours. Short covers omit the daily band
 and smallest covers keep the clocks, current conditions, and controls. The
 forecast uses the forecast area's time zone and collapses the precipitation
 lane when every sample reports zero. It credits Open-Meteo alongside the last
-update time. Forecasts and town searches use an enabled SOCKS5 or HTTP app
-proxy, with its configured credentials. In-flight weather requests switch
-routes when the app proxy changes. System proxy mode follows Qt's system proxy
+update time. Forecasts, town searches, and IP location lookups use an
+enabled SOCKS5 or HTTP app proxy, with its configured credentials. In-flight
+weather requests switch routes when the app proxy changes. System proxy mode follows Qt's system proxy
 handling. Requests go direct with MTProto, Web, or a disabled app proxy.
 macOS street address lookup uses Apple's system service outside the app proxy.
 On macOS a location request has a 30-second timeout. A transient undetermined
 authorization during an authorized lookup waits for a result or the timeout
 without opening a permission dialog. While the cover is up, failed location
-attempts retry after one, five, then fifteen minutes. The app's `log.txt`
-records authorization, location and forecast outcomes,
-network error codes, and proxy mode under `Purple Weather:`. These entries
-contain no coordinates, addresses, or proxy details beyond mode.
+attempts retry after one, five, then fifteen minutes. Failed IP lookups use
+the same retry intervals and leave the cover showing “Location unavailable”.
+The app's `log.txt` records authorization, system and IP location outcomes,
+forecast outcomes, network error codes, and proxy mode under `Purple Weather:`.
+These entries omit IP addresses, coordinates, city names, response bodies,
+and proxy details beyond mode.
 
 ## Why a separate file
 
