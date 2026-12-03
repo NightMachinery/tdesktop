@@ -31,8 +31,8 @@ shared by all devices. Existing duration, hotkey and lock defaults are unchanged
 The desktop starter file documents the delay without writing a value, preserving
 the common ten-second fallback when that file is shared.
 
-All desktop start routes enter one transient controller: shortcut, checkbox,
-chips and dial. A positive delay shows a full app-content cover with a large
+All desktop start routes enter one transient controller, including the shortcut,
+checkbox, chips, dial, and the M-x commands `peek` and `quick-peek`. A positive delay shows a full app-content cover with a large
 countdown and Abort. It covers the Telegram window, not the OS desktop.
 When the countdown ends, a ready step waits for the "Start Peek" button or
 Enter; see [the ready step](work_mode_wait.md#the-ready-step).

@@ -53,12 +53,14 @@
 #include "purple/purple_time_pulse.h"
 #include "purple/purple_exact_search.h"
 #include "purple/purple_folder_strip.h"
+#include "purple/purple_gate.h"
 #include "purple/purple_hint_hydra.h"
 #include "purple/purple_key_repeat.h"
 #include "purple/purple_key_scroll.h"
 #include "purple/purple_keys_mx.h"
 #include "purple/purple_keys_ui.h"
 #include "purple/purple_keys_unread.h"
+#include "purple/purple_keys_work_mode.h"
 #include "purple/purple_keys_zen.h"
 #include "purple/purple_list_filter_keys.h"
 #include "purple/purple_message_hints.h"
@@ -68,6 +70,7 @@
 #include "purple/purple_delete_mine.h"
 #include "purple/purple_playlist_song_list.h"
 #include "purple/purple_notices.h"
+#include "purple/purple_peek.h"
 #include "purple/purple_peek_controls.h"
 #include "purple/purple_picker.h"
 #include "purple/purple_playlists_box.h"
@@ -101,6 +104,7 @@
 
 #include <edn.h>
 
+#include <QtCore/QDateTime>
 #include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
@@ -444,6 +448,10 @@ enum class Action {
 	ToggleZenMode,
 	ToggleZenChats,
 	TogglePrivacyScreen,
+	Peek,
+	WorkMode,
+	QuickPeek,
+	EndPeek,
 	TopicPalette,
 	TopicUnreadPalette,
 	TopicNext,
@@ -605,6 +613,18 @@ const Command kCommands[] = {
 	{ Action::TogglePrivacyScreen, "toggle-privacy-screen", "toggle", "",
 		"clock cover hide screen lock",
 		[] { return u"Toggle privacy screen"_q; } },
+	{ Action::Peek, "peek", "work mode", "Needs Work Mode",
+		"reveal hidden chats choose duration timer",
+		[] { return tr::lng_purple_keys_peek(tr::now); } },
+	{ Action::WorkMode, "work-mode", "work mode", "Needs an active account",
+		"preset switch focus normal",
+		[] { return tr::lng_purple_keys_work_mode(tr::now); } },
+	{ Action::QuickPeek, "quick-peek", "work mode", "Needs Work Mode",
+		"toggle shortcut hotkey reveal hidden chats",
+		[] { return tr::lng_purple_keys_quick_peek(tr::now); } },
+	{ Action::EndPeek, "end-peek", "work mode", "Needs a running or pending Peek",
+		"stop cancel abort hide chats",
+		[] { return tr::lng_purple_keys_end_peek(tr::now); } },
 	{ Action::TopicPalette, "topic-palette", "topics", "Needs a forum group or threaded bot",
 		"thread forum switch picker",
 		[] { return u"Switch topic"_q; } },
@@ -1940,7 +1960,28 @@ std::optional<MusicTrackAction> MusicAction(Action action) {
 	}
 }
 
+bool IsPeekCommand(Action action) {
+	return action == Action::Peek
+		|| action == Action::QuickPeek
+		|| action == Action::EndPeek;
+}
+
+QString PeekCommandUnavailableReason(Action action, const Target &target) {
+	const auto session = target.controller ? &target.controller->session() : nullptr;
+	if (!session || !Filtering(session)) {
+		return tr::lng_purple_wait_peek_unavailable(tr::now);
+	} else if (action == Action::EndPeek && !Peeking(session) && !PeekStartPending(session)) {
+		return tr::lng_purple_keys_no_peek(tr::now);
+	}
+	return {};
+}
+
 bool Available(Action action, const Target &target) {
+	if (IsPeekCommand(action)) {
+		return PeekCommandUnavailableReason(action, target).isEmpty();
+	} else if (action == Action::WorkMode) {
+		return target.controller != nullptr;
+	}
 	if (MusicAction(action)) return target.contextMap == MapKind::Music;
 	if (target.contextMap == MapKind::Music && MusicNavigation(action)) return true;
 	if (target.musicDialog) {
@@ -2098,7 +2139,10 @@ bool RequiresModalInput(Action action) {
 	}
 }
 
-QString CommandUnavailableReason(const Command &command) {
+QString CommandUnavailableReason(const Command &command, const Target &target) {
+	if (IsPeekCommand(command.action)) {
+		return PeekCommandUnavailableReason(command.action, target);
+	}
 	return (!Enabled() && RequiresModalInput(command.action))
 		? tr::lng_purple_keys_needs_normal(tr::now)
 		: QString::fromLatin1(command.need);
@@ -2315,6 +2359,7 @@ private:
 	void setZenMode(bool enabled);
 	void showUnreadBuffer(const Target &target);
 	void showTopicPicker(bool unreadOnly, const Target &target);
+	void showWorkModePicker(ModalChoice::Mode mode, const Target &target);
 	void stepTopic(const Target &target, int delta, bool unreadOnly);
 	void refreshStatusBar();
 	void setNormalComposer(QTextEdit *edit);
@@ -2396,6 +2441,8 @@ private:
 		StockShortcuts,
 		UnreadBuffer,
 		TopicPicker,
+		PeekPicker,
+		WorkModePicker,
 		Notice,
 		NoticeHistory,
 	};
@@ -3593,6 +3640,116 @@ void Keys::showTopicPicker(bool unreadOnly, const Target &target) {
 	refreshStatusBar();
 }
 
+void Keys::showWorkModePicker(ModalChoice::Mode mode, const Target &target) {
+	const auto current = target.controller;
+	const auto session = base::make_weak(&current->session());
+	const auto guard = QPointer(this);
+	const auto original = base::make_weak(current);
+	const auto revision = _revision;
+	const auto origin = target.focus;
+	const auto peek = (mode == ModalChoice::Mode::Peek);
+	const auto layerKind = peek ? ActiveLayer::PeekPicker : ActiveLayer::WorkModePicker;
+	auto names = std::vector<QString>();
+	auto config = ModalUi::ChoicePickerConfig{ .mode = mode };
+	if (peek) {
+		config.title = tr::lng_purple_keys_peek_title(tr::now);
+		config.hint = tr::lng_purple_keys_peek_picker_hint(tr::now);
+		const auto count = int(PeekDetentsSeconds().size()) + 1;
+		for (auto i = 0; i != count; ++i) {
+			const auto seconds = PeekDetentSecondsAt(i);
+			config.labels.push_back(seconds
+				? tr::lng_minutes(tr::now, lt_count, seconds / 60)
+				: tr::lng_purple_keys_peek_until(tr::now));
+		}
+		config.selected = ModalChoice::PeekInitial(
+			CurrentPeekState(session.get()),
+			QDateTime::currentSecsSinceEpoch(),
+			PeekTapSeconds(ActiveSettings()));
+		config.status = [=] {
+			auto status = ModalUi::ChoicePickerStatus();
+			if (const auto live = session.get()) {
+				const auto state = CurrentPeekState(live);
+				const auto now = QDateTime::currentSecsSinceEpoch();
+				if (PeekLive(state, now) && Filtering(live)) {
+					status.canEnd = true;
+					status.text = PeekUntilStopped(state)
+						? tr::lng_purple_keys_peek_until(tr::now)
+						: tr::lng_purple_keys_peek_remaining(
+							tr::now, lt_time, PeekRemainingText(PeekLeftSeconds(state, now)));
+				}
+			}
+			return status;
+		};
+	} else {
+		config.title = tr::lng_purple_settings_work_mode(tr::now);
+		config.hint = tr::lng_purple_keys_work_mode_picker_hint(tr::now);
+		const auto &settings = ActiveSettings();
+		names = ModalChoice::PresetOrder(settings);
+		for (const auto &name : names) {
+			const auto preset = settings.preset(name);
+			config.labels.push_back(preset
+				? PresetTitle(*preset)
+				: tr::lng_purple_keys_work_mode_normal(tr::now));
+		}
+		config.selected = std::max(0, ModalChoice::CurrentPreset(names, CurrentState().activePreset));
+		config.status = [=] {
+			const auto live = session.get();
+			return ModalUi::ChoicePickerStatus{
+				.text = (live && AccountWorkModeForSession(live) == AccountWorkMode::Stock)
+					? tr::lng_purple_lists_mode_stock(tr::now)
+					: QString(),
+				.current = ModalChoice::CurrentPreset(names, CurrentState().activePreset),
+			};
+		};
+	}
+	config.onPick = [guard, original, revision, origin, peek, names = std::move(names)](
+			not_null<Ui::LayerWidget*> layer,
+			ModalChoice::Operation operation,
+			int selected) {
+		const auto panel = QPointer(layer.get());
+		QTimer::singleShot(0, guard.data(), [=] {
+			if (!guard || !panel || !original || guard->owner() != original.get()
+				|| guard->_revision != revision) {
+				return;
+			}
+			const auto stack = dynamic_cast<Ui::LayerStackWidget*>(panel->parentWidget());
+			if (!stack || stack->topShownLayer() != panel.data()) {
+				return;
+			}
+			guard->_window->showOrHideBoxOrLayer(
+				v::null, Ui::LayerOption::KeepOther, anim::type::instant);
+			if (guard && origin && origin->isVisible() && origin->isEnabled()
+				&& !guard->_window->controller().isLayerShown()) {
+				origin->setFocus(Qt::OtherFocusReason);
+			}
+			if (!guard || !original || guard->owner() != original.get()
+				|| guard->_revision != revision) {
+				return;
+			}
+			const auto live = &original->session();
+			if (peek && Filtering(live)) {
+				if (operation == ModalChoice::Operation::End) {
+					RequestWait({ .action = WaitAction::EndPeek, .session = live });
+				} else {
+					RequestWait({ .session = live, .seconds = PeekDetentSecondsAt(selected) });
+				}
+			} else if (!peek && names[selected] != CurrentState().activePreset) {
+				RequestPresetChange(&guard->_window->controller(), names[selected]);
+			}
+		});
+	};
+	auto layer = ModalUi::CreateChoicePickerLayer(std::move(config));
+	layer->lifetime().add([=] {
+		if (guard && guard->_activeLayer == layerKind) {
+			guard->_activeLayer = ActiveLayer::None;
+			guard->refreshStatusBar();
+		}
+	});
+	_activeLayer = layerKind;
+	showKeyLayer(std::move(layer), true);
+	refreshStatusBar();
+}
+
 void Keys::stepTopic(const Target &target, int delta, bool unreadOnly) {
 	const auto current = owner();
 	const auto forum = ActiveForum(target);
@@ -3833,6 +3990,14 @@ void Keys::refreshStatusBar() {
 				{ u"x"_q, u"read"_q },
 				{ u"q"_q, u"close"_q },
 			};
+			break;
+		case ActiveLayer::PeekPicker:
+		case ActiveLayer::WorkModePicker:
+			state.badge = ModalUi::BadgeKind::Palette;
+			state.badgeText = u"M-x"_q;
+			state.paneLabel = (layer == ActiveLayer::PeekPicker)
+				? tr::lng_purple_keys_peek_title(tr::now)
+				: tr::lng_purple_settings_work_mode(tr::now);
 			break;
 		case ActiveLayer::TopicPicker:
 			state.badge = ModalUi::BadgeKind::Local;
@@ -4928,6 +5093,20 @@ void Keys::dispatch(Action action, const Target &target, int count, ScrollPress 
 		clearPrefix();
 		Purple::TogglePrivacyScreen(_window);
 		break;
+	case Action::Peek:
+		clearPrefix();
+		showWorkModePicker(ModalChoice::Mode::Peek, target);
+		break;
+	case Action::WorkMode:
+		clearPrefix();
+		showWorkModePicker(ModalChoice::Mode::WorkMode, target);
+		break;
+	case Action::QuickPeek:
+		TriggerQuickPeek(&_window->controller());
+		break;
+	case Action::EndPeek:
+		RequestWait({ .action = WaitAction::EndPeek, .session = &current->session() });
+		break;
 	case Action::TopicPalette:
 		clearPrefix();
 		showTopicPicker(false, target);
@@ -5687,7 +5866,7 @@ void Keys::showDescribeCommandResult(Action action, const Target &target) {
 		.availableHere = CommandAvailable(action, target),
 		.keylessOnPurpose = action == Action::ModalInputToggle
 			|| Keymap().keyless.contains(action),
-		.unavailableReason = CommandUnavailableReason(cmd),
+		.unavailableReason = CommandUnavailableReason(cmd, target),
 		.bindings = CollectCommandBindings(action),
 	};
 	const auto guard = QPointer(this);
@@ -5749,7 +5928,7 @@ void Keys::showPalette(bool describe, const Target &target, bool fromInsert) {
 			.label = CommandLabel(cmd.action, target),
 			.category = QString::fromLatin1(cmd.category),
 			.aliases = QString::fromLatin1(cmd.aliases),
-			.unavailableReason = CommandUnavailableReason(cmd),
+			.unavailableReason = CommandUnavailableReason(cmd, target),
 			.chords = Enabled() ? ChordsForAction(cmd.action, effective)
 				: std::vector<QStringList>(),
 			.available = describe ? true : avail,

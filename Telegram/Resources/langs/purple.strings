@@ -904,6 +904,17 @@ docs/purple/upstream_hooks.md.
 "lng_purple_keys_toggle_modal_input" = "Toggle modal keyboard shortcuts";
 "lng_purple_keys_modal_input_on" = "Modal keyboard shortcuts on";
 "lng_purple_keys_modal_input_off" = "Modal keyboard shortcuts off";
+"lng_purple_keys_peek" = "Choose Peek length";
+"lng_purple_keys_quick_peek" = "Toggle quick Peek";
+"lng_purple_keys_end_peek" = "End Peek";
+"lng_purple_keys_work_mode" = "Choose Work Mode preset";
+"lng_purple_keys_work_mode_normal" = "Normal (Work Mode off)";
+"lng_purple_keys_no_peek" = "No Peek is running or starting.";
+"lng_purple_keys_peek_title" = "Peek";
+"lng_purple_keys_peek_until" = "Until I stop";
+"lng_purple_keys_peek_remaining" = "{time} left";
+"lng_purple_keys_peek_picker_hint" = "h/l · j/k move   1–8 jump   RET start   x end   Esc/C-[/q close";
+"lng_purple_keys_work_mode_picker_hint" = "j/k move   1–9 jump   RET apply   Esc close";
 "lng_purple_keys_needs_normal" = "Requires Normal mode";
 "lng_purple_keys_normal" = "Normal mode";
 "lng_purple_keys_insert" = "Insert mode";

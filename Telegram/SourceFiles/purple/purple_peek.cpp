@@ -167,59 +167,18 @@ void ShowToast(not_null<Window::Controller*> window, const QString &text) {
 }
 
 void Hotkeys::triggerPeek() {
-	if (PeekCountdownPending()) {
-		CancelPendingPeek();
-		return;
-	}
-	const auto seconds = PeekHotkeySeconds(ActiveSettings());
-	const auto text = [&]() -> QString {
-		if (!Peeking()) {
-			const auto change = StartPeekFor(seconds);
-			if (change.pending || change.refused) {
-				return {};
-			}
-			return change.seconds
-				? u"Peeking for %1 - everything the preset hides is "
-					"showing."_q.arg(Length(change.seconds))
-				: u"Peeking until you press it again."_q;
-		}
-		EndPeek();
-		return u"Peek over."_q;
-	}();
-	if (!text.isEmpty()) {
-		if (const auto window = Core::App().activeWindow()) {
-			ShowToast(window, text);
-		}
-	}
+	TriggerQuickPeek(Core::App().activeWindow());
 }
 
 void Hotkeys::triggerPreset(const QString &preset) {
-	// Pressing the key of the preset already running turns it off rather than
-	// doing nothing. One key then means both "get to work" and "come back",
-	// which is what a single key wants to mean; a key that is a no-op half the
-	// time reads as broken.
-	const auto active = CurrentState().activePreset;
-	const auto wanted = active.compare(preset, Qt::CaseInsensitive)
-		? preset
-		: NormalPreset();
-	const auto window = Core::App().activeWindow();
-	if (!window || !window->maybeSession()) {
-		return;
+	if (const auto window = Core::App().activeWindow()) {
+		// Pressing the key of the preset already running turns it off rather than
+		// doing nothing. One key then means both "get to work" and "come back".
+		const auto wanted = CurrentState().activePreset.compare(preset, Qt::CaseInsensitive)
+			? preset
+			: NormalPreset();
+		RequestPresetChange(window, wanted);
 	}
-	const auto origin = base::make_weak(window);
-	RequestWait({
-		.action = WaitAction::ChangePreset,
-		.session = window->maybeSession(),
-		.preset = wanted,
-		.finished = [=] {
-			if (const auto live = origin.get()) {
-				const auto found = ActiveSettings().preset(wanted);
-				ShowToast(live, found
-					? u"Work Mode: %1."_q.arg(PresetTitle(*found))
-					: u"Work Mode off - stock Telegram Desktop."_q);
-			}
-		},
-	});
 }
 
 void Hotkeys::listen(not_null<Ui::RpWidget*> widget) {
@@ -247,6 +206,57 @@ void Hotkeys::listen(not_null<Ui::RpWidget*> widget) {
 }
 
 } // namespace
+
+void TriggerQuickPeek(Window::Controller *window) {
+	if (PeekCountdownPending()) {
+		CancelPendingPeek();
+		return;
+	}
+	const auto origin = base::make_weak(window);
+	const auto seconds = PeekHotkeySeconds(ActiveSettings());
+	const auto text = [&]() -> QString {
+		if (!Peeking()) {
+			const auto change = StartPeekFor(seconds);
+			if (change.pending || change.refused) {
+				return {};
+			}
+			return change.seconds
+				? u"Peeking for %1 - everything the preset hides is "
+					"showing."_q.arg(Length(change.seconds))
+				: u"Peeking until you press it again."_q;
+		}
+		EndPeek();
+		return u"Peek over."_q;
+	}();
+	if (!text.isEmpty()) {
+		if (const auto live = origin.get()) {
+			ShowToast(live, text);
+		}
+	}
+}
+
+void RequestPresetChange(
+		not_null<Window::Controller*> window,
+		const QString &preset) {
+	const auto session = window->maybeSession();
+	if (!session) {
+		return;
+	}
+	const auto origin = base::make_weak(window);
+	RequestWait({
+		.action = WaitAction::ChangePreset,
+		.session = session,
+		.preset = preset,
+		.finished = [=] {
+			if (const auto live = origin.get()) {
+				const auto found = ActiveSettings().preset(preset);
+				ShowToast(live, found
+					? u"Work Mode: %1."_q.arg(PresetTitle(*found))
+					: u"Work Mode off - stock Telegram Desktop."_q);
+			}
+		},
+	});
+}
 
 void ListenHotkeys(not_null<Ui::RpWidget*> widget) {
 	Instance().listen(widget);

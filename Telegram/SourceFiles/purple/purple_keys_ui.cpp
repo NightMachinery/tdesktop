@@ -3,6 +3,7 @@
 
 #include "purple/purple_keys.h"
 #include "purple/purple_keys_colors.h"
+#include "purple/purple_keys_work_mode.h"
 #include "purple/purple_list_filter_keys.h"
 #include "purple/purple_list_selection.h"
 
@@ -26,6 +27,7 @@
 #include "styles/style_boxes.h"
 #include "styles/style_keys_legend.h"
 #include "styles/style_layers.h"
+#include "styles/style_purple_peek_controls.h"
 #include "styles/style_widgets.h"
 #include "styles/style_window.h"
 
@@ -44,6 +46,7 @@
 #include <QtWidgets/QTextEdit>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <map>
 
@@ -1998,6 +2001,120 @@ private:
 	}
 	return QColor(0x3b, 0x82, 0xf6);
 }
+
+class ChoicePickerLayer final : public Ui::LayerWidget {
+public:
+	explicit ChoicePickerLayer(ChoicePickerConfig config)
+	: _config(std::move(config))
+	, _selected(_config.selected) {
+		setFocusPolicy(Qt::StrongFocus);
+		if (_config.status) {
+			connect(&_ticker, &QTimer::timeout, this, [=] { update(); });
+			_ticker.start(std::chrono::seconds(1));
+		}
+	}
+
+protected:
+	void doSetInnerFocus() override {
+		setFocus();
+	}
+
+	void parentResized() override {
+		const auto size = parentWidget()->size();
+		const auto margin = st::purpleChoiceMargin;
+		const auto chrome = st::purpleChoiceHeadingHeight + st::purpleChoiceHintHeight;
+		const auto width = std::min(st::purpleChoiceWidth, size.width() - 2 * margin);
+		const auto height = std::min(
+			chrome + int(_config.labels.size()) * st::purpleChoiceRowHeight,
+			size.height() - 2 * margin);
+		setGeometry((size.width() - width) / 2, (size.height() - height) / 3, width, height);
+	}
+
+	void keyPressEvent(QKeyEvent *event) override {
+		using Op = ModalChoice::Operation;
+		const auto key = ModalChoice::ReadKey(
+			_config.mode, ModalPhysicalKey(*event), event->modifiers());
+		if (key.operation == Op::Ignore) {
+			LayerWidget::keyPressEvent(event);
+			return;
+		}
+		if (!AllowModalLayerKey(*event, this, key.operation == Op::Move)) {
+			return;
+		}
+		if (key.operation == Op::Close) {
+			CloseModalFilterLayer(this);
+		} else if (key.operation == Op::Apply
+			|| (key.operation == Op::End && _config.status && _config.status().canEnd)) {
+			if (auto pick = std::move(_config.onPick)) {
+				pick(this, key.operation, _selected);
+			}
+		} else {
+			_selected = ModalChoice::Select(_selected, int(_config.labels.size()), key);
+			update();
+		}
+	}
+
+	void paintEvent(QPaintEvent *) override {
+		auto p = Painter(this);
+		auto hq = PainterHighQualityEnabler(p);
+		_roundRect.paint(p, rect());
+
+		const auto status = _config.status ? _config.status() : ChoicePickerStatus();
+		const auto pad = st::purpleChoiceMargin;
+		const auto mark = st::purpleChoiceMarkWidth;
+		const auto heading = st::purpleChoiceHeadingHeight;
+		const auto rowHeight = st::purpleChoiceRowHeight;
+		const auto footer = height() - st::purpleChoiceHintHeight;
+		const auto rtl = IsRtl(this);
+		const auto near = (rtl ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter;
+		const auto far = (rtl ? Qt::AlignLeft : Qt::AlignRight) | Qt::AlignVCenter;
+		const auto headingRect = QRect(pad, 0, width() - 2 * pad, heading);
+		p.setFont(st::semiboldFont);
+		p.setPen(st::windowActiveTextFg);
+		p.drawText(headingRect, near, _config.title);
+		p.setFont(st::normalFont);
+		p.setPen(st::windowSubTextFg);
+		const auto statusWidth = headingRect.width() - pad
+			- MeasureTextWidth(st::semiboldFont, _config.title);
+		p.drawText(headingRect, far, ElideText(st::normalFont, status.text, statusWidth));
+
+		const auto total = int(_config.labels.size());
+		const auto visible = std::clamp((footer - heading) / rowHeight, 1, total);
+		_first = std::clamp(_first, std::max(0, _selected - visible + 1),
+			std::min(_selected, total - visible));
+		for (auto i = _first; i != _first + visible; ++i) {
+			const auto y = heading + (i - _first) * rowHeight;
+			const auto row = QRect(pad / 2, y, width() - pad, rowHeight);
+			if (i == _selected) {
+				p.fillRect(row, st::windowBgOver->c);
+			}
+			const auto digit = QRect(rtl ? (width() - pad - mark) : pad, y, mark, rowHeight);
+			const auto text = QRect(pad + mark, y, width() - 2 * (pad + mark), rowHeight);
+			p.setPen(st::windowSubTextFg);
+			if (i < 9) {
+				p.drawText(digit, near, QString::number(i + 1));
+			}
+			p.setPen(st::windowFg);
+			p.drawText(text, near, ElideText(st::normalFont, _config.labels[i], text.width()));
+			if (i == status.current) {
+				p.setPen(st::windowActiveTextFg);
+				p.drawText(QRect(pad, y, width() - 2 * pad, rowHeight), far, u"✓"_q);
+			}
+		}
+
+		const auto hint = QRect(pad, footer, width() - 2 * pad, height() - footer);
+		p.fillRect(0, footer, width(), st::lineWidth, st::boxDividerBg->c);
+		p.setPen(st::windowSubTextFg);
+		p.drawText(hint, near, ElideText(st::normalFont, _config.hint, hint.width()));
+	}
+
+private:
+	ChoicePickerConfig _config;
+	int _selected = 0;
+	int _first = 0;
+	QTimer _ticker;
+	Ui::RoundRect _roundRect{ st::boxRadius, st::windowBg };
+};
 
 class UnreadBufferRowsWidget final : public Ui::RpWidget {
 public:
@@ -4525,6 +4642,10 @@ std::unique_ptr<Ui::LayerWidget> CreateDescribeLayer(DescribeData data) {
 
 std::unique_ptr<Ui::LayerWidget> CreateCommandPaletteLayer(PaletteConfig config) {
 	return std::make_unique<CommandPaletteLayer>(std::move(config));
+}
+
+std::unique_ptr<Ui::LayerWidget> CreateChoicePickerLayer(ChoicePickerConfig config) {
+	return std::make_unique<ChoicePickerLayer>(std::move(config));
 }
 
 std::unique_ptr<Ui::LayerWidget> CreateUnreadBufferLayer(UnreadBufferConfig config) {

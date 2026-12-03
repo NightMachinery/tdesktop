@@ -376,7 +376,7 @@ ordered(keys, "void BuildModalKeysSetting", "on_next(SetEnabled", "MxShortcutInS
 ordered(customize, "new QCheckBox(_browser)", "MxShortcutInStockModeValue()",
         "QSignalBlocker", "if (visibleContent())", "SetMxShortcutInStockMode")
 ordered(palette, "for (const auto &cmd : kCommands)", "cmd.action == Action::Run",
-        "CommandAvailable(cmd.action, target)", "CommandUnavailableReason(cmd)")
+        "CommandAvailable(cmd.action, target)", "CommandUnavailableReason(cmd, target)")
 needs_normal = between(keys, "bool RequiresModalInput", "QString CommandUnavailableReason")
 for action in ("SelectMessage", "DescribeChord", "UnreadBuffer", "TopicPalette"):
     assert f"Action::{action}" in needs_normal, action
@@ -1065,5 +1065,40 @@ ordered(delete_mine, "MTPmessages_Search SearchMine(", "Flag::f_top_msg_id",
 ordered(delete_mine, "SearchPage ReadPage(", "peerFromMTP(entry.vpeer_id())",
         "request.topicRoot != reply.topic", "DeleteMineMatches(request.rules, traits)")
 ordered(delete_mine, "void DeleteMineService::search()", "SearchMine(", "ReadPage(")
+
+peek = read("purple/purple_peek.cpp")
+for name, action, label in (
+    ("peek", "Peek", "lng_purple_keys_peek"),
+    ("work-mode", "WorkMode", "lng_purple_keys_work_mode"),
+    ("quick-peek", "QuickPeek", "lng_purple_keys_quick_peek"),
+    ("end-peek", "EndPeek", "lng_purple_keys_end_peek"),
+):
+    ordered(keys, f'{{ Action::{action}, "{name}", "work mode",', label)
+    assert not re.search(r'\{[^\n]*Action::' + action + r'[, }]', defaults), action
+ordered(keys, "QString PeekCommandUnavailableReason(", "&target.controller->session()",
+        "!Filtering(session)", "lng_purple_wait_peek_unavailable",
+        "Action::EndPeek", "!Peeking(session)", "!PeekStartPending(session)", "lng_purple_keys_no_peek")
+ordered(keys, "QString CommandUnavailableReason(", "IsPeekCommand", "PeekCommandUnavailableReason")
+ordered(keys, "void Keys::dispatch(", "case Action::Peek:", "showWorkModePicker(ModalChoice::Mode::Peek",
+        "case Action::WorkMode:", "showWorkModePicker(ModalChoice::Mode::WorkMode",
+        "case Action::QuickPeek:", "TriggerQuickPeek(",
+        "case Action::EndPeek:", "WaitAction::EndPeek, .session = &current->session()")
+choice = between(keys, "void Keys::showWorkModePicker(", "void Keys::stepTopic(")
+ordered(choice, "CurrentPeekState(session.get())", "PeekTapSeconds(ActiveSettings())",
+        "PeekRemainingText(PeekLeftSeconds(state, now))", "ModalChoice::PresetOrder(settings)",
+        "ModalChoice::CurrentPreset(names, CurrentState().activePreset)", "AccountWorkMode::Stock")
+ordered(choice, "QTimer::singleShot", "guard->owner() != original.get()", "topShownLayer()",
+        "anim::type::instant", "const auto live = &original->session()",
+        "WaitAction::EndPeek, .session = live",
+        "RequestWait({ .session = live, .seconds = PeekDetentSecondsAt(selected)",
+        "names[selected] != CurrentState().activePreset", "RequestPresetChange(")
+ordered(keys_ui, "class ChoicePickerLayer final", "ModalChoice::ReadKey(", "AllowModalLayerKey",
+        "CloseModalFilterLayer", "ModalChoice::Select")
+ordered(peek, "void Hotkeys::triggerPeek()", "TriggerQuickPeek(Core::App().activeWindow())")
+ordered(peek, "void TriggerQuickPeek(", "PeekCountdownPending()", "CancelPendingPeek()",
+        "PeekHotkeySeconds", "StartPeekFor(seconds)", "EndPeek()", "Peek over.")
+ordered(peek, "void Hotkeys::triggerPreset(", "NormalPreset()", "RequestPresetChange(window, wanted)")
+ordered(peek, "void RequestPresetChange(", "window->maybeSession()", "RequestWait(",
+        "WaitAction::ChangePreset", ".session = session", "ShowToast")
 
 print("Modal key, status line, which-key, cheatsheet, M-x, localleader, hints and background routes passed")

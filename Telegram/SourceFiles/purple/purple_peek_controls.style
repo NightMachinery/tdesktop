@@ -1,5 +1,12 @@
 using "ui/layers/layers.style";
 
+purpleChoiceWidth: 520px;
+purpleChoiceMargin: 16px;
+purpleChoiceRowHeight: 32px;
+purpleChoiceHeadingHeight: 44px;
+purpleChoiceHintHeight: 30px;
+purpleChoiceMarkWidth: 28px;
+
 purplePeekPadding: 24px;
 purplePeekGap: 24px;
 purplePeekHeading: FlatLabel(boxTitle) {

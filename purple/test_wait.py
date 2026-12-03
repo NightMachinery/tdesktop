@@ -73,6 +73,7 @@ end = config_source.index('std::optional<AccountSettingsWriteTarget> Config::che
 flags += ['-I', str(work)]
 inputs = ('purple/test_wait.cpp', 'purple/test_wait.py',
     'Telegram/SourceFiles/purple/purple_gate.cpp', 'Telegram/SourceFiles/purple/purple_gate.h',
+    'Telegram/SourceFiles/purple/purple_keys_work_mode.h', 'Telegram/SourceFiles/purple/purple_list_filter_keys.h',
     'Telegram/SourceFiles/purple/purple_wait_gate.h', 'Telegram/SourceFiles/purple/purple_wait_gate.cpp',
     'Telegram/SourceFiles/purple/purple_wait_key_filter.h', 'Telegram/SourceFiles/purple/purple_wait_key_filter.cpp',
     'Telegram/SourceFiles/purple/purple_config.cpp', 'Telegram/SourceFiles/purple/purple_config.h',

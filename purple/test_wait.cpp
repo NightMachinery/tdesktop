@@ -1,4 +1,5 @@
 #include "purple/purple_wait_gate.h"
+#include "purple/purple_keys_work_mode.h"
 #include "purple/purple_engine.h"
 #include "purple/purple_state.h"
 #include "purple/purple_local_choice.h"
@@ -1997,6 +1998,70 @@ void KeyCases() {
 	CHECK(aborted == before);
 }
 
+void PickerCases() {
+	using namespace ModalChoice;
+	const auto peek = Mode::Peek;
+	const auto work = Mode::WorkMode;
+	const auto read = [](Mode mode, int key, Qt::KeyboardModifiers mods = {}) {
+		return ReadKey(mode, key, mods);
+	};
+	const auto lengths = std::vector{ 60, 120, 300, 600, 900, 1800, 3600, 0 };
+	CHECK(int(PeekDetentsSeconds().size()) + 1 == int(lengths.size()));
+	for (auto i = 0; i != int(lengths.size()); ++i) {
+		const auto key = read(peek, Qt::Key_1 + i);
+		CHECK(key.operation == Operation::Jump);
+		CHECK(Select(0, int(lengths.size()), key) == i);
+		CHECK(PeekDetentSecondsAt(i) == lengths[i]);
+	}
+	CHECK(read(peek, Qt::Key_9).operation == Operation::Ignore);
+	CHECK(read(work, Qt::Key_9).operation == Operation::Jump);
+	CHECK(Select(2, 4, read(work, Qt::Key_9)) == 2);
+	CHECK(Select(0, 12, read(work, Qt::Key_9, Qt::KeypadModifier)) == 8);
+	CHECK(Select(8, 12, read(work, Qt::Key_J)) == 9);
+	CHECK(Select(0, 8, read(peek, Qt::Key_H)) == 0);
+	CHECK(Select(7, 8, read(peek, Qt::Key_L)) == 7);
+	CHECK(Select(3, 8, read(peek, Qt::Key_H)) == 2);
+	CHECK(Select(3, 8, read(peek, Qt::Key_L)) == 4);
+	CHECK(Select(3, 8, read(peek, Qt::Key_J)) == 4);
+	CHECK(Select(3, 8, read(peek, Qt::Key_K)) == 2);
+	CHECK(read(work, Qt::Key_H).operation == Operation::Ignore);
+	CHECK(read(peek, Qt::Key_Return).operation == Operation::Apply);
+	CHECK(read(work, Qt::Key_Enter, Qt::KeypadModifier).operation == Operation::Apply);
+	CHECK(read(peek, Qt::Key_Return, Qt::ShiftModifier).operation == Operation::Ignore);
+	CHECK(read(peek, Qt::Key_X).operation == Operation::End);
+	CHECK(read(work, Qt::Key_X).operation == Operation::Ignore);
+	CHECK(read(peek, Qt::Key_Escape).operation == Operation::Close);
+	CHECK(read(work, Qt::Key_Escape).operation == Operation::Close);
+	CHECK(read(peek, Qt::Key_BracketLeft, ListFilter::kControl).operation == Operation::Close);
+	CHECK(read(peek, Qt::Key_Q).operation == Operation::Close);
+
+	constexpr auto now = 1000;
+	auto state = State();
+	CHECK(PeekInitial(state, now, 300) == 2);
+	CHECK(PeekInitial(state, now, 0) == 7);
+	CHECK(StartPeek(state, now, 300));
+	CHECK(PeekInitial(state, now + 199, 300) == 1);
+	CHECK(PeekInitial(state, now + 210, 300) == 0);
+	CHECK(PeekInitial(state, now + 300, 300) == 2);
+	CHECK(StartPeek(state, now, 0));
+	CHECK(PeekInitial(state, now, 300) == 7);
+
+	auto settings = Settings();
+	settings.presets = {
+		Preset{ .name = u"study"_q },
+		Preset{ .name = u"Study"_q },
+		Preset{ .name = u"deep work"_q },
+	};
+	const auto order = PresetOrder(settings);
+	CHECK(order == (std::vector{ NormalPreset(), u"study"_q, u"Study"_q, u"deep work"_q }));
+	CHECK(CurrentPreset(order, NormalPreset()) == 0);
+	CHECK(CurrentPreset(order, u"study"_q) == 1);
+	CHECK(CurrentPreset(order, u"Study"_q) == 2);
+	CHECK(CurrentPreset(order, u"deep work"_q) == 3);
+	CHECK(CurrentPreset(order, u"missing"_q) == -1);
+	CHECK(PresetOrder(Settings()) == std::vector{ NormalPreset() });
+}
+
 } // namespace
 
 int main(int argc, char *argv[]) {
@@ -2011,6 +2076,7 @@ int main(int argc, char *argv[]) {
 	FocusPreferenceProbe::Cases();
 	GateCases();
 	PeekCases();
+	PickerCases();
 	KeyCases();
 	FocusPreferenceProbe::ReadyStepCases();
 	FocusPreferenceProbe::PresenceCases();

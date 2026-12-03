@@ -1504,6 +1504,19 @@ starts a new peek for `hotkey_length`.
 Holding the shortcut does not repeat the toggle. Under Normal, where nothing
 is hidden, the shortcut leaves Peek off and explains that Work Mode is off.
 
+### Peek from M-x
+
+`peek` opens a keyboard picker for the active account with the same seven
+durations and “Until I stop” choice as the chips. With Peek off, selection
+starts at the detent for `tap`. During a Peek, it starts at the same detent
+the chips highlight and shows the remaining time. Press Return to start or
+restart at the selected duration. Press `x` to end a running Peek.
+
+`quick-peek` uses the Peek shortcut's behavior and `hotkey_length`.
+`end-peek` ends Peek for the active account or cancels that account's pending
+start. The countdown and ready screens keep their own keyboard controls.
+See [M-x picker keys](keys.md#work-mode-and-peek).
+
 ### Chips, not a checkbox alone
 
 The preset box carries the lengths as a row of chips under the checkbox: one

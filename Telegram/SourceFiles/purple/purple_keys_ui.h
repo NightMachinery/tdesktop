@@ -21,6 +21,11 @@ namespace Main {
 class Session;
 } // namespace Main
 
+namespace Purple::ModalChoice {
+enum class Mode;
+enum class Operation;
+} // namespace Purple::ModalChoice
+
 namespace Purple::ModalUi {
 
 class ModalStatusBar final : public Ui::RpWidget {
@@ -146,6 +151,25 @@ struct PaletteConfig {
 
 [[nodiscard]] std::unique_ptr<Ui::LayerWidget> CreateCommandPaletteLayer(
 	PaletteConfig config);
+
+struct ChoicePickerStatus {
+	QString text;
+	int current = -1;
+	bool canEnd = false;
+};
+
+struct ChoicePickerConfig {
+	ModalChoice::Mode mode;
+	QString title;
+	QString hint;
+	std::vector<QString> labels;
+	int selected = 0;
+	Fn<ChoicePickerStatus()> status;
+	Fn<void(not_null<Ui::LayerWidget*>, ModalChoice::Operation, int)> onPick;
+};
+
+[[nodiscard]] std::unique_ptr<Ui::LayerWidget> CreateChoicePickerLayer(
+	ChoicePickerConfig config);
 
 struct UnreadBufferConfig {
 	base::weak_ptr<Main::Session> session;

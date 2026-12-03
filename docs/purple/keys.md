@@ -243,6 +243,24 @@ To type the usual Option+X character while modal input is off, disable
 **Option+X opens commands with modal keys off** under **Settings > Purple >
 Privacy & controls** or in **Customize settings**.
 
+### Work Mode and Peek
+
+- `work-mode` lists Normal (Work Mode off) and each preset in file order.
+  The current preset has a check mark. Use `j` and `k` to move, `1` through
+  `9` to jump, Return to apply, and Escape to close. Applying the current row
+  closes the picker. Per-account list modes such as Stock are set through the
+  Work Mode box's separate account lists control.
+- `peek` lists the seven fixed durations and “Until I stop”. Use `h`/`l` or
+  `j`/`k` to move, `1` through `8` to jump, and Return to start or restart.
+  Press `x` to end a running Peek or Escape, `C-[`, or `q` to close.
+- `quick-peek` runs the configured Peek hotkey action, including its
+  `hotkey_length`. `end-peek` stops a running Peek or cancels a pending start
+  for the active account. The countdown cover already accepts any key to
+  abort, and the ready step reserves Return for confirmation.
+
+All four names can be bound in `keys.edn`. The usual Work Mode waits and
+Peek start delay apply.
+
 ## Customize settings
 
 Press `SPC f e d` in Normal mode or run `:customize-settings` in the command

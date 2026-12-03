@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+namespace Window { class Controller; }
+
 namespace Ui {
 class RpWidget;
 } // namespace Ui
@@ -24,6 +26,10 @@ namespace Purple {
 // exists to avoid - so they stay out of that table and reload with the file
 // they belong to.
 void ListenHotkeys(not_null<Ui::RpWidget*> widget);
+void TriggerQuickPeek(Window::Controller *window);
+void RequestPresetChange(
+	not_null<Window::Controller*> window,
+	const QString &preset);
 
 // Says what ended the last peek, once, if a lock did.
 //
