@@ -178,7 +178,10 @@ with at most four strokes per chord:
     [settings.toml](config.md#hint-badges). Telegram's copy and selection
     restrictions apply.
 - **Insert mode (`:insert`):** `C-[` enters Normal mode, `M-x` opens the
-  command palette and restores focus to the composer on cancel.
+  command palette and restores focus to the composer on cancel. `M-DEL`
+  (Option/Alt+Backspace) deletes backward as in Doom: the blanks before the
+  cursor, else the line break, else the word or punctuation run, never past
+  the start of the line (`kill-word-backward`).
 
 Window hints cover Qt buttons, dialog and topic rows, shared media and Music
 rows, and message elements with a click handler. Native OS dialogs, embedded

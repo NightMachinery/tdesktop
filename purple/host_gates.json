@@ -653,6 +653,15 @@
       ]
     },
     {
+      "name": "test_kill_backward",
+      "driver": "purple/test_kill_backward.sh",
+      "coverage": "M-DEL's backward kill: blanks, line break, word or punctuation run",
+      "compiles": true,
+      "fixtures": [
+        "purple/test_kill_backward.cpp"
+      ]
+    },
+    {
       "name": "test_key_scroll",
       "driver": "purple/test_key_scroll.sh",
       "coverage": "Clock-driven held scrolling, reversal, and settled state",

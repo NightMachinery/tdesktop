@@ -56,6 +56,7 @@
 #include "purple/purple_gate.h"
 #include "purple/purple_hint_hydra.h"
 #include "purple/purple_key_repeat.h"
+#include "purple/purple_kill_backward.h"
 #include "purple/purple_key_scroll.h"
 #include "purple/purple_keys_mx.h"
 #include "purple/purple_keys_ui.h"
@@ -548,6 +549,7 @@ enum class Action {
 	NoticeHistory,
 	StockShortcuts,
 	ReloadKeymap,
+	KillWordBackward,
 };
 
 using ChatMediaType = Storage::SharedMediaType;
@@ -926,6 +928,9 @@ const Command kCommands[] = {
 	{ Action::ReloadKeymap, "reload-keymap", "help", "",
 		"refresh bindings keys configuration",
 		[] { return u"Reload keys.edn"_q; } },
+	{ Action::KillWordBackward, "kill-word-backward", "mode", "Needs a text field",
+		"delete backward kill word erase",
+		[] { return u"Delete the word before the cursor"_q; } },
 };
 
 using Chord = std::vector<int>;
@@ -1976,11 +1981,73 @@ QString PeekCommandUnavailableReason(Action action, const Target &target) {
 	return {};
 }
 
+// M-DEL in a text field: see purple_kill_backward.h for the rule.
+KillBackward::Kind KillKindOf(QChar ch) {
+	using Kind = KillBackward::Kind;
+	if (ch == u'\n' || ch == QChar::LineSeparator || ch == QChar::ParagraphSeparator) {
+		return Kind::Newline;
+	} else if (ch == u' ' || ch == u'\t') {
+		return Kind::Blank;
+	}
+	return (ch.isLetterOrNumber() || ch.isMark()) ? Kind::Word : Kind::Punct;
+}
+
+int KillBackwardStart(const QString &text, int pos) {
+	return KillBackward::Start(pos, [&](int i) { return KillKindOf(text[i]); });
+}
+
+// The editable text field M-DEL acts on: the focused widget or the one whose
+// viewport has focus.
+QWidget *KillTarget(QWidget *focus) {
+	for (auto w = focus; w; w = (w == focus) ? w->parentWidget() : nullptr) {
+		if (const auto edit = qobject_cast<QTextEdit*>(w)) {
+			return edit->isReadOnly() ? nullptr : edit;
+		} else if (const auto line = qobject_cast<QLineEdit*>(w)) {
+			return line->isReadOnly() ? nullptr : line;
+		}
+	}
+	return nullptr;
+}
+
+// Deletes through the widget's own cursor, so undo and the field's change
+// signals work as for Backspace. A selection is deleted as Backspace would.
+void KillWordBackward(QWidget *focus) {
+	const auto target = KillTarget(focus);
+	if (const auto edit = qobject_cast<QTextEdit*>(target)) {
+		auto cursor = edit->textCursor();
+		if (!cursor.hasSelection()) {
+			const auto block = cursor.block();
+			const auto inBlock = cursor.position() - block.position();
+			if (inBlock == 0) {
+				cursor.movePosition(QTextCursor::PreviousCharacter, QTextCursor::KeepAnchor);
+			} else {
+				cursor.setPosition(
+					block.position() + KillBackwardStart(block.text(), inBlock),
+					QTextCursor::KeepAnchor);
+			}
+		}
+		cursor.removeSelectedText();
+		edit->setTextCursor(cursor);
+	} else if (const auto line = qobject_cast<QLineEdit*>(target)) {
+		if (!line->hasSelectedText()) {
+			const auto pos = line->cursorPosition();
+			const auto start = KillBackwardStart(line->text(), pos);
+			if (start == pos) {
+				return;
+			}
+			line->setSelection(pos, start - pos);
+		}
+		line->del();
+	}
+}
+
 bool Available(Action action, const Target &target) {
 	if (IsPeekCommand(action)) {
 		return PeekCommandUnavailableReason(action, target).isEmpty();
 	} else if (action == Action::WorkMode) {
 		return target.controller != nullptr;
+	} else if (action == Action::KillWordBackward) {
+		return KillTarget(target.focus.data()) != nullptr;
 	}
 	if (MusicAction(action)) return target.contextMap == MapKind::Music;
 	if (target.contextMap == MapKind::Music && MusicNavigation(action)) return true;
@@ -5398,6 +5465,9 @@ void Keys::dispatch(Action action, const Target &target, int count, ScrollPress 
 	case Action::NoticeHistory:
 		clearPrefix();
 		Purple::OpenPurpleNoticeHistory(_window);
+		break;
+	case Action::KillWordBackward:
+		KillWordBackward(target.focus.data());
 		break;
 	case Action::ReloadKeymap:
 		ReloadKeymapStore();

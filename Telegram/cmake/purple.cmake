@@ -174,6 +174,7 @@ PRIVATE
     purple/purple_keys.cpp
     purple/purple_keys.h
     purple/purple_key_repeat.h
+    purple/purple_kill_backward.h
     purple/purple_key_scroll.h
     purple/purple_keys_colors.h
     purple/purple_keys_mx.h
