@@ -100,9 +100,17 @@ struct Owner {
 		fire(OnRead);
 	}
 };
+struct DocumentMediaView {
+	bool playable = true;
+	bool canBePlayed() const { return playable; }
+};
 struct DocumentData {
 	Owner *o = nullptr;
 	bool voice = true, round = false, music = false;
+	bool streamable = true;
+	DocumentMediaView mediaView;
+	bool supportsStreaming() const { return streamable; }
+	const DocumentMediaView *createMediaView() const { return &mediaView; }
 	Owner &owner() const { return *o; }
 	Main::Session &session() const { return *o->s; }
 	bool isAudioFile() const { return music; }

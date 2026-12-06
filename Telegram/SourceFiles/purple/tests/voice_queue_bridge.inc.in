@@ -73,6 +73,8 @@ class PlaylistPlayerCallGuard {
 };
 } // namespace Purple
 
+/* NATIVE_VIEW_ONCE_ROUND */
+
 namespace Baseline {
 using PlaylistContext = Media::Player::PlaylistContext;
 struct Data {
