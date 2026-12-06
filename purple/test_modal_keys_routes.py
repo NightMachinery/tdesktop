@@ -463,14 +463,14 @@ ordered(customize, "FilterCustomizeSettingsInput", "owns(target)", "HandleModalW
 ordered(hint_targets, "void AddButton", "SendButton::Type::Record", "SendButton::Type::Round",
         "send->state() == *sendState", "clicked(Qt::NoModifier, Qt::LeftButton)")
 hydra = read("purple/purple_hint_hydra.cpp")
-ordered(hydra, "const auto attention", "TaggedHintRole(action, attention", "HintMnemonics(requests)")
+ordered(hydra, "const auto attention", "TaggedHintRole(action.get(), attention", "HintMnemonics(requests)")
 ordered(read("ui/controls/delete_message_context_action.cpp"), "ActionWithTimer::ActionWithTimer",
-        "SetWindowHintRole(_dummyAction, Purple::HintRole::Destructive)", "DeleteMessageContextAction(",
-        "SetWindowHintRole(action, Purple::HintRole::Destructive)")
+        "SetWindowHintRole(this, Purple::HintRole::Destructive)", "DeleteMessageContextAction(",
+        "SetWindowHintRole(action.get(), Purple::HintRole::Destructive)")
 ordered(hint_targets, "const auto handler = layout->getState", "WindowHintHandlerRole(handler)",
         "layout->getState(local - live.geometry.topLeft(), {}).link == handler")
 ordered(hydra, "void keyPressEvent", "AllowModalLayerKey(*e, this)", "live()", "Qt::Key_Backspace", "Qt::Key_Return")
-ordered(hydra, "void load(", "menu->actions()", "action->isEnabled()", "menu->ensureSubmenu", "HintMnemonics")
+ordered(hydra, "void load(", "menu->items()", "action->isEnabled()", "menu->ensureSubmenu", "HintMnemonics")
 ordered(hydra, "void choose(", "action.child", "action.native->trigger()", "const auto menu = std::move(_menu)",
         "closeLayer();", "if (allowed() && current())", "trigger()")
 ordered(keys, "void Keys::showHintHydra", "guard->owner() == original.get()", "target.nativeMenu()", "target.current()",
