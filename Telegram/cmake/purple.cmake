@@ -54,6 +54,11 @@ PRIVATE
     purple/purple_control_subscriptions.cpp
     purple/purple_control_server.h
     purple/purple_control_settings.cpp
+    purple/purple_control_send.cpp
+    purple/purple_control_send.h
+    purple/purple_control_send_app.cpp
+    purple/purple_control_send_text.cpp
+    purple/purple_control_send_text.h
     purple/purple_archive_sqlite.cpp
     purple/purple_archive_sqlite.h
     purple/purple_archive_v2_schema.cpp

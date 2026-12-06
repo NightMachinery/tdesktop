@@ -196,9 +196,9 @@ void DispatchCases() {
 void LockPolicyCases() {
 	auto policy = ControlPolicy();
 	policy.enabled = true;
-	Check(policy.allowLocked == std::array{false, true, true, false, true}, "owner defaults migrate absent local preferences");
+	Check(policy.allowLocked == std::array{false, true, true, false, true, true, false}, "owner defaults migrate absent local preferences");
 	const auto commands = std::array{u"window.list"_q, u"media.play"_q, u"media.now"_q, u"media.now"_q, u"emoji.render"_q};
-	for (auto index = 0; index < kControlLockUnitCount; ++index) {
+	for (auto index = 0; index < commands.size(); ++index) {
 		for (const auto locked : {false, true}) {
 			for (const auto allowed : {false, true}) {
 				policy.locked = locked; policy.allowLocked[index] = allowed;

@@ -50,3 +50,37 @@ runs until interrupted. Refused media lock events contain no metadata and keep w
 master/group revocation or another terminal topic error exits with the existing
 error code and closes both topics. An idle watch has no read timeout after its
 subscription acknowledgement. See the control-socket documentation for bounds.
+
+
+## Send through Purple
+
+Enable **Send messages** in **Settings → Purple → Local automation**. It starts
+off. Sending to Saved Messages is allowed while locked by default. To send
+to specific other chats while locked, add them under **Sending exceptions
+while locked**. Work Mode still applies.
+
+```sh
+tdesktop-cli send --print-ids me 'A **formatted** message'
+tdesktop-cli send --silent -f report.pdf -f notes.txt saved 'Files'
+tdesktop-cli send --parse-mode rich --account 0 me - < notes.md
+```
+
+Use `me` or `saved` for Saved Messages, or an exact `@username` or numeric peer
+ID. For a negative ID, put `--` before the receiver. The active account is the
+default. `hello --json` shows account indexes when sending is enabled. A
+message of `-` takes UTF-8 on stdin. The message can be omitted for a file-only
+send.
+
+The default parse mode is `md`. `html` accepts HTML formatting, `none` sends
+plain text and `rich` sends Markdown for Telegram to render as a rich message
+on Premium accounts. For every mode, longer text splits into a reply chain.
+`--max-parts` defaults to 3, after which the original text goes as a file.
+Pass `--max-parts 0` to remove that cap. Rich text and text too long for a
+caption go before the attachments.
+
+Repeat `-f` or `--file` for multiple files. Use `--force-document` to send as
+documents and `--no-album` to send separately. Use `--timeout` for the
+confirmation wait (default `10m`), `--print-ids` for one confirmed message ID
+per line, or `--json` for the full response.
+
+[Socket protocol and lock settings](../../../docs/purple/control_socket.md)

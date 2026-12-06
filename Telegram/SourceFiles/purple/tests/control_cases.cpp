@@ -75,7 +75,7 @@ void PolicyCases() {
 			"all other registered commands refuse master off");
 	}
 	policy.enabled = true;
-	for (const auto enabled : policy.groups) Check(enabled, "all five groups default on");
+	Check(policy.groups == kControlGroupDefaults && !policy.groups[kControlSendGroup], "only send defaults off");
 	policy.groups[0] = false;
 	Check(AuthorizeControlCommand(u"window.list"_q, policy).code == u"capability-off"_q, "window group refusal");
 	policy.groups[0] = true;
@@ -532,7 +532,7 @@ void ProtocolBoundCases() {
 	Check(pending.size() == 8, "pending handler callbacks remain capped at eight");
 	socket->abort();
 	socket = connect();
-	socket->write(QByteArray(kControlLineBytes + 1, 'x'));
+	socket->write(QByteArray(kControlSendLineBytes + 1, 'x'));
 	Check(Wait([&] { return socket->state() == QLocalSocket::UnconnectedState; }), "oversized unterminated frame disconnects");
 	socket = connect();
 	frames.clear();

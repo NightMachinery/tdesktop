@@ -19,6 +19,7 @@ public:
 	~ControlServer();
 	void configure(ControlEndpointOptions options);
 	void setPolicy(ControlPolicy policy);
+	[[nodiscard]] ControlPolicy policy() const;
 	void stop();
 	void notify(ControlTopic topic);
 
