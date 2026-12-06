@@ -86,9 +86,11 @@ changing it later recompiles the whole Telegram target.
 purple/build_deps.sh
 ```
 
-This mirrors the corresponding CI steps and installs into
-`../tdesktop-libs/local/`. It skips anything already installed there, so it is
-safe to re-run. `tg_owt` is the biggest of the three, at 1401 objects.
+This installs packaged-build dependencies into `../tdesktop-libs/local/`.
+v7.5.1 uses WebRTC M159 at `a9aea5d1b0bb`. To keep an older checkout buildable,
+set `LibrariesPath` to a new directory when building M159, then pass the same
+`LibrariesPath` to `purple/build_app.sh` for v7.5.1. The build script refuses
+to overwrite a WebRTC installation at a different revision. `tg_owt` is the biggest of the three, at 1401 objects.
 
 Big is not the same as slow here, and it is worth knowing which. Measured on
 the M2 at `CMAKE_BUILD_PARALLEL_LEVEL=4`, the whole `tg_owt` build is about
@@ -253,17 +255,13 @@ Once the app links, the set-aside prefix and the new clone tree under
 the rebuilt app has actually been run, not merely linked. It is the only
 rollback, and `brew cleanup` will have destroyed the matching keg.
 
-### Rust libraries (tlottie and wallet-engine)
+### Rust libraries
 
-Upstream v7.3.3 links two Rust libraries, the tlottie animation renderer and
-the wallet engine, and the packaged CMake route requires them.
-`purple/build_rust_deps.sh` builds both the way upstream's
-`.github/workflows/mac_packaged.yml` does: one umbrella crate, `tdesktop_rust`,
-so a single copy of the Rust standard library ends up in the app. The script
-installs `lib/libtdesktop_rust.a`, `include/tlottie/tlottie.h`, and the
-generated `wallet_engine.hpp` and `wallet_engine.cpp` under
-`include/wallet_engine` into `RustPrefix` (default
-`../tdesktop-libs/local/tdesktop_rust`). The pinned Rust toolchain, the sources
+Telegram Desktop v7.5.1 links tlottie, wallet-engine, tinyasr, tinylid, tmath,
+and tmarkdown through one Rust static archive. Run
+`purple/build_rust_deps.sh` to build the arm64 archive and install the
+headers, wallet bindings, and tmath replay resources into `RustPrefix`
+(default `../tdesktop-libs/local/tdesktop_rust`). The pinned Rust toolchain, the sources
 and cargo's target directory go under `RustWorkRoot`, with their own
 `RUSTUP_HOME` and `CARGO_HOME`, so `~/.rustup` is untouched. It refuses to run
 if `mac_packaged.yml` no longer pins the same commits.

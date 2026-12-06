@@ -10,9 +10,8 @@ set -e
 RepoPath="$(cd "$(dirname "$0")/.." && pwd)"
 LibrariesPath="${LibrariesPath:-$(dirname "$RepoPath")/tdesktop-libs}"
 TDE2E="${TDE2E:-51743dfd01dff6179e2d8f7095729caa4e2222e9}"
-# The commit Telegram/build/prepare/prepare.py pins. The packaged workflow
-# takes tg_owt's master instead; a pin keeps WebRTC from moving under a build.
-TgOwt="${TgOwt:-07fb35bc33b3e79125a1beab7690e830f183f5d8}"
+# Match the WebRTC commit pinned by prepare.py and mac_packaged.yml.
+TgOwt="${TgOwt:-a9aea5d1b0bb02a9646941906d671186e9b8bace}"
 GIT="${GIT:-https://github.com}"
 
 export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-13}"
@@ -36,7 +35,7 @@ fi
 
 if [ -d "$LibrariesPath/local/tg_owt" ] \
         && [ "$(cat "$LibrariesPath/local/tg_owt/purple-commit" 2>/dev/null)" != "$TgOwt" ]; then
-    echo "local/tg_owt is not tg_owt $TgOwt; move it aside to rebuild." >&2
+    echo "local/tg_owt is not tg_owt $TgOwt. Use a separate LibrariesPath to keep the current build working." >&2
     exit 1
 fi
 if [ ! -d "$LibrariesPath/local/tg_owt" ]; then
