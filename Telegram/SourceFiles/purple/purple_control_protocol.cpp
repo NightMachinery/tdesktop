@@ -120,10 +120,19 @@ ControlResult ControlError(QString code, QString message) {
 	return { {}, std::move(code), std::move(message) };
 }
 
+std::optional<qint64> ControlSendTimeout(const ControlRequest &request) {
+	if (!request.arguments.contains(u"timeout_ms"_q)) {
+		return kControlSendTimeout;
+	}
+	const auto timeout = ControlIntegerArgument(request, u"timeout_ms"_q);
+	return (timeout && *timeout >= 1000 && *timeout <= kControlSendMaxTimeout)
+		? timeout : std::nullopt;
+}
+
 ControlParseResult ParseControlRequest(const QByteArray &line) {
 	auto result = ControlParseResult();
 	result.error = ControlError(u"bad-request"_q, u"Expected a UTF-8 JSON request object."_q);
-	if (line.size() > kControlLineBytes || QString::fromUtf8(line).toUtf8() != line) return result;
+	if (line.size() > kControlSendLineBytes || QString::fromUtf8(line).toUtf8() != line) return result;
 	const auto document = QJsonDocument::fromJson(line);
 	if (!document.isObject()) return result;
 	const auto object = document.object();
@@ -140,6 +149,9 @@ ControlParseResult ParseControlRequest(const QByteArray &line) {
 	const auto arguments = object.value(u"args"_q);
 	if (!version || !id || !command.isString() || command.toString().isEmpty()
 		|| command.toString().size() > 96 || !arguments.isObject()) return result;
+	if (line.size() > kControlLineBytes && command.toString() != u"message.send"_q) {
+		return result;
+	}
 	result.request = ControlRequest{
 		*id, command.toString(), arguments.toObject(), tokens.value(u"args"_q).toObject(),
 	};
@@ -156,10 +168,14 @@ QByteArray EncodeControlReply(QJsonValue id, ControlResult result) {
 	if (result.code.isEmpty()) {
 		object.insert(u"result"_q, result.value);
 	} else {
-		object.insert(u"error"_q, QJsonObject{
+		auto error = QJsonObject{
 			{ u"code"_q, result.code },
 			{ u"message"_q, result.message },
-		});
+		};
+		if (result.partialSendIds.isArray()) {
+			error.insert(u"ids"_q, result.partialSendIds);
+		}
+		object.insert(u"error"_q, error);
 	}
 	auto bytes = QJsonDocument(object).toJson(QJsonDocument::Compact);
 	if (bytes.size() > kControlLineBytes) {

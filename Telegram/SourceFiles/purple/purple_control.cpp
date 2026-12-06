@@ -6,6 +6,7 @@
 #include "media/player/media_player_instance.h"
 #include "platform/platform_specific.h"
 #include "purple/purple_control_server.h"
+#include "purple/purple_control_send.h"
 #include "purple/purple_emoji_export.h"
 #include "purple/purple_gate.h"
 #include "purple/purple_music_section.h"
@@ -14,6 +15,7 @@
 #include "settings.h"
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDir>
+#include <QtCore/QJsonDocument>
 #include <QtCore/QPointer>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QWidget>
@@ -25,10 +27,11 @@ namespace Purple {
 namespace {
 
 constexpr auto kEnabledKey = std::string_view("automation.enabled");
+constexpr auto kSendExceptionsKey = std::string_view("automation.send.exceptions");
 constexpr auto kPathKey = std::string_view("automation.socket-path");
 constexpr auto kGroupKeys = std::array<std::string_view, kControlGroupCount>{
 	"automation.window", "automation.media.control", "automation.media.info",
-	"automation.lock", "automation.emoji",
+	"automation.lock", "automation.emoji", "automation.send",
 };
 rpl::event_stream<> SettingsChanges;
 rpl::variable<QString> SocketPath;
@@ -109,8 +112,22 @@ QPointer<ControlService> Service;
 
 ControlService::ControlService()
 : QObject(QCoreApplication::instance())
-, _server([](const ControlRequest &request, const ControlPolicy &policy, ControlReply reply) {
-	DispatchControlRequest(request, policy, VersionText(), WindowAdapter(), std::move(reply), RequestEmojiRender, AppControlMediaAdapter());
+, _server([this](const ControlRequest &request, const ControlPolicy &policy, ControlReply reply) {
+	const auto includeAccounts = request.command == u"hello"_q
+		&& policy.enabled && policy.groups[kControlSendGroup];
+	DispatchControlRequest(request, policy, VersionText(), WindowAdapter(),
+		[=](ControlResult result) {
+			if (includeAccounts) {
+				result.value.insert(u"accounts"_q, ControlSendAccounts());
+			}
+			reply(std::move(result));
+		},
+		RequestEmojiRender, AppControlMediaAdapter(),
+		[weak = QPointer(this)](const ControlRequest &request, const ControlPolicy &policy, ControlReply reply) {
+			SendControlMessage(request, policy.generation, [weak] {
+				return weak ? weak->_server.policy() : ControlPolicy();
+			}, std::move(reply));
+		});
 }, [](QString path, QString error) {
 	SocketPath = path;
 	SocketStatus = error.isEmpty() ? path : error;
@@ -121,7 +138,12 @@ ControlService::ControlService()
 		AppControlMediaAdapter().now(std::nullopt, std::move(active), std::move(reply));
 	}
 }) {
-	ActiveChanges() | rpl::on_next([=] { _server.notify(ControlTopic::Media); }, _lifetime);
+	ActiveChanges() | rpl::on_next([=] {
+		_server.notify(ControlTopic::Media);
+		if (ControlAutomationEnabled() && ControlGroupEnabled(kControlSendGroup)) {
+			refreshPolicy();
+		}
+	}, _lifetime);
 	Core::App().passcodeLockChanges() | rpl::on_next([=] { refreshPolicy(); }, _lifetime);
 	connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this, [=] {
 		Consent.invalidate();
@@ -225,6 +247,7 @@ ControlPolicy CurrentControlPolicy() {
 	auto policy = ControlPolicy();
 	policy.enabled = ControlAutomationEnabled();
 	policy.locked = Core::App().passcodeLocked();
+	policy.sendExceptions = ControlSendExceptions();
 	for (auto i = 0; i < kControlGroupCount; ++i) policy.groups[i] = ControlGroupEnabled(i);
 	for (auto i = 0; i < kControlLockUnitCount; ++i) {
 		policy.allowLocked[i] = ControlAllowLocked(ControlLockUnit(i));
@@ -254,12 +277,46 @@ bool ControlEmojiAllowedWhileLocked() {
 
 bool ControlGroupEnabled(int index) {
 	return index >= 0 && index < kControlGroupCount
-		&& Core::App().settings().readPref<bool>(kGroupKeys[index], true);
+		&& Core::App().settings().readPref<bool>(kGroupKeys[index], kControlGroupDefaults[index]);
 }
 
 void SetControlGroupEnabled(int index, bool enabled) {
 	if (index < 0 || index >= kControlGroupCount) return;
 	Core::App().settings().writePref<bool>(kGroupKeys[index], enabled);
+	Changed();
+}
+
+QSet<QString> ControlSendExceptions() {
+	const auto data = Core::App().settings().readPref<QByteArray>(kSendExceptionsKey);
+	const auto values = QJsonDocument::fromJson(data).array();
+	auto result = QSet<QString>();
+	for (const auto value : values) {
+		const auto key = value.toString();
+		if (!key.isEmpty()) {
+			result.insert(key);
+		}
+	}
+	return result;
+}
+
+void SetControlSendException(const QString &key, bool allowed) {
+	if (Core::App().passcodeLocked()) {
+		return;
+	}
+	auto keys = ControlSendExceptions();
+	if (allowed) {
+		keys.insert(key);
+	} else {
+		keys.remove(key);
+	}
+	auto ordered = keys.values();
+	std::sort(ordered.begin(), ordered.end());
+	auto values = QJsonArray();
+	for (const auto &stored : ordered) {
+		values.append(stored);
+	}
+	Core::App().settings().writePref<QByteArray>(
+		kSendExceptionsKey, QJsonDocument(values).toJson(QJsonDocument::Compact));
 	Changed();
 }
 

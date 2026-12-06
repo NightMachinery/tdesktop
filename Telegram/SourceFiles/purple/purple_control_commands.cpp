@@ -12,7 +12,7 @@ const auto Commands = std::array{
 	u"hello"_q, u"ping"_q, u"window.list"_q, u"window.activate"_q, u"window.cycle"_q,
 	u"window.open-music"_q, u"emoji.render"_q,
 	u"media.toggle"_q, u"media.play"_q, u"media.pause"_q, u"media.now"_q, u"lock"_q, u"subscribe"_q, u"unsubscribe"_q,
-	u"media.music-link"_q, u"media.play-music-link"_q,
+	u"media.music-link"_q, u"media.play-music-link"_q, u"message.send"_q,
 };
 
 }
@@ -45,14 +45,18 @@ void ControlConsent::invalidate() {
 
 QString ControlGroupName(int index) {
 	const auto groups = std::array{
-		u"window"_q, u"media.control"_q, u"media.info"_q, u"lock"_q, u"emoji"_q,
+		u"window"_q, u"media.control"_q, u"media.info"_q, u"lock"_q, u"emoji"_q, u"send"_q,
 	};
 	return (index >= 0 && index < groups.size()) ? groups[index] : QString();
 }
 
-QJsonArray ControlCommandNames() {
+QJsonArray ControlCommandNames(bool sendEnabled) {
 	auto result = QJsonArray();
-	for (const auto &name : Commands) result.append(name);
+	for (const auto &name : Commands) {
+		if (name != u"message.send"_q || sendEnabled) {
+			result.append(name);
+		}
+	}
 	return result;
 }
 
@@ -63,13 +67,32 @@ bool ControlAllowedWhileLocked(const ControlPolicy &policy, ControlLockUnit unit
 }
 
 ControlResult AuthorizeControlCommand(const QString &command, const ControlPolicy &policy,
-		ControlMediaKind mediaKind, bool final) {
+		ControlMediaKind mediaKind, bool final,
+		const std::optional<ControlSendTarget> &target) {
 	if (command == u"hello"_q) return {};
 	if (!policy.enabled) {
 		return ControlError(u"automation-disabled"_q, u"Enable Local automation in Purple Settings."_q);
 	}
 	if (std::find(Commands.begin(), Commands.end(), command) == Commands.end()) {
 		return ControlError(u"unsupported"_q, u"This command is not implemented by this build."_q);
+	}
+	if (command == u"message.send"_q) {
+		if (!policy.groups[kControlSendGroup]) {
+			return ControlError(u"capability-off"_q, u"Enable Send messages in Purple Settings."_q);
+		}
+		if (target) {
+			const auto unit = target->saved
+				? ControlLockUnit::SendSaved
+				: ControlLockUnit::SendOther;
+			const auto exception = !target->saved
+				&& policy.sendExceptions.contains(target->exceptionKey);
+			if (!ControlAllowedWhileLocked(policy, unit) && !exception) {
+				return ControlError(u"locked"_q, u"Sending to this destination is unavailable while locked."_q);
+			}
+			if (target->hidden && !target->saved) {
+				return ControlError(u"hidden"_q, u"Destination hidden by Work Mode."_q);
+			}
+		}
 	}
 	if (command.startsWith(u"window."_q)) {
 		if (!policy.groups[0]) return ControlError(u"capability-off"_q, u"The window capability is disabled."_q);
@@ -115,7 +138,8 @@ void DispatchControlRequest(
 		const ControlWindowAdapter &windows,
 		ControlReply reply,
 		const ControlEmojiAdapter &emoji,
-		const ControlMediaAdapter &media) {
+		const ControlMediaAdapter &media,
+		const ControlSendAdapter &send) {
 	if (auto error = AuthorizeControlCommand(request.command, policy)
 		; !error.code.isEmpty()) {
 		reply(std::move(error));
@@ -129,8 +153,16 @@ void DispatchControlRequest(
 		reply({ QJsonObject{
 			{ u"version"_q, 1 }, { u"minor"_q, 1 }, { u"build"_q, build.left(256) },
 			{ u"automation"_q, policy.enabled }, { u"groups"_q, groups },
-			{ u"commands"_q, ControlCommandNames() },
+			{ u"commands"_q, ControlCommandNames(policy.enabled && policy.groups[kControlSendGroup]) },
 		} });
+		return;
+	}
+	if (request.command == u"message.send"_q) {
+		if (send) {
+			send(request, policy, std::move(reply));
+		} else {
+			reply(ControlError(u"unsupported"_q, u"Send service unavailable."_q));
+		}
 		return;
 	}
 	if (request.command == u"ping"_q) {

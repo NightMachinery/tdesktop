@@ -23,13 +23,15 @@ import (
 const lineLimit = 64 * 1024
 const callTimeout = 2 * time.Second
 
-var usage = "usage: tdesktop-cli [--socket PATH] [--json] ping|hello|windows|activate N|cycle|music|emoji render ID [--px N]|media toggle|play|pause [--voice|--music]|media now|media music-link|media play-music-link TOKEN|voice now|lock|watch [media|lock|all]"
+var usage = "usage: tdesktop-cli [--socket PATH] [--json] ping|hello|windows|activate N|cycle|music|emoji render ID [--px N]|media toggle|play|pause [--voice|--music]|media now|media music-link|media play-music-link TOKEN|voice now|lock|watch [media|lock|all]\n" + sendUsage
 
 type options struct {
-	socket  string
-	asJSON  bool
-	command string
-	args    map[string]any
+	socket      string
+	asJSON      bool
+	command     string
+	args        map[string]any
+	sendTimeout time.Duration
+	printIDs    bool
 }
 
 type response struct {
@@ -38,12 +40,17 @@ type response struct {
 	OK      *bool           `json:"ok"`
 	Result  json.RawMessage `json:"result"`
 	Error   *struct {
-		Code    string `json:"code"`
-		Message string `json:"message"`
+		Code    string  `json:"code"`
+		Message string  `json:"message"`
+		IDs     []int32 `json:"ids,omitempty"`
 	} `json:"error"`
 }
 
 func parseOptions(args []string) (options, error) {
+	return parseOptionsWithInput(args, os.Stdin)
+}
+
+func parseOptionsWithInput(args []string, input io.Reader) (options, error) {
 	o := options{args: map[string]any{}}
 	var positional []string
 	var pixels string
@@ -51,6 +58,11 @@ func parseOptions(args []string) (options, error) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
+		case a == "send" && len(positional) == 0:
+			if pixels != "" || mediaType != "" {
+				return o, errors.New("emoji and media options are unavailable for send")
+			}
+			return parseSendOptions(o, args[i+1:], input)
 		case a == "--json":
 			o.asJSON = true
 		case a == "--socket":
@@ -265,18 +277,32 @@ func exchangeTimeout(command string) time.Duration {
 }
 
 func exchange(path string, o options) ([]byte, response, int, error) {
+	return exchangeContext(context.Background(), path, o)
+}
+
+func exchangeContext(ctx context.Context, path string, o options) ([]byte, response, int, error) {
 	var reply response
-	conn, err := net.DialTimeout("unix", path, callTimeout)
+	dialer := net.Dialer{Timeout: callTimeout}
+	conn, err := dialer.DialContext(ctx, "unix", path)
 	if err != nil {
 		return nil, reply, 3, err
 	}
 	defer conn.Close()
-	if err = conn.SetDeadline(time.Now().Add(exchangeTimeout(o.command))); err != nil {
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
+	timeout := exchangeTimeout(o.command)
+	if o.sendTimeout != 0 {
+		timeout = o.sendTimeout + time.Second
+	}
+	if err = conn.SetDeadline(time.Now().Add(timeout)); err != nil {
 		return nil, reply, 1, err
 	}
 	request, err := json.Marshal(map[string]any{"v": 1, "id": 1, "cmd": o.command, "args": o.args})
 	if err != nil {
 		return nil, reply, 1, err
+	}
+	if o.command == "message.send" && len(request) > sendLineLimit {
+		return nil, reply, 1, errors.New("send request exceeds the 1 MiB socket limit")
 	}
 	if _, err = io.Copy(conn, bytes.NewReader(append(request, '\n'))); err != nil {
 		return nil, reply, 1, err
@@ -531,19 +557,30 @@ func runContext(ctx context.Context, args []string, getenv func(string) string, 
 	if o.command == "subscribe" {
 		return watch(ctx, path, o, out, diagnostic)
 	}
-	line, reply, code, err := exchange(path, o)
+	line, reply, code, err := exchangeContext(ctx, path, o)
 	if o.asJSON && line != nil {
 		fmt.Fprintln(out, string(line))
 	}
 	if err != nil {
 		fmt.Fprintln(diagnostic, err)
+		if o.command == "message.send" && o.printIDs && !o.asJSON && reply.Error != nil && len(reply.Error.IDs) != 0 {
+			if ids, printErr := formatSendIDs(reply.Error.IDs, true); printErr == nil {
+				fmt.Fprint(out, ids)
+			}
+		}
 		if reply.Error != nil && reply.Error.Code == "automation-disabled" {
 			fmt.Fprintln(diagnostic, "Enable Local automation in Purple Settings and confirm both dialogs.")
 		}
 		return code
 	}
 	if !o.asJSON {
-		text, err := humanResult(o.command, reply.Result)
+		var text string
+		var err error
+		if o.command == "message.send" {
+			text, err = sendResult(reply.Result, o.printIDs)
+		} else {
+			text, err = humanResult(o.command, reply.Result)
+		}
 		if err != nil {
 			fmt.Fprintln(diagnostic, err)
 			return 1

@@ -100,7 +100,7 @@ private:
 		quint64 serial = 0;
 		quint64 generation = 0;
 		QString command;
-		qint64 started = 0;
+		qint64 expires = 0;
 		Ticket active;
 	};
 	struct Subscription {
@@ -277,7 +277,7 @@ void ControlWorker::addConnection() {
 	if (!socket) return;
 	const auto id = ++_nextClient;
 	_clients.emplace(id, Client{ .socket = socket, .activity = _clock.elapsed() });
-	socket->setReadBufferSize(kControlLineBytes + 1);
+	socket->setReadBufferSize(kControlSendLineBytes + 1);
 	connect(socket, &QLocalSocket::readyRead, this, [=] { read(id); });
 	connect(socket, &QLocalSocket::disconnected, this, [=] { drop(id); });
 	if (socket->bytesAvailable()) read(id);
@@ -313,11 +313,11 @@ void ControlWorker::read(quint64 client) {
 		const auto i = _clients.find(client);
 		if (i == _clients.end()) return;
 		auto &entry = i->second;
-		entry.input += entry.socket->read(kControlLineBytes + 1 - entry.input.size());
+		entry.input += entry.socket->read(kControlSendLineBytes + 1 - entry.input.size());
 		entry.activity = _clock.elapsed();
 		const auto newline = entry.input.indexOf('\n');
 		if (newline < 0) {
-			if (entry.input.size() > kControlLineBytes) drop(client);
+			if (entry.input.size() > kControlSendLineBytes) drop(client);
 			return;
 		}
 		const auto line = entry.input.first(newline);
@@ -363,10 +363,16 @@ void ControlWorker::request(quint64 client, const QByteArray &line) {
 		send(client, request.id, ControlError(u"busy"_q, u"The main command queue is full."_q));
 		return;
 	}
+	const auto timeout = request.command == u"message.send"_q
+		? ControlSendTimeout(request) : std::optional<qint64>(10000);
+	if (!timeout) {
+		send(client, request.id, ControlError(u"bad-request"_q, u"timeout_ms must be between 1000 and 86400000."_q));
+		return;
+	}
 	const auto serial = ++_nextSerial;
 	const auto active = std::make_shared<std::atomic<bool>>(true);
 	entry.pending.emplace(request.id, Pending{
-		serial, policy->generation, request.command, _clock.elapsed(), active });
+		serial, policy->generation, request.command, _clock.elapsed() + *timeout, active });
 	++_pending;
 	_dispatch(_epoch, client, serial, policy->generation, active, lease, request);
 }
@@ -381,12 +387,14 @@ void ControlWorker::reply(quint64 epoch, quint64 client, quint64 serial, quint64
 	});
 	if (p == pending.end()) return;
 	const auto policy = std::atomic_load(&_authority->policy);
-	auto authorization = AuthorizeControlCommand(p->second.command, *policy, result.mediaKind, result.code.isEmpty());
+	auto authorization = AuthorizeControlCommand(p->second.command, *policy, result.mediaKind, result.code.isEmpty(), result.sendTarget);
 	if (policy->generation != p->second.generation) {
 		const auto ownLockTransition = p->second.command == u"lock"_q
 			&& lockGeneration == policy->generation && lockGeneration == p->second.generation + 1;
 		if (authorization.code.isEmpty() && !ownLockTransition) {
-			result = ControlError(u"busy"_q, u"Automation settings changed; retry."_q);
+			result = ControlError(u"busy"_q, p->second.command == u"message.send"_q
+				? u"Automation settings changed. A submitted message may already have been sent."_q
+				: u"Automation settings changed; retry."_q);
 		}
 	}
 	if (!authorization.code.isEmpty()) result = std::move(authorization);
@@ -610,13 +618,29 @@ void ControlWorker::eventReply(quint64 epoch, quint64 client, quint64 serial, qu
 void ControlWorker::expire() {
 	auto expired = std::vector<quint64>();
 	const auto now = _clock.elapsed();
+	auto timedOut = std::vector<std::pair<quint64, quint64>>();
 	for (const auto &[id, client] : _clients) {
-		const auto overdue = std::any_of(client.pending.begin(), client.pending.end(), [&](const auto &entry) {
-			return now - entry.second.started >= 10000;
-		});
-		if (overdue || (client.subscriptions.empty() && now - client.activity >= 30000)) expired.push_back(id);
+		if (client.pending.empty() && client.subscriptions.empty() && now - client.activity >= 30000) {
+			expired.push_back(id);
+			continue;
+		}
+		for (const auto &[requestId, pending] : client.pending) {
+			if (now < pending.expires) {
+				continue;
+			}
+			if (pending.command == u"message.send"_q) {
+				timedOut.emplace_back(id, pending.serial);
+			} else {
+				expired.push_back(id);
+				break;
+			}
+		}
 	}
 	for (const auto id : expired) drop(id);
+	for (const auto &[id, serial] : timedOut) {
+		reply(_epoch, id, serial, 0, ControlError(
+			u"timeout"_q, u"Waiting for Telegram timed out. Check the destination before retrying."_q));
+	}
 }
 
 }
@@ -735,6 +759,10 @@ void ControlServer::configure(ControlEndpointOptions options) {
 	QMetaObject::invokeMethod(worker, [=] { worker->configure(epoch, options); });
 }
 
+ControlPolicy ControlServer::policy() const {
+	return *std::atomic_load(&_state->authority->policy);
+}
+
 void ControlServer::setPolicy(ControlPolicy policy) {
 	auto &state = *_state;
 	const auto before = std::atomic_load(&state.authority->policy);
@@ -743,7 +771,8 @@ void ControlServer::setPolicy(ControlPolicy policy) {
 		if (transition->before.generation == before->generation
 			&& !before->locked && policy.locked
 			&& before->enabled == policy.enabled && before->groups == policy.groups
-			&& before->allowLocked == policy.allowLocked) {
+			&& before->allowLocked == policy.allowLocked
+			&& before->sendExceptions == policy.sendExceptions) {
 			transition->allowedGeneration.store(policy.generation);
 		}
 	}

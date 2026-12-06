@@ -7,12 +7,12 @@ dialog, enable automation or change settings.
 
 This version supports `hello`, `ping`, `window.list`, `window.activate`,
 `window.cycle`, `window.open-music`, `emoji.render`, `media.toggle`, `media.play`, `media.pause`,
-`media.now`, `media.music-link`, `media.play-music-link`, `lock`, `subscribe`
-and `unsubscribe`. Window commands keep the
+`media.now`, `media.music-link`, `media.play-music-link`, `lock`, `subscribe`,
+`unsubscribe` and `message.send`. Window commands keep the
 primary-first order. Lock refusal is configurable per capability as described
-below. All five capability groups start
-on: window, media.control, media.info, lock and emoji. `hello` advertises the
-implemented commands, build and enabled groups. All commands except `hello`,
+below. Window, media.control, media.info, lock and emoji start enabled. The
+send capability starts disabled. `hello` advertises the commands, build and
+enabled groups, including `message.send` when sending is enabled. All commands except `hello`,
 including `ping`, require the master switch.
 
 ## Allow while locked
@@ -28,6 +28,9 @@ switches. Defaults also apply to existing installations without saved switches:
 - Voice information: refused while locked, including an implicit active voice
   item selected by `media.now` or `media.state`.
 - Emoji rendering and the local export session: allowed while locked.
+- Sending to Saved Messages: allowed while locked once the send group is enabled.
+- Sending to other chats: refused while locked unless the destination has an
+  exception or **Other chats while locked** is enabled.
 - Lock itself: always allowed by lock policy, with no switch.
 
 The master switch and capability groups still apply. Only the settings UI can
@@ -88,6 +91,84 @@ Exit codes are 0 for success, 2 for automation/capability/lock refusal, 3 for no
 reachable socket, 4 for an unsupported protocol or command, and 1 for other
 errors. The CLI prints local enable instructions when automation is disabled.
 The CMake app target does not build or install this separate command.
+
+## Sending messages and files
+
+Turn on **Send messages** under **Settings → Purple → Local automation**.
+Local processes using the socket can then send as the selected signed-in
+account. **Saved Messages while locked** starts on and **Other chats while
+locked** starts off. Open **Sending exceptions while locked** to add a
+destination by `@username` or with **Choose chat**, or remove a saved exception.
+Exceptions live on this device and apply to the specific account and chat.
+Adding by username resolves the chat once, so a reassigned username cannot
+inherit an exception. While unlocked, any writable destination is eligible.
+Work Mode can still refuse a hidden destination with the error
+`hidden` and the message “Destination hidden by Work Mode.” Saved Messages is
+always exempt from Work Mode. Peek follows the current view, with the lock
+switches checked first.
+
+```sh
+tdesktop-cli send --print-ids me 'A **formatted** message'
+tdesktop-cli send --timeout 20m --silent -f report.pdf saved 'Report'
+tdesktop-cli send --parse-mode rich --account 0 me - < notes.md
+tdesktop-cli send --no-album --force-document -f one.png -f two.png -- -12345
+```
+
+`me` and `saved` mean the selected account’s Saved Messages. Other destinations
+use an exact `@username`, a known numeric user or Telegram Desktop peer ID, or
+a signed chat ID (`-ID` for a basic group, `-(1000000000000 + ID)` for a channel
+or supergroup). Put `--` before a negative ID. The active account is the default.
+When sending is enabled, `hello --json` lists signed-in account `index` values
+and marks the active one. Purple needs a loaded signed-in session. A cold
+launch waiting for its passcode may have no account to send from. A final message argument of `-` reads UTF-8 from stdin,
+and a files-only send can omit the message.
+
+Markdown uses the composer’s formatting rules. `html` converts supported HTML
+formatting to Telegram entities, and `none` sends plain text. Rich mode sends
+the Markdown source for Telegram to render, including headings, tables, task
+lists, LaTeX, footnotes and collapsible details. The selected account needs
+Telegram Premium for rich mode.
+
+Regular text has a 4096-character limit after parsing. Rich text has a
+32768-character and 500-block limit per message. Long text prefers block
+boundaries, then line breaks and spaces. A split code fence is closed and
+reopened, and formatted inline entities stay together. Purple retries a rich
+part in smaller pieces when Telegram rejects its size or block count. Parts
+reply to one another in order. With `--max-parts N` (default 3), text requiring
+more parts goes as a single `message.md`, `message.html` or `message.txt` with
+a short caption. Use 0 to remove that part cap. A late server refusal can
+trigger the file fallback after earlier parts have already been sent.
+
+Repeated `-f` arguments upload from local paths. Every attachment is checked
+before the first send. Keep those files available and unchanged through the
+upload. Telegram allows up to 2,000 MiB per file, or 4,000 MiB with Premium.
+Compatible consecutive files group in albums of up to ten. `--no-album` sends
+each file separately. `--force-document` sends files as documents. Short text
+can caption the first attachment. Longer text (over 1024 characters, or 4096
+with Premium) and rich text are sent before the files, which reply to the
+last text part. `--silent` suppresses notifications.
+
+The command waits for Telegram to confirm the send. The send timeout defaults
+to 10 minutes and accepts durations from 1 second to 24 hours. An error after
+a timeout, policy change, or partial send can follow a message already
+submitted to Telegram. Check the destination before retrying. `--print-ids`
+prints the confirmed IDs one per line, including confirmed parts when a later
+part fails with a server error. `--json` prints the response envelope.
+
+### Socket request
+
+```json
+{"v":1,"id":51,"cmd":"message.send","args":{"destination":"me","text":"**Report**","parse_mode":"md","files":["/absolute/report.pdf"],"account":0,"album":true,"force_document":false,"silent":true,"max_parts":3,"timeout_ms":600000}}
+{"v":1,"id":51,"ok":true,"result":{"ids":[12345]}}
+```
+
+`destination` is required. Supply `text`, `files`, or both. Paths in the socket
+request must be absolute. The optional fields share the CLI defaults. A request
+supports up to 64 attachment paths. The `message.send` request line can be up
+to 1 MiB, including JSON encoding. Ordinary requests and all replies retain
+the 64 KiB limit. The `send` capability and lock policy apply at submission and
+during the send. After authorization changes, any new upload or submission
+must pass the current policy and the request’s generation check.
 
 ## Opening Music
 
@@ -250,11 +331,11 @@ within the signed 64-bit range. Overflow and fractions are rejected before
 rounding can change request identity or invoke an action. JSON strings do not
 stand in for those numbers. The artwork ID exception is described below. A parallel token document preserves escaped member names
 and the JSON parser's member selection; argument tokens travel with the request
-to the main-thread handler. The token document is at most twice the bounded
-64 KiB input frame.
+to the main-thread handler. The token document is at most twice the input
+frame limit, 64 KiB for ordinary requests and 1 MiB for `message.send`.
 Invalid UTF-8 and malformed envelopes never invoke a command. Split frames and several requests on one connection work;
 in-flight duplicate IDs return busy. Oversized unterminated lines disconnect.
-Responses are capped at the same line limit. Window snapshots are capped at 64
+Responses are capped at 64 KiB. Window snapshots are capped at 64
 windows and 128 UTF-16 units per title. An oversized result becomes busy.
 
 There are at most 16 active clients, eight pending requests per client and 64

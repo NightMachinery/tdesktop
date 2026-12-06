@@ -827,8 +827,10 @@
         "Telegram/SourceFiles/purple/tests/control_emoji_cases.cpp",
         "Telegram/SourceFiles/purple/tests/control_media_cases.cpp",
         "Telegram/SourceFiles/purple/tests/control_subscription_cases.cpp",
+        "Telegram/SourceFiles/purple/tests/control_send_cases.cpp",
         "purple/cli/tdesktop-cli/main_test.go",
-        "purple/cli/tdesktop-cli/watch_test.go"
+        "purple/cli/tdesktop-cli/watch_test.go",
+        "purple/cli/tdesktop-cli/send_test.go"
       ]
     },
     {

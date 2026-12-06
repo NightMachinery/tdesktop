@@ -1,14 +1,23 @@
 #include "purple/purple_control.h"
 
 #include "purple/purple_control_commands.h"
+#include "purple/purple_control_send.h"
+#include "core/application.h"
+#include "data/data_peer.h"
+#include "data/data_session.h"
+#include "data/data_thread.h"
+#include "main/main_session.h"
 #include "base/weak_ptr.h"
 #include "lang/lang_keys.h"
 #include "settings/settings_builder.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/layers/generic_box.h"
+#include "ui/layers/show.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/fields/input_field.h"
 #include "window/window_session_controller.h"
+#include "window/window_peer_menu.h"
+#include "ui/wrap/vertical_layout.h"
 #include "styles/style_settings.h"
 #include "styles/style_widgets.h"
 
@@ -53,13 +62,84 @@ void SocketPathBox(not_null<Ui::GenericBox*> box) {
 	box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
 }
 
+void SendExceptionsBox(not_null<Ui::GenericBox*> box, not_null<Main::Session*> session) {
+	box->setTitle(tr::lng_purple_control_send_exceptions());
+	const auto weak = base::make_weak(session);
+	const auto field = box->addRow(object_ptr<Ui::InputField>(
+		box, st::defaultInputField, Ui::InputField::Mode::SingleLine,
+		tr::lng_purple_control_send_username()));
+	const auto add = [=](PeerData *peer) {
+		if (!peer || peer->isSelf() || Core::App().passcodeLocked()) {
+			field->showError();
+			return false;
+		}
+		SetControlSendException(ControlSendExceptionKey(peer), true);
+		field->setTextWithTags({});
+		return true;
+	};
+	const auto submit = [=] {
+		const auto live = weak.get();
+		const auto value = ParseControlDestination(field->getLastText().trimmed());
+		if (!live || !value || value->kind != ControlDestinationKind::Username) {
+			field->showError();
+			return;
+		}
+		ResolveControlSendUsername(live, value->username, crl::guard(box, [=](PeerData *peer) {
+			if (!add(peer)) {
+				box->uiShow()->showToast(tr::lng_purple_control_send_unresolved(tr::now));
+			}
+		}));
+	};
+	field->submits() | rpl::on_next(submit, field->lifetime());
+	box->addButton(tr::lng_purple_control_send_add(), submit);
+	box->addLeftButton(tr::lng_purple_control_send_choose(), [=] {
+		if (const auto live = weak.get()) {
+			box->uiShow()->showBox(Window::PrepareChooseRecipientBox(
+				live,
+				crl::guard(box, [=](not_null<Data::Thread*> thread) {
+					return add(thread->peer());
+				}),
+				tr::lng_purple_control_send_exceptions()));
+		}
+	});
+	box->addButton(tr::lng_about_done(), [=] { box->closeBox(); });
+	const auto rows = box->addRow(object_ptr<Ui::VerticalLayout>(box));
+	const auto prefix = QString::number(quint64(session->uniqueId())) + u'/';
+	ControlSettingsChanges() | rpl::on_next([=] {
+		crl::on_main(rows, [=] {
+			const auto live = weak.get();
+			if (!live) {
+				box->closeBox();
+				return;
+			}
+			rows->clear();
+			auto keys = ControlSendExceptions().values();
+			std::sort(keys.begin(), keys.end());
+			for (const auto &key : keys) {
+				if (!key.startsWith(prefix)) {
+					continue;
+				}
+				const auto id = key.mid(prefix.size());
+				const auto peer = live->data().peerLoaded(PeerId(id.toULongLong()));
+				const auto title = peer ? peer->name() : id;
+				const auto remove = rows->add(object_ptr<Ui::RoundButton>(
+					rows,
+					tr::lng_purple_control_send_remove(lt_name, rpl::single(title)),
+					st::defaultLightButton));
+				remove->setClickedCallback([=] { SetControlSendException(key, false); });
+			}
+		});
+	}, rows->lifetime());
+}
+
 rpl::producer<QString> GroupTitle(int index) {
 	switch (index) {
 	case 0: return tr::lng_purple_control_window();
 	case 1: return tr::lng_purple_control_media_control();
 	case 2: return tr::lng_purple_control_media_info();
 	case 3: return tr::lng_purple_control_lock();
-	default: return tr::lng_purple_control_emoji();
+	case 4: return tr::lng_purple_control_emoji();
+	default: return tr::lng_purple_control_send();
 	}
 }
 
@@ -140,6 +220,20 @@ void BuildControlSettings(::Settings::Builder::SectionBuilder &builder) {
 		if (index == 2) {
 			addLocked(ControlLockUnit::MusicInfo, tr::lng_purple_control_locked_music());
 			addLocked(ControlLockUnit::VoiceInfo, tr::lng_purple_control_locked_voice());
+		} else if (index == kControlSendGroup) {
+			addLocked(ControlLockUnit::SendSaved, tr::lng_purple_control_send_saved_locked());
+			addLocked(ControlLockUnit::SendOther, tr::lng_purple_control_send_other_locked());
+			builder.addButton({
+				.id = u"advanced/purple_control_send_exceptions"_q,
+				.title = tr::lng_purple_control_send_exceptions(),
+				.st = &st::settingsButtonNoIcon,
+				.onClick = [=] {
+					if (window) {
+						window->show(Box(SendExceptionsBox, &window->session()));
+					}
+				},
+				.keywords = { u"send"_q, u"locked"_q, u"exceptions"_q },
+			});
 		} else if (index != 3) {
 			const auto unit = index == 0 ? ControlLockUnit::Window
 				: index == 1 ? ControlLockUnit::MediaControl : ControlLockUnit::Emoji;

@@ -10,6 +10,9 @@
 namespace Purple {
 
 inline constexpr auto kControlLineBytes = 64 * 1024;
+inline constexpr auto kControlSendLineBytes = 1024 * 1024;
+inline constexpr auto kControlSendTimeout = qint64(10 * 60 * 1000);
+inline constexpr auto kControlSendMaxTimeout = qint64(24 * 60 * 60 * 1000);
 inline constexpr auto kControlClients = 16;
 inline constexpr auto kControlClientPending = 8;
 inline constexpr auto kControlPending = 64;
@@ -24,11 +27,19 @@ struct ControlRequest {
 
 enum class ControlMediaKind { Unspecified, Empty, Music, Voice };
 
+struct ControlSendTarget {
+	bool saved = false;
+	bool hidden = false;
+	QString exceptionKey;
+};
+
 struct ControlResult {
 	QJsonObject value;
 	QString code;
 	QString message;
 	ControlMediaKind mediaKind = ControlMediaKind::Unspecified;
+	std::optional<ControlSendTarget> sendTarget;
+	QJsonValue partialSendIds;
 };
 
 struct ControlParseResult {
@@ -45,6 +56,7 @@ using ControlReply = std::function<void(ControlResult)>;
 [[nodiscard]] std::optional<quint64> ControlUnsignedArgument(
 	const ControlRequest &request,
 	const QString &name);
+[[nodiscard]] std::optional<qint64> ControlSendTimeout(const ControlRequest &request);
 [[nodiscard]] ControlParseResult ParseControlRequest(const QByteArray &line);
 [[nodiscard]] ControlResult ControlError(QString code, QString message);
 [[nodiscard]] QByteArray EncodeControlReply(QJsonValue id, ControlResult result);
