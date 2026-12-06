@@ -90,7 +90,9 @@ This installs packaged-build dependencies into `../tdesktop-libs/local/`.
 v7.5.1 uses WebRTC M159 at `a9aea5d1b0bb`. To keep an older checkout buildable,
 set `LibrariesPath` to a new directory when building M159, then pass the same
 `LibrariesPath` to `purple/build_app.sh` for v7.5.1. The build script refuses
-to overwrite a WebRTC installation at a different revision. `tg_owt` is the biggest of the three, at 1401 objects.
+to overwrite a WebRTC installation at a different revision. The packaged
+app build also accepts symlinked dependency prefixes under local/ so a new
+build can reuse the existing installations of the other libraries. `tg_owt` is the biggest of the three, at 1401 objects.
 
 Big is not the same as slow here, and it is worth knowing which. Measured on
 the M2 at `CMAKE_BUILD_PARALLEL_LEVEL=4`, the whole `tg_owt` build is about

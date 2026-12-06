@@ -53,7 +53,7 @@ fi
 echo "=== Qt prefix: $QtPrefix ==="
 # Every prefix under local/ is searched, which covers build_deps.sh's and, by
 # default, build_rust_deps.sh's. RustPrefix adds a Rust prefix kept elsewhere.
-export CMAKE_PREFIX_PATH="$QtPrefix:/opt/homebrew/opt/ffmpeg@6:/opt/homebrew/opt/openal-soft:/opt/homebrew/opt/openssl@3$(find "$LibrariesPath/local" -mindepth 1 -maxdepth 1 -type d -exec printf ':%s' {} +)${RustPrefix:+:$RustPrefix}"
+export CMAKE_PREFIX_PATH="$QtPrefix:/opt/homebrew/opt/ffmpeg@6:/opt/homebrew/opt/openal-soft:/opt/homebrew/opt/openssl@3$(find -L "$LibrariesPath/local" -mindepth 1 -maxdepth 1 -type d -exec printf ':%s' {} +)${RustPrefix:+:$RustPrefix}"
 
 # Pins every translation unit to the Qt we configured against; see
 # make_framework_search_dir() in merge_qt_prefix.py for why this is needed and
