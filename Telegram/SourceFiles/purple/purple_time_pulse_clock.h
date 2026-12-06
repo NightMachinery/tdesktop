@@ -11,11 +11,20 @@ namespace Purple::TimePulse {
 constexpr auto kBreath = std::int64_t(740);
 constexpr auto kStaticTint = std::int64_t(960);
 
-[[nodiscard]] inline double OpacityAt(std::int64_t elapsed, bool reducedMotion) {
+[[nodiscard]] inline double OpacityAt(
+		std::int64_t elapsed,
+		bool reducedMotion,
+		double peakHold = 0.) {
 	if (reducedMotion) {
 		return std::clamp(std::min(elapsed / 160., (kStaticTint - elapsed) / 280.), 0., 1.);
 	}
-	return .5 - .5 * std::cos(2. * std::numbers::pi * elapsed / kBreath);
+	if (peakHold == 0.) {
+		return .5 - .5 * std::cos(2. * std::numbers::pi * elapsed / kBreath);
+	}
+	const auto phase = (elapsed % kBreath) / double(kBreath);
+	const auto ramp = std::min(1., std::min(phase, 1. - phase) * 2. / (1. - peakHold));
+	const auto breath = std::sin(std::numbers::pi * ramp / 2.);
+	return breath * breath;
 }
 
 class Clock final {

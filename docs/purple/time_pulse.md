@@ -1,12 +1,13 @@
 # Time pulse
 
-Purple briefly glows around the edges of the active window after every five
-minutes of use. By default the first, third and fifth reminders breathe once
-in teal. The second and fourth breathe twice in amber. At 30 minutes the edge
-breathes three times in pink, then the cycle repeats. The optional label
+Purple pulses around the edges of the active window after every five minutes
+of use. Bold is the default, with a wider glow, a clear edge and a short hold
+at full strength. The first, third and fifth reminders breathe once in teal.
+The second and fourth breathe twice in amber. At 30 minutes the edge breathes
+three times in pink, then the cycle repeats. The optional label
 shows the total active time in the session. With animations disabled in
 Power Saving or Reduce Motion enabled on macOS, each reminder is a single
-tint that appears and fades.
+tint that appears and fades at the chosen boldness.
 
 ## Active use
 
@@ -23,14 +24,17 @@ of screen-time logging. It writes no activity history.
 ## Customize
 
 Open **Settings → Purple → Time pulse** or use the **Time pulse** group in
-Customize. Use **M-x → Preview time pulse** to see the three levels in
-sequence. A preview does not change the session clock.
+Customize. **Boldness** applies to all three levels. Subtle narrows and dims
+the glow, Normal uses the original effect, and Intense adds a faint tint
+over the window. Use **M-x → Preview time pulse** to see the three levels in
+sequence at the current boldness. The session clock continues during the preview.
 
 The app-wide settings can sync between Desktop and Android.
 
 ```toml
 [time_pulse]
 enabled_p = true
+boldness = "bold"
 interval = "5m"
 cycle = ["gentle", "stronger", "gentle", "stronger", "gentle", "very_strong"]
 idle_after = "120s"

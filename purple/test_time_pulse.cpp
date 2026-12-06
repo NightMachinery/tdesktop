@@ -84,6 +84,13 @@ int main() {
 	Check(OpacityAt(0, false) == 0. && OpacityAt(370, false) == 1.
 		&& OpacityAt(740, false) == 0. && OpacityAt(1110, false) == 1.,
 		"breathing returns to zero between peaks");
+	Check(OpacityAt(300, false) < 1. && OpacityAt(300, false, .20) == 1.
+		&& OpacityAt(440, false, .20) == 1. && OpacityAt(740, false, .20) == 0.,
+		"bold holds the peak inside each original breath");
+	Check(OpacityAt(260, false, .20) < 1. && OpacityAt(260, false, .32) == 1.,
+		"intense holds the peak longer");
+	Check(OpacityAt(80, true, .32) == .5 && OpacityAt(820, true, .32) == .5,
+		"reduced motion uses the same single tint envelope");
 	Check(OpacityAt(0, true) == 0. && OpacityAt(80, true) == .5,
 		"reduced motion fades in once");
 	Check(OpacityAt(370, true) == 1. && OpacityAt(650, true) == 1.,

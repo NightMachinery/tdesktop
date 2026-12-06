@@ -151,10 +151,16 @@ be much larger than it was before. Desktop reads the whole state with
 ## Time pulse
 
 The synced, app-wide `[time_pulse]` table enables a visual reminder every five
-minutes of active use by default. It controls the timing, the repeating cycle,
-the elapsed-time label and how each level looks. Desktop exposes the table in
-**Settings → Purple → Time pulse**. See [Time pulse](time_pulse.md) for the full
-example and preview command.
+minutes of active use by default. **Boldness** controls how prominently all
+levels appear and defaults to `bold`. The table also controls the timing,
+repeating cycle, elapsed-time label and each level's appearance. Open
+**Settings → Purple → Time pulse** to change it. See [Time pulse](time_pulse.md)
+for the full example and preview command.
+
+```toml
+[time_pulse]
+boldness = "bold"
+```
 
 ## Hint badges
 

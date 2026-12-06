@@ -9,6 +9,7 @@
 #include "purple/purple_privacy_canvas.h"
 #include "purple/purple_privacy_screen.h"
 #include "purple/purple_time_pulse_clock.h"
+#include "purple/purple_time_pulse_glow.h"
 #include "styles/style_basic.h"
 #include "ui/effects/animations.h"
 #include "ui/rp_widget.h"
@@ -90,8 +91,13 @@ public:
 		}, lifetime());
 	}
 
-	void setFrame(QColor color, double opacity, const QString &label) {
+	void setFrame(
+			QColor color,
+			double opacity,
+			const QString &label,
+			const TimePulseAppearance &appearance) {
 		_color = color;
+		_appearance = appearance;
 		_opacity = opacity;
 		_label = label;
 		update();
@@ -104,30 +110,8 @@ protected:
 		}
 		auto p = QPainter(this);
 		const auto font = st::normalFont;
-		const auto depth = std::min({
-			width() / 2.,
-			height() / 2.,
-			double(font->height * 4),
-		});
-		const auto edge = [&](QRectF rect, QPointF from, QPointF to) {
-			auto gradient = QLinearGradient(from, to);
-			auto color = _color;
-			color.setAlphaF(_opacity);
-			gradient.setColorAt(0., color);
-			color.setAlphaF(_opacity * .48);
-			gradient.setColorAt(.24, color);
-			color.setAlphaF(_opacity * .10);
-			gradient.setColorAt(.58, color);
-			color.setAlphaF(0.);
-			gradient.setColorAt(1., color);
-			p.fillRect(rect, gradient);
-		};
+		PaintGlow(p, size(), _color, font->height * 4., _opacity, _appearance);
 		const auto w = width();
-		const auto h = height();
-		edge({ 0, 0, depth, double(h) }, { 0, 0 }, { depth, 0 });
-		edge({ w - depth, 0, depth, double(h) }, { double(w), 0 }, { w - depth, 0 });
-		edge({ 0, 0, double(w), depth }, { 0, 0 }, { 0, depth });
-		edge({ 0, h - depth, double(w), depth }, { 0, double(h) }, { 0, h - depth });
 		if (_label.isEmpty()) {
 			return;
 		}
@@ -151,6 +135,7 @@ protected:
 
 private:
 	QColor _color;
+	TimePulseAppearance _appearance;
 	double _opacity = 0.;
 	QString _label;
 };
@@ -215,6 +200,7 @@ private:
 		}
 		const auto &settings = ActiveSettings().timePulse;
 		_look = settings.look(level);
+		_appearance = TimePulseAppearanceFor(settings.boldness);
 		_label = !settings.label
 			? QString()
 			: _index >= 0 ? PreviewLabel(level) : ElapsedLabel(elapsed);
@@ -253,14 +239,16 @@ private:
 			} else if (elapsed >= duration + kPreviewGap) {
 				begin(window, kLevels[++_index], 0);
 			} else {
-				_glow->setFrame({}, 0., {});
+				_glow->setFrame({}, 0., {}, _appearance);
 			}
 			return;
 		}
 		_glow->setFrame(
 			QColor(_look.color),
-			_look.strength * OpacityAt(elapsed, quiet),
-			_label);
+			_appearance.peakOpacity(_look.strength)
+				* OpacityAt(elapsed, quiet, _appearance.peakHold),
+			_label,
+			_appearance);
 	}
 
 	base::Timer _sampler;
@@ -268,6 +256,7 @@ private:
 	Clock _clock;
 	QPointer<Glow> _glow;
 	TimePulseLook _look;
+	TimePulseAppearance _appearance;
 	QString _label;
 	crl::time _started = 0;
 	int _index = -1;

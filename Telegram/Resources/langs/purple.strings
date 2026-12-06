@@ -1103,6 +1103,12 @@ docs/purple/upstream_hooks.md.
 
 "lng_purple_time_pulse_title" = "Time pulse";
 "lng_purple_time_pulse_preview" = "Preview time pulse";
+"lng_purple_time_pulse_boldness" = "Boldness";
+"lng_purple_time_pulse_boldness_info" = "Choose how prominently every time pulse appears.";
+"lng_purple_time_pulse_subtle" = "Subtle";
+"lng_purple_time_pulse_normal" = "Normal";
+"lng_purple_time_pulse_bold" = "Bold";
+"lng_purple_time_pulse_intense" = "Intense";
 "lng_purple_time_pulse_gentle" = "Gentle";
 "lng_purple_time_pulse_stronger" = "Stronger";
 "lng_purple_time_pulse_very_strong" = "Very strong";

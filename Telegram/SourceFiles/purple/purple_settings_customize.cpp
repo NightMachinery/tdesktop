@@ -5,6 +5,7 @@
 #include "data/data_session.h"
 #include "data/data_channel.h"
 #include "data/data_user.h"
+#include "lang/lang_keys.h"
 #include "main/main_account.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
@@ -84,6 +85,18 @@ constexpr auto kCtrlMod = Qt::MetaModifier;
 #else
 constexpr auto kCtrlMod = Qt::ControlModifier;
 #endif // Q_OS_MAC
+
+QString BoldnessLabel(const QString &value) {
+	if (const auto boldness = ParseTimePulseBoldness(value)) {
+		switch (*boldness) {
+		case TimePulseBoldness::Subtle: return tr::lng_purple_time_pulse_subtle(tr::now);
+		case TimePulseBoldness::Normal: return tr::lng_purple_time_pulse_normal(tr::now);
+		case TimePulseBoldness::Bold: return tr::lng_purple_time_pulse_bold(tr::now);
+		case TimePulseBoldness::Intense: return tr::lng_purple_time_pulse_intense(tr::now);
+		}
+	}
+	return value;
+}
 
 QString Isolate(const QString &text) {
 	return u'\u2066' + text + u'\u2069';
@@ -793,6 +806,12 @@ private:
 			}
 			return Kind::Unknown;
 		});
+		for (auto &row : _rows) {
+			if (row.descriptor && row.descriptor->id == SettingId::TimePulseBoldness) {
+				row.label = tr::lng_purple_time_pulse_boldness(tr::now);
+				row.help = tr::lng_purple_time_pulse_boldness_info(tr::now);
+			}
+		}
 		if (revealSelection) {
 			auto key = _selection;
 			while (!key.isEmpty()) {
@@ -829,7 +848,10 @@ private:
 			const auto parent = items.value(row.parent);
 			const auto item = parent ? new QTreeWidgetItem(parent) : new QTreeWidgetItem(_tree);
 			item->setData(0, Qt::UserRole, row.key);
-			const auto value = SettingsTree::ValueText(row);
+			const auto raw = SettingsTree::ValueText(row);
+			const auto value = (row.descriptor && row.descriptor->id == SettingId::TimePulseBoldness)
+				? BoldnessLabel(raw)
+				: raw;
 			const auto marked = changed(row);
 			const auto state = (row.invalid ? u" · Invalid"_q : QString())
 				+ (marked ? u" · Modified"_q : QString());
@@ -1901,8 +1923,15 @@ private:
 		} else if (const auto choices = SettingsTree::Choices(descriptor); !choices.isEmpty()) {
 			_choice = new QComboBox(_sheet);
 			_choice->setAccessibleName(row.label);
-			_choice->addItems(choices);
-			_choice->setEditable(descriptor.codec == SettingCodec::Choice);
+			const auto boldness = (descriptor.id == SettingId::TimePulseBoldness);
+			if (boldness) {
+				for (const auto &option : choices) {
+					_choice->addItem(BoldnessLabel(option), option);
+				}
+			} else {
+				_choice->addItems(choices);
+			}
+			_choice->setEditable(descriptor.codec == SettingCodec::Choice && !boldness);
 			_choice->setInsertPolicy(QComboBox::NoInsert);
 			if (const auto completer = _choice->completer()) {
 				completer->setFilterMode(Qt::MatchContains);
@@ -1970,10 +1999,15 @@ private:
 		focus->setFocus();
 	}
 
+	QString choiceValue() const {
+		const auto value = _choice->currentData();
+		return value.isValid() ? value.toString() : _choice->currentText();
+	}
+
 	SettingsDraft::FormValue formValue() const {
 		if (_bool) return _bool->checkedId();
 		if (_multi) return _multi->toPlainText();
-		if (_choice) return _choice->currentText();
+		if (_choice) return choiceValue();
 		return _line ? _line->text() : QString();
 	}
 
@@ -2119,7 +2153,7 @@ private:
 			}
 			return;
 		}
-		auto text = _multi ? _multi->toPlainText() : _choice ? _choice->currentText() : _line->text();
+		auto text = _multi ? _multi->toPlainText() : _choice ? choiceValue() : _line->text();
 		if (IsHotkey(*row->descriptor) && !text.isEmpty()) {
 			const auto sequence = QKeySequence::fromString(text, QKeySequence::PortableText);
 			if (sequence.count() != 1 || sequence[0].key() == Qt::Key_unknown
