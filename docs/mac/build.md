@@ -257,6 +257,10 @@ Once the app links, the set-aside prefix and the new clone tree under
 the rebuilt app has actually been run, not merely linked. It is the only
 rollback, and `brew cleanup` will have destroyed the matching keg.
 
+The widget page text cache uses an explicit three-way comparison result so
+Apple Clang 15 can synthesize the ordering from the array's equality and
+less-than operators.
+
 ### Rust libraries
 
 The app also compiles the widget helper from Rust sources. If your shell uses

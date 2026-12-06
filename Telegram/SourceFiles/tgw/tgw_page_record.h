@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/src/display_list.h"
 #include "emoji.h"
 
+#include <compare>
 #include <map>
 
 class QBrush;
@@ -72,7 +73,9 @@ struct PageTexts {
 		std::array<uint64, 4> linear = {};
 		std::string text;
 
-		friend inline auto operator<=>(const Key &, const Key &) = default;
+		friend inline std::strong_ordering operator<=>(
+			const Key &,
+			const Key &) = default;
 	};
 	struct Ink {
 		QRectF rect;
