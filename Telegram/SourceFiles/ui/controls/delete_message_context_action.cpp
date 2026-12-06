@@ -167,10 +167,9 @@ void ActionWithTimer::refreshAutoDeleteText() {
 void ActionWithTimer::prepare() {
 	refreshAutoDeleteText();
 
-	_text.setMarkedText(
-		_st.itemStyle,
-		{ tr::lng_context_delete_msg(tr::now) },
-		MenuTextOptions);
+	const auto text = tr::lng_context_delete_msg(tr::now);
+	setText(text);
+	_text.setMarkedText(_st.itemStyle, { text }, MenuTextOptions);
 	const auto textWidth = _text.maxWidth();
 	const auto &padding = _st.itemPadding;
 

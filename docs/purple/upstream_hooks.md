@@ -212,6 +212,13 @@ the numbers.
 - `dialogs/dialogs_inner_widget.cpp` applies the shared half-page step to the
   stock chat list, archive and forum list.
 
+## Popup menu hints
+
+- `ui/controls/delete_message_context_action.cpp` tags both delete rows as
+  destructive and gives the timed row the label used by keyboard hints.
+- `Telegram/lib_ui/ui/widgets/menu/menu_action.h` exposes the normal row icon
+  so Purple's keyboard menu can render the same icon as the popup.
+
 ## Recipient picker visibility
 
 - `boxes/peer_list_box.cpp` shares the modal filter entry and exit keys with
