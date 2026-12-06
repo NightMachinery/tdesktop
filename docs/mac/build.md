@@ -259,6 +259,11 @@ rollback, and `brew cleanup` will have destroyed the matching keg.
 
 ### Rust libraries
 
+The app also compiles the widget helper from Rust sources. If your shell uses
+an older toolchain, pass `RUSTUP_TOOLCHAIN=1.96.1` and set `RUSTUP_HOME` to
+the `rustup` directory under the same `RustWorkRoot` used to build the
+umbrella archive.
+
 Telegram Desktop v7.5.1 links tlottie, wallet-engine, tinyasr, tinylid, tmath,
 and tmarkdown through one Rust static archive. Run
 `purple/build_rust_deps.sh` to build the arm64 archive and install the
