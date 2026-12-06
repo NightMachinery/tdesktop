@@ -238,6 +238,7 @@ void Controller::showAccount(
 			setupIntro(
 				accountBeforeIntro.get(),
 				std::move(oldContentCache));
+			_widget.updateTitle();
 			_widget.updateGlobalMenu();
 		}
 

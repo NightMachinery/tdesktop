@@ -223,6 +223,9 @@ the numbers.
 - `boxes/share_box.cpp`: candidate guards for default, folder-filtered and server
   search sources, plus two calls and a friend declaration for the owned share
   refresh bridge. The bridge preserves visible selection while rebuilding indexes.
+  The inline destination grid checks visibility before opening and when filtering.
+- `boxes/share_topic_grid.cpp` filters community members, checks visibility
+  when accepting a selection, and closes or refreshes the grid when policy changes.
 - `boxes/peer_list_controllers.cpp` and `.h`: recipient-only registration, shared
   rebuild/append/search guards and narrow friend access for the owned bridge.
   Other chat-list controllers, including privacy/filter editors, retain their

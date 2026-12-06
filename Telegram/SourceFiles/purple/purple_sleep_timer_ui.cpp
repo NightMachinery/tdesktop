@@ -14,13 +14,13 @@
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/dropdown_menu.h"
 #include "ui/widgets/labels.h"
+#include "ui/widgets/menu/menu_action.h"
 
 #include "styles/style_layers.h"
 #include "styles/style_media_player.h"
 #include "styles/style_menu_icons.h"
 
 #include <QtCore/QPointer>
-#include <QtGui/QAction>
 
 #include <algorithm>
 
@@ -147,7 +147,7 @@ void MenuController::fillMenu(not_null<Ui::DropdownMenu*> menu) {
 	if (active) {
 		const auto status = menu->addAction(Status(value), [] {});
 		status->setEnabled(false);
-		const auto guard = QPointer<QAction>(status.get());
+		const auto guard = QPointer<Ui::Menu::Action>(status.get());
 		const auto refresh = menu->lifetime().make_state<base::Timer>([=] {
 			if (guard) guard->setText(Status(CurrentSleepTimer()));
 		});

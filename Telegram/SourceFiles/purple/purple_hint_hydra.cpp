@@ -21,7 +21,6 @@
 
 #include <QtGui/QKeyEvent>
 #include <QtGui/QMouseEvent>
-#include <QtWidgets/QMenu>
 #include <QtWidgets/QStyle>
 
 #include <algorithm>
@@ -209,7 +208,7 @@ private:
 		QString key;
 		char known = 0;
 		HintRole role = HintRole::Menu;
-		QPointer<QAction> native;
+		QPointer<Ui::Menu::ItemBase> native;
 		QPointer<Ui::PopupMenu> child;
 		Fn<void()> callback;
 	};
@@ -253,10 +252,9 @@ private:
 			});
 		}
 		if (menu) {
-			for (const auto action : menu->actions()) {
-				const auto item = menu->menu()->itemForAction(action);
-				if (action->isSeparator() || action->text().isEmpty() || !action->isVisible()
-					|| !action->isEnabled() || (item && !item->isEnabled())) {
+			for (const auto &action : menu->items()) {
+				if (action->isSeparator() || action->text().isEmpty() || action->isHidden()
+					|| !action->isEnabled()) {
 					continue;
 				}
 				const auto title = action->text();
@@ -264,15 +262,15 @@ private:
 				if (_path.empty() && _target.reply && known == 'r' && _default < 0) {
 					_default = int(_actions.size());
 				}
-				const auto native = dynamic_cast<Ui::Menu::Action*>(item);
+				const auto native = dynamic_cast<Ui::Menu::Action*>(action.get());
 				const auto attention = native && (&native->st() == &st::menuAttention
 					|| &native->st() == &st::menuWithIconsAttention);
 				_actions.push_back({
 					.title = title,
 					.known = known,
-					.role = TaggedHintRole(action, attention ? HintRole::Destructive : HintRole::Menu),
+					.role = TaggedHintRole(action.get(), attention ? HintRole::Destructive : HintRole::Menu),
 					.native = action.get(),
-					.child = action->menu() ? menu->ensureSubmenu(action, menu->st()).get() : nullptr,
+					.child = action->hasSubmenu() ? menu->ensureSubmenu(action.get(), menu->st()).get() : nullptr,
 				});
 			}
 		}
@@ -381,14 +379,12 @@ private:
 			const auto display = ShortcutName(action.key);
 			const auto prefix = action.key.startsWith(_prefix) ? ShortcutName(_prefix).size() : 0;
 			PaintHintBadge(p, capRect, display, prefix, action.role, _palette, mirrored);
-			const auto &icon = MenuIcon(_target.kind, action.known);
+			const auto native = dynamic_cast<Ui::Menu::Action*>(action.native.data());
+			const auto &icon = (native && native->icon())
+				? *native->icon()
+				: MenuIcon(_target.kind, action.known);
 			const auto iconX = pad + cap + st::keysLegendCapSkip;
-			const auto iconRect = orient(QRect(iconX, row.y() + (height - icon.height()) / 2, icon.width(), icon.height()));
-			if (action.native && !action.native->icon().isNull()) {
-				action.native->icon().paint(&p, iconRect);
-			} else {
-				icon.paint(p, iconRect.x(), iconRect.y(), widget->width());
-			}
+			icon.paint(p, iconX, row.y() + (height - icon.height()) / 2, widget->width());
 			const auto textX = iconX + icon.width() + st::keysLegendCapSkip;
 			const auto textRect = orient(QRect(textX, row.y(), std::max(0, row.width() - textX - pad), height));
 			auto title = action.title;

@@ -20,6 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/shortcuts.h"
 #include "data/data_changes.h"
 #include "data/data_document.h"
+#include "data/data_document_media.h"
 #include "data/data_file_click_handler.h"
 #include "data/data_file_origin.h"
 #include "data/data_media_types.h"
@@ -165,6 +166,15 @@ bool IsRealPlaybackContext(not_null<const HistoryItem*> item) {
 		}
 	}
 	return result;
+}
+
+[[nodiscard]] bool IsViewOnceRound(const AudioMsgId &audioId) {
+	const auto document = audioId.audio();
+	const auto item = document->isVideoMessage()
+		? document->owner().message(audioId.contextId())
+		: nullptr;
+	const auto media = item ? item->media() : nullptr;
+	return media && media->ttlSeconds();
 }
 
 Instance::Streamed::Streamed(
@@ -651,6 +661,11 @@ bool Instance::moveInPlaylist(
 				return false;
 			}
 			if (const auto document = media->document()) {
+				if (document->isVideoMessage()
+					&& !document->supportsStreaming()
+					&& !document->createMediaView()->canBePlayed()) {
+					return false;
+				}
 				const auto current = Purple::PlaylistPlayerCallbackGuard(data->type);
 				const auto context = PlaylistContext{ data->topicRootId, data->monoforumPeerId };
 				const auto voiceTransition = Purple::VoiceQueueTransitionGuard();
@@ -1013,7 +1028,8 @@ void Instance::play(
 		playStreamed(audioId, std::move(shared));
 	}
 	if (!call.current()) return;
-	if (document->isVoiceMessage() || document->isVideoMessage()) {
+	if (document->isVoiceMessage()
+		|| (document->isVideoMessage() && !IsViewOnceRound(audioId))) {
 		document->owner().markMediaRead(document);
 	}
 	if (!call.current()) return;
@@ -1580,12 +1596,24 @@ TrackState Instance::getState(AudioMsgId::Type type) const {
 	return TrackState();
 }
 
+bool Instance::isPlaying(AudioMsgId::Type type) const {
+	if (const auto data = getData(type)) {
+		if (const auto streamed = data->streamed.get()) {
+			const auto &player = streamed->instance.player();
+			return player.playing() && !player.buffering();
+		}
+	}
+	return false;
+}
+
 Streaming::Instance *Instance::roundVideoStreamed(HistoryItem *item) const {
 	if (!item) {
 		return nullptr;
 	} else if (const auto data = getData(AudioMsgId::Type::Voice)) {
 		if (const auto streamed = data->streamed.get()) {
-			if (streamed->id.contextId() == item->fullId()) {
+			if (streamed->id.contextId() == item->fullId()
+				&& (&streamed->id.audio()->session()
+					== &item->history()->session())) {
 				const auto player = &streamed->instance.player();
 				if (player->ready() && !player->videoSize().isEmpty()) {
 					return &streamed->instance;
@@ -1752,6 +1780,10 @@ void Instance::handleStreamingUpdate(
 	}, [&](PreloadedVideo) {
 		//emitUpdate(data->type, [](AudioMsgId) { return true; });
 	}, [&](UpdateVideo) {
+		if (IsViewOnceRound(data->streamed->id)) {
+			const auto document = data->streamed->id.audio();
+			document->owner().markMediaRead(document);
+		}
 		emitUpdate(data->type);
 		if (!current()) return;
 	}, [&](PreloadedAudio) {
@@ -1759,7 +1791,8 @@ void Instance::handleStreamingUpdate(
 	}, [&](UpdateAudio) {
 		emitUpdate(data->type);
 		if (!current()) return;
-	}, [](WaitingForData) {
+	}, [&](WaitingForData) {
+		emitUpdate(data->type);
 	}, [](SpeedEstimate) {
 	}, [](MutedByOther) {
 	}, [&](Finished) {
@@ -1801,7 +1834,8 @@ void Instance::handleStreamingError(
 
 	const auto document = data->streamed->id.audio();
 	const auto contextId = data->streamed->id.contextId();
-	if (error == Streaming::Error::NotStreamable) {
+	if (error == Streaming::Error::NotStreamable
+		&& !document->isVideoMessage()) {
 		DocumentSaveClickHandler::SaveAndTrack(
 			contextId,
 			document);

@@ -8,8 +8,11 @@
 #include <QRegion>
 #include <memory>
 
-class QAction;
 class QPainter;
+
+namespace Ui::Menu {
+class ItemBase;
+} // namespace Ui::Menu
 
 namespace Purple {
 
@@ -70,7 +73,7 @@ void RecordUiWitnessImportAction(
 	Window::SessionController *controller,
 	HistoryItem *item,
 	DocumentData *document,
-	QAction *action);
+	Ui::Menu::ItemBase *action);
 void RegisterUiWitnessMenu(
 	QWidget *receiver,
 	Ui::PopupMenu *menu,

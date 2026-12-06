@@ -192,7 +192,7 @@ void FillListsMenu(
 				+ (summary.isEmpty() ? QString() : '\n' + summary)),
 			&st::menuIconInfo);
 		const auto action = menu->addAction(std::move(label));
-		QObject::connect(action, &QAction::triggered, action, [=] {
+		action->setActionTriggered([=] {
 			if (const auto live = weakSession.get()) {
 				show->showBox(Box(PresetBox, not_null{ live }));
 			}

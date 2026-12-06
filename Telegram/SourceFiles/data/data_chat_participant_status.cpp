@@ -503,6 +503,9 @@ SendError FileRestrictionError(
 	compress = Purple::ClipboardWebpCompression(file, compress);
 	using Type = Ui::PreparedFile::Type;
 	using Restriction = ChatRestriction;
+	if (file.sendAsVoice) {
+		return RestrictionError(peer, Restriction::SendVoiceMessages);
+	}
 	const auto stickers = RestrictionError(peer, Restriction::SendStickers);
 	const auto gifs = RestrictionError(peer, Restriction::SendGifs);
 	const auto photos = RestrictionError(peer, Restriction::SendPhotos);

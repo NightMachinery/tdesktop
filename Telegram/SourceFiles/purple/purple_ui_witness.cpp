@@ -18,7 +18,6 @@
 #include "ui/widgets/popup_menu.h"
 #include "window/window_session_controller.h"
 
-#include <QAction>
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QApplication>
@@ -87,7 +86,7 @@ struct Receiver {
 
 struct Menu {
 	QPointer<Ui::PopupMenu> widget;
-	QPointer<QAction> action;
+	QPointer<Ui::Menu::ItemBase> action;
 	int receiver = -1;
 	int slot = -1;
 	int reason = -1;
@@ -127,7 +126,7 @@ public:
 		Window::SessionController *controller,
 		HistoryItem *item,
 		DocumentData *document,
-		QAction *action);
+		Ui::Menu::ItemBase *action);
 	void registerMenu(QWidget*, Ui::PopupMenu*, int reason, bool blocked);
 	[[nodiscard]] bool eventFilter(QObject*, QEvent*) override;
 	void read();
@@ -495,10 +494,13 @@ QJsonObject Observer::snapshot(int index, int slot, Facet facet) {
 			|| _menu.reason < 0 || _menu.reason > 1
 			|| (_menu.reason == 1 && (focus != 1 || !_menu.originKeyboard))) { return {}; }
 		const auto popup = ResolveNativeWindow(_menu.widget);
-		const auto actions = _menu.widget->menu()->actions();
-		if (!popup || popup->number == root->number || actions.size() > 32
-			|| std::find(actions.begin(), actions.end(), _menu.action.data()) == actions.end()) { return {}; }
-		const auto actionView = _menu.widget->menu()->itemForAction(_menu.action.data());
+		const auto &items = _menu.widget->items();
+		const auto actionView = _menu.action.data();
+		const auto found = ranges::any_of(items, [&](const auto &item) {
+			return item.get() == actionView;
+		});
+		if (!popup || popup->number == root->number || items.size() > 32
+			|| !found) { return {}; }
 		if (!actionView || !actionView->isVisible() || !actionView->isEnabled()) { return {}; }
 		const auto frame = QRect(actionView->mapToGlobal(QPoint()), actionView->size());
 		if (!popup->frame.contains(frame)) { return {}; }
@@ -513,7 +515,7 @@ QJsonObject Observer::snapshot(int index, int slot, Facet facet) {
 }
 
 void Observer::importAction(Ui::PopupMenu *menu, Window::SessionController *c,
-		HistoryItem *item, DocumentData *document, QAction *action) {
+		HistoryItem *item, DocumentData *document, Ui::Menu::ItemBase *action) {
 	_menu = {};
 	if (!menu || !c || !item || !document || !action) { return; }
 	_menu.widget = menu;
@@ -791,7 +793,7 @@ void InvalidateUiWitness(QWidget *receiver) {
 }
 
 void RecordUiWitnessImportAction(Ui::PopupMenu *menu, Window::SessionController *c,
-		HistoryItem *item, DocumentData *document, QAction *action) {
+		HistoryItem *item, DocumentData *document, Ui::Menu::ItemBase *action) {
 	if (Current) { Current->importAction(menu, c, item, document, action); }
 }
 void RegisterUiWitnessMenu(QWidget *receiver, Ui::PopupMenu *menu, int reason, bool blocked) {
