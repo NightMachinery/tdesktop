@@ -129,6 +129,17 @@ inventory.update({
  'payments/payments_non_panel_process.cpp': {'recipientShow ? recipientShow : strong->uiShow()': 1},
  'settings/settings_credits_graphics.cpp': {'.pickerCurrent = Purple::PickerGiftCurrent(show)': 1}})
 inventory['boxes/star_gift_box.cpp'].update({'SendGiftBoxWithShow,': 1, '.pickerCurrent = Purple::PickerGiftCurrent(show)': 3, 'invoice.pickerCurrent = Purple::PickerGiftCurrent(show)': 1, 'if (!show->valid()) return;': 6, 'Purple::PickerGiftShow(window->uiShow(), peer)': 1, '.show = show,': 3})
+inventory.update({
+    'boxes/share_box.cpp': {'if (_topics || !Purple::PickerVisible(peer))': 1,
+        'return Purple::PickerVisible(thread->peer())': 1,
+        'Ui::CreateChild<ShareTopicGrid>(': 1,
+        'Purple::WatchPickerChild(box.data(), monoforum->owningHistory()->peer)': 1},
+    'boxes/share_topic_grid.cpp': {'Ui::CreateChild<ShareTopicGrid>(': 1,
+        'Purple::ActiveChanges() | rpl::on_next': 1,
+        'if (!Purple::PickerVisible(_peer)) {\n\t\t\tcloseGrid();': 1,
+        'if (Purple::PickerVisible(history)': 1,
+        'if (!Purple::PickerVisible(thread->peer())) {\n\t\treturn;': 1},
+})
 negative = 0
 for file, expected in inventory.items():
     text = (src / file).read_text()
@@ -146,7 +157,7 @@ for file, expected in inventory.items():
             raise RuntimeError(f'Negative inventory probe escaped: {file}: {guard}')
 
 factories = {
-    'boxes/share_box.cpp': 3,
+    'boxes/share_box.cpp': 1,
     'boxes/peer_list_controllers.cpp': 3,
     'window/window_peer_menu.cpp': 2,
 }
