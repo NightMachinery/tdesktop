@@ -25,6 +25,15 @@ CASES = {
         'units': [],
         'frameworks': ['QtCore'],
     },
+    'call-collage': {
+        'program': 'call_collage_cases.cpp',
+        'units': [
+            'purple/purple_call_collage_layout.cpp',
+            'purple/purple_call_snapshot_render.cpp',
+        ],
+        'frameworks': ['QtCore', 'QtGui'],
+        'build_libraries': ['libswscale.a'],
+    },
     'chat-palette': {
         'program': 'chat_palette_cases.cpp',
         'units': [],

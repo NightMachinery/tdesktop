@@ -15,6 +15,7 @@
     },
     "purple/test_cases.py": {
       "delete-mine": "Telegram/SourceFiles/purple/tests/delete_mine_cases.cpp",
+      "call-collage": "Telegram/SourceFiles/purple/tests/call_collage_cases.cpp",
       "chat-palette": "Telegram/SourceFiles/purple/tests/chat_palette_cases.cpp",
       "sync-merge": "Telegram/SourceFiles/purple/tests/sync_merge_cases.cpp",
       "copy-html": "Telegram/SourceFiles/purple/tests/copy_html_cases.cpp",
@@ -84,6 +85,22 @@
       "compiles": true,
       "args": ["--render", "{out}"],
       "fixtures": ["purple/test_privacy_canvas.cpp"]
+    },
+    {
+      "name": "call-collage",
+      "driver": "purple/test_cases.py",
+      "compiles": true,
+      "args": [
+        "--build-dir",
+        "{build}",
+        "--output-dir",
+        "{out}",
+        "--case",
+        "call-collage"
+      ],
+      "fixtures": [
+        "Telegram/SourceFiles/purple/tests/call_collage_cases.cpp"
+      ]
     },
     {
       "name": "test_chat_palette",
