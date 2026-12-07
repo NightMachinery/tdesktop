@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "purple/purple_control.h"
 #include "purple/purple_archive_v2_service.h"
 #include "purple/purple_archive_sqlite.h"
+#include "purple/purple_call_lock.h"
 #include "purple/purple_config.h"
 #include "purple/purple_sync_auto_service.h"
 #include "purple/purple_gate.h"
@@ -29,10 +30,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "purple/purple_time_pulse.h"
 #include "purple/purple_ui_witness.h"
 #include "purple/purple_voice_queue.h"
+#include "rpl/lifetime.h"
 
 namespace Purple {
+namespace {
+
+rpl::lifetime CallLockLifetime;
+
+} // namespace
 
 void StartAppServices() {
+	StartCallAutoLockActivity(CallLockLifetime);
 	SetSyncDiagSink([](const QString &line) {
 		LOG(("Purple Sync: %1").arg(line));
 	});
@@ -58,6 +66,7 @@ void StartAppServices() {
 
 void FinishAppServices() {
 	TimePulse::Finish();
+	CallLockLifetime.destroy();
 }
 
 void OnMediaPlayerStarted() {

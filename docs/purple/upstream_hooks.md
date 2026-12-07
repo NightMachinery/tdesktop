@@ -121,6 +121,14 @@ the numbers.
   keeps its existing month keys and mouse date-range selection.
 - See [keys.md](keys.md).
 
+## Passcode auto-lock during calls
+
+- `core/application.cpp` uses Purple's call activity in
+  `Application::checkAutoLock()`. `StartAppServices()` attaches the
+  call-state subscriptions and `FinishAppServices()` disconnects them
+  before window teardown. The idle clock used for presence and screen
+  time measures keyboard and mouse input.
+
 ## macOS passcode unlock
 
 - `window/window_lock_widgets.cpp`: sends system unlock requests through

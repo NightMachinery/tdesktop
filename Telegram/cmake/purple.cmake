@@ -101,6 +101,8 @@ PRIVATE
     purple/purple_media_reply_adapter.h
     purple/purple_app_services.cpp
     purple/purple_app_services.h
+    purple/purple_call_lock.cpp
+    purple/purple_call_lock.h
     purple/purple_build_checks.cpp
     purple/purple_bypass.h
     purple/purple_chat_menus.cpp

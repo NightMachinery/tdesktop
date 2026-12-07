@@ -1,3 +1,4 @@
+#include "purple/purple_call_lock.h"
 #include "purple/purple_privacy_clocks.h"
 #include "purple/purple_privacy_state.h"
 #include "purple/purple_privacy_weather.h"
@@ -23,9 +24,43 @@ void Check(bool ok, const std::string &name) {
 	}
 }
 
+void CheckCallAutoLock() {
+	enum class PrivateState { Waiting, Ringing, Established, Ended, Failed };
+	enum class GroupState { Waiting, Joining, Connecting, Joined, Ended };
+	using Purple::GroupCallCountsForAutoLock;
+	using Purple::PrivateCallCountsForAutoLock;
+	Check(!PrivateCallCountsForAutoLock(PrivateState::Waiting), "waiting call");
+	Check(!PrivateCallCountsForAutoLock(PrivateState::Ringing), "ringing call");
+	Check(PrivateCallCountsForAutoLock(PrivateState::Established), "connected call");
+	Check(!PrivateCallCountsForAutoLock(PrivateState::Ended), "ended call");
+	Check(!PrivateCallCountsForAutoLock(PrivateState::Failed), "failed call");
+	Check(!GroupCallCountsForAutoLock(GroupState::Waiting), "waiting group");
+	Check(!GroupCallCountsForAutoLock(GroupState::Joining), "joining group");
+	Check(GroupCallCountsForAutoLock(GroupState::Connecting), "accepted group");
+	Check(GroupCallCountsForAutoLock(GroupState::Joined), "joined group");
+	Check(!GroupCallCountsForAutoLock(GroupState::Ended), "left group");
+
+	auto activity = Purple::CallAutoLockActivity();
+	Check(!activity.update(false, false, 20) && activity.lastActivity(10) == 10,
+		"idle time uses real input while a call is ringing");
+	Check(activity.update(true, false, 30) && activity.active(),
+		"connected private call suspends auto-lock");
+	Check(!activity.update(true, true, 100) && activity.active(),
+		"joining another call keeps auto-lock suspended");
+	Check(!activity.update(false, true, 200) && activity.active(),
+		"ending one call leaves auto-lock suspended for the other");
+	Check(activity.update(false, false, 300) && !activity.active(),
+		"ending the last active call resumes auto-lock");
+	Check(activity.lastActivity(10) == 300, "idle countdown starts at hang-up");
+	Check(!activity.update(false, false, 310) && activity.lastActivity(10) == 300,
+		"inactive calls do not extend the countdown");
+	Check(activity.lastActivity(320) == 320, "new input takes precedence");
+}
+
 } // namespace
 
 int main() {
+	CheckCallAutoLock();
 	// 1. Empty / whitespace location produces zero network requests.
 	Check(!BuildGeocodeUrl(QString()).has_value(), "empty location -> no geocode URL");
 	Check(!BuildGeocodeUrl(QStringLiteral("   \t\n  ")).has_value(), "whitespace location -> no geocode URL");

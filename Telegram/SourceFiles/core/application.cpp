@@ -22,6 +22,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/qt_signal_producer.h"
 #include "base/timer.h"
 #include "purple/purple_app_services.h"
+#include "purple/purple_call_lock.h"
 #include "purple/purple_archive_v2_service.h"
 #include "purple/purple_keys.h"
 #include "purple/purple_playlist_song_list.h"
@@ -1592,10 +1593,12 @@ bool Application::someSessionExists() const {
 }
 
 void Application::checkAutoLock(crl::time lastNonIdleTime) {
+	const auto &callActivity = Purple::AutoLockCallActivity();
 	// Cached verification stops planted bytes from disarming idle locking.
 	if (!_domain->local().hasLocalPasscode()
 		|| passcodeLocked()
-		|| !someSessionExists()) {
+		|| !someSessionExists()
+		|| callActivity.active()) {
 		_shouldLockAt = 0;
 		_autoLockTimer.cancel();
 		return;
@@ -1606,7 +1609,7 @@ void Application::checkAutoLock(crl::time lastNonIdleTime) {
 	checkLocalTime();
 	const auto now = crl::now();
 	const auto shouldLockInMs = settings().autoLock() * 1000LL;
-	const auto checkTimeMs = now - lastNonIdleTime;
+	const auto checkTimeMs = now - callActivity.lastActivity(lastNonIdleTime);
 	if (checkTimeMs >= shouldLockInMs
 		|| (_shouldLockAt > 0
 			&& now > _shouldLockAt + kAutoLockTimeoutLateMs)) {

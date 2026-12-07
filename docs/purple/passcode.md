@@ -41,6 +41,16 @@ the same available account and window. New system location permission
 prompts wait until the app is unlocked. Existing weather settings still
 apply while locked.
 
+## Auto-lock during calls
+
+A connected one-to-one call keeps Purple awake for passcode auto-lock.
+Group calls, video chats and livestreams count once the server accepts the
+join, including while media connects and while the microphone is muted.
+Ringing, waiting to join, failed and ended calls use the ordinary timeout.
+After the last active call ends, the full timeout starts again. The privacy
+cover can still be opened manually, and the Passcode Lock action is
+available during calls.
+
 ## Touch ID on macOS
 
 Purple checks that the lock screen is visible and has keyboard focus before
