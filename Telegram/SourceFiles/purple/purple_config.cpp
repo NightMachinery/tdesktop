@@ -512,6 +512,7 @@ void Config::applySettings(Settings settings, const QString &path) {
 	if (!settings.hints.opacityPercent) {
 		settings.hints.opacityPercent = _settings.hints.opacityPercent;
 	}
+	settings.callSnapshot.keepLastValid(_settings.callSnapshot);
 	_settings = std::move(settings);
 
 	// One line per load, so "the toggle looks off" can be answered from the log
