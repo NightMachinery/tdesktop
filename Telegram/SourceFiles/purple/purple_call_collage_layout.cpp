@@ -163,7 +163,8 @@ std::vector<std::vector<int>> Orders(const std::vector<Tile> &tiles) {
 			interleaved.push_back(narrow[b++]);
 		}
 	}
-	auto result = std::vector{ std::move(original) };
+	auto result = std::vector<std::vector<int>>();
+	result.push_back(std::move(original));
 	for (auto *order : { &grouped, &interleaved }) {
 		if (std::find(result.begin(), result.end(), *order) == result.end()) {
 			result.push_back(std::move(*order));

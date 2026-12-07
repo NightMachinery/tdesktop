@@ -120,6 +120,14 @@ PRIVATE
     purple/purple_copy_messages.cpp
     purple/purple_article_markdown.cpp
     purple/purple_article_markdown.h
+    purple/purple_call_collage_layout.cpp
+    purple/purple_call_collage_layout.h
+    purple/purple_call_snapshot.cpp
+    purple/purple_call_snapshot.h
+    purple/purple_call_snapshot_input.h
+    purple/purple_call_snapshot_name.h
+    purple/purple_call_snapshot_render.cpp
+    purple/purple_call_snapshot_render.h
     purple/purple_config.cpp
     purple/purple_config.h
     purple/purple_settings_editor.cpp

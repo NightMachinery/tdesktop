@@ -11,6 +11,7 @@
  {; Prefix labels for which-key and the status line.
   "SPC"   "leader"
   "SPC b" "buffer / chat"
+  "SPC c" "calls"
   "SPC f" "files"
   "SPC f e" "edit settings"
   "SPC o" "open"
@@ -50,6 +51,9 @@
   "SPC z"   :toggle-privacy-screen
   "SPC b b" :recent-chat-palette
   "SPC b I" :unread-chats-buffer
+
+  "SPC c s" :call-snapshot
+  "SPC c y" :call-snapshot-copy
 
   ; Navigation and scrolling.
   "j"       :move-down
@@ -224,6 +228,10 @@
   "y" :music-copy-message-link
   "." :music-track-menu
   "l" :open-playlists}
+
+ :call
+ {"s" :call-snapshot
+  "y" :call-snapshot-copy}
 
  :insert
  {"C-[" :enter-normal-mode

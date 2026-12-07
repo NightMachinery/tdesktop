@@ -382,6 +382,9 @@ tracked in [docs/purple/backlog.md](backlog.md).
 [Modal keyboard shortcuts](keys.md) add optional Normal mode, command search,
 and a local toggle for live chat background artwork.
 
+[Call snapshots](call_snapshot.md) compose decoded call video frames into a
+local image that can be saved or copied.
+
 ## The required hook rule
 
 The upstream hook rule remains in

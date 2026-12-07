@@ -12,6 +12,7 @@
 #include "core/core_settings.h"
 #include "core/shortcuts.h"
 #include "data/data_channel.h"
+#include "calls/calls_instance.h"
 #include "data/data_chat.h"
 #include "data/data_document.h"
 #include "data/data_folder.h"
@@ -46,6 +47,8 @@
 #include "mainwindow.h"
 #include "media/player/media_player_instance.h"
 #include "menu/menu_mark_as_read.h"
+#include "purple/purple_call_snapshot.h"
+#include "purple/purple_call_snapshot_input.h"
 #include "purple/purple_chat_background.h"
 #include "purple/purple_chat_palette.h"
 #include "purple/purple_config.h"
@@ -487,6 +490,8 @@ enum class Action {
 	ArchiveStorage,
 	OpenContacts,
 	OpenCalls,
+	CallSnapshotSave,
+	CallSnapshotCopy,
 	OpenDownloads,
 	NewGroup,
 	NewChannel,
@@ -702,6 +707,12 @@ const Command kCommands[] = {
 	{ Action::OpenContacts, "open-contacts", "open", "",
 		"people address book friends",
 		[] { return tr::lng_shortcuts_contacts(tr::now); } },
+	{ Action::CallSnapshotSave, "call-snapshot", "calls", "Needs a call with video",
+		"screenshot collage cameras photo save",
+		[] { return tr::lng_purple_call_snapshot_save(tr::now); } },
+	{ Action::CallSnapshotCopy, "call-snapshot-copy", "calls", "Needs a call with video",
+		"screenshot collage cameras photo clipboard yank",
+		[] { return tr::lng_purple_call_snapshot_copy(tr::now); } },
 	{ Action::OpenCalls, "open-calls", "open", "Unavailable in support mode",
 		"phone recent video voice history",
 		[] { return tr::lng_menu_calls(tr::now); } },
@@ -933,6 +944,16 @@ const Command kCommands[] = {
 		[] { return u"Delete the word before the cursor"_q; } },
 };
 
+bool IsCallSnapshotAction(Action action) {
+	return action == Action::CallSnapshotSave || action == Action::CallSnapshotCopy;
+}
+
+CallSnapshot::Output CallSnapshotOutput(Action action) {
+	return (action == Action::CallSnapshotCopy)
+		? CallSnapshot::Output::Copy
+		: CallSnapshot::Output::Save;
+}
+
 using Chord = std::vector<int>;
 
 enum class MapKind {
@@ -941,6 +962,7 @@ enum class MapKind {
 	Chat,
 	Chats,
 	Music,
+	Call,
 };
 
 constexpr auto kCtrlG = int(kCtrl) | Qt::Key_G;
@@ -960,6 +982,7 @@ bool IsDirectChatListChord(const Chord &keys) {
 
 bool UsesLocalleader(const Binding &binding) {
 	return binding.map != MapKind::Normal && binding.map != MapKind::Insert
+		&& binding.map != MapKind::Call
 		&& (binding.map != MapKind::Chats || !IsDirectChatListChord(binding.keys)
 			|| binding.user);
 }
@@ -988,6 +1011,7 @@ QString MapName(MapKind map, bool localleader = true) {
 	case MapKind::Chats: return localleader
 		? u"in the chat list (after localleader)"_q
 		: u"in the chat list"_q;
+	case MapKind::Call: return u"in the call window"_q;
 	case MapKind::Music: return u"in Music (after localleader)"_q;
 	}
 	return u"everywhere"_q;
@@ -1244,6 +1268,7 @@ std::optional<MapKind> ParseMapKind(const QString &name) {
 	if (name == u"insert"_q) return MapKind::Insert;
 	if (name == u"chat"_q) return MapKind::Chat;
 	if (name == u"chats"_q) return MapKind::Chats;
+	if (name == u"call"_q) return MapKind::Call;
 	if (name == u"music"_q) return MapKind::Music;
 	return std::nullopt;
 }
@@ -1363,7 +1388,7 @@ bool ParseEdnOverlay(
 		}
 		const auto mapKind = ParseMapKind(topKey);
 		if (!mapKind || edn_type(topVal) != EDN_TYPE_MAP) {
-			errorOut = u"unknown map :"_q + topKey + u" (expected :normal :insert :chat :chats :music)"_q;
+			errorOut = u"unknown map :"_q + topKey + u" (expected :normal :insert :chat :chats :music :call)"_q;
 			return false;
 		}
 		for (auto j = size_t(0); j < edn_map_count(topVal); ++j) {
@@ -1373,7 +1398,7 @@ bool ParseEdnOverlay(
 				return false;
 			}
 			auto chord = ParseChord(*chordStr, *mapKind);
-			if (chord.empty()) {
+			if (chord.empty() || (*mapKind == MapKind::Call && chord.size() != 1)) {
 				errorOut = u"invalid chord \""_q + *chordStr + u"\" in :"_q + topKey;
 				return false;
 			}
@@ -1416,6 +1441,10 @@ bool ParseEdnOverlay(
 			const auto action = FindActionById(cmdName);
 			if (!action) {
 				errorOut = u"unknown command :"_q + cmdName + u" on \""_q + *chordStr + u"\""_q;
+				return false;
+			}
+			if (*mapKind == MapKind::Call && !IsCallSnapshotAction(*action)) {
+				errorOut = u":call accepts :call-snapshot and :call-snapshot-copy"_q;
 				return false;
 			}
 			if (current != data.bindings.end()) {
@@ -1473,11 +1502,13 @@ constexpr auto kStarterKeysTemplate =
 ";\n"
 "; Maps: :normal (global), :insert (typing: C-/M-/s- first stroke only),\n"
 "; and localleader context maps after \",\" or \"SPC m\": :chat, :chats, :music.\n"
+"; Call window: :call binds single strokes to snapshot commands.\n"
 "{\n"
 " ;; :localleader [\",\" \"SPC m\"]\n"
 " ;; :normal {\"SPC o a\" nil               ; unbind Archived Chats\n"
 " ;;          \"C-c m\"   :open-music       ; add a custom shortcut\n"
 " ;;          \"SPC b\"   \"chat\"}           ; rename a which-key prefix\n"
+" ;; :call   {\"s\"       :call-snapshot \"y\" :call-snapshot-copy}\n"
 " ;; :chat   {\"k\"       :open-pinned-messages}\n"
 "}\n";
 
@@ -2042,7 +2073,9 @@ void KillWordBackward(QWidget *focus) {
 }
 
 bool Available(Action action, const Target &target) {
-	if (IsPeekCommand(action)) {
+	if (IsCallSnapshotAction(action)) {
+		return CallSnapshot::Available();
+	} else if (IsPeekCommand(action)) {
 		return PeekCommandUnavailableReason(action, target).isEmpty();
 	} else if (action == Action::WorkMode) {
 		return target.controller != nullptr;
@@ -2207,7 +2240,9 @@ bool RequiresModalInput(Action action) {
 }
 
 QString CommandUnavailableReason(const Command &command, const Target &target) {
-	if (IsPeekCommand(command.action)) {
+	if (IsCallSnapshotAction(command.action)) {
+		return tr::lng_purple_call_snapshot_needs_video(tr::now);
+	} else if (IsPeekCommand(command.action)) {
 		return PeekCommandUnavailableReason(command.action, target);
 	}
 	return (!Enabled() && RequiresModalInput(command.action))
@@ -4908,10 +4943,12 @@ void Keys::stroke(KeyRepeat::Stroke press, const Target &target) {
 				.boostable = BareScrollChord(press.chord),
 			});
 		} else {
-			const auto &cmd = FindCommand(action);
-			showFeedback((cmd.need && *cmd.need)
-				? QString::fromLatin1(cmd.need)
-				: tr::lng_purple_keys_action_unavailable(tr::now));
+			const auto reason = IsCallSnapshotAction(action)
+				? tr::lng_purple_call_snapshot_needs_video(tr::now)
+				: QString::fromLatin1(FindCommand(action).need);
+			showFeedback(reason.isEmpty()
+				? tr::lng_purple_keys_action_unavailable(tr::now)
+				: reason);
 		}
 		return;
 	}
@@ -5218,6 +5255,10 @@ void Keys::dispatch(Action action, const Target &target, int count, ScrollPress 
 			}
 		}
 		break;
+	case Action::CallSnapshotSave:
+	case Action::CallSnapshotCopy:
+		CallSnapshot::Run(_window, CallSnapshotOutput(action));
+		return;
 	case Action::OpenMusic:
 		ToggleMusicSection(current);
 		break;
@@ -5485,6 +5526,12 @@ void Keys::showHelpLayer(bool startOnAllBindings, const Target &target) {
 		_feedbackTimer.stop();
 	}
 	const auto effective = EffectiveBindings(true, target.contextMap);
+	auto callBindings = std::vector<EffectiveBinding>();
+	for (const auto &binding : Keymap().bindings) {
+		if (binding.map == MapKind::Call) {
+			callBindings.push_back({ binding.action, binding.keys, binding.map });
+		}
+	}
 	const auto insertEff = EffectiveBindings(false, std::nullopt);
 	const auto primaryLl = Keymap().localleaders.empty()
 		? Chord{ Qt::Key_Comma }
@@ -5493,6 +5540,7 @@ void Keys::showHelpLayer(bool startOnAllBindings, const Target &target) {
 		switch (map) {
 		case MapKind::Chat: return u"chat"_q;
 		case MapKind::Chats: return u"chats"_q;
+		case MapKind::Call: return u"call"_q;
 		case MapKind::Music: return u"music"_q;
 		default: return {};
 		}
@@ -5664,6 +5712,20 @@ void Keys::showHelpLayer(bool startOnAllBindings, const Target &target) {
 		cards.push_back(std::move(local));
 	}
 	{
+		auto calls = ModalUi::HelpSection{ .title = u"CALL WINDOW"_q };
+		for (const auto &binding : callBindings) {
+			const auto &command = FindCommand(binding.action);
+			calls.rows.push_back({
+				.chords = { ChordCaps(binding.keys) },
+				.label = command.label(),
+				.commandId = QString::fromLatin1(command.id),
+			});
+		}
+		if (!calls.rows.empty()) {
+			cards.push_back(std::move(calls));
+		}
+	}
+	{
 		auto hints = ModalUi::HelpSection{ .title = u"CLICK, ACTIONS & COPY"_q };
 		pushRow(hints.rows, rowFor(Action::WindowHint, u"Click or reply to a visible target"_q, 1));
 		pushRow(hints.rows, rowFor(Action::WindowHintMenu, u"Show actions for a visible target"_q, 1));
@@ -5752,7 +5814,13 @@ void Keys::showHelpLayer(bool startOnAllBindings, const Target &target) {
 			[](const EffectiveBinding &b) { return b.viaLocalleader; },
 			effective);
 	}
+	addGrouped(
+		u"CALL WINDOW"_q,
+		[](const EffectiveBinding &) { return true; },
+		callBindings,
+		false);
 	const std::pair<int, QString> leaderGroups[] = {
+		{ Qt::Key_C, u"LEADER: SPC c (calls)"_q },
 		{ Qt::Key_B, u"LEADER: SPC b (buffer / chat)"_q },
 		{ Qt::Key_O, u"LEADER: SPC o (open)"_q },
 		{ Qt::Key_N, u"LEADER: SPC n (new)"_q },
@@ -6191,6 +6259,55 @@ void Keys::closeKeyLayers() {
 	}
 }
 
+bool HandleCallKeys(QWidget *receiver, QEvent *event) {
+	static auto preedit = QPointer<QWidget>();
+	const auto window = receiver->window();
+	if (event->type() == QEvent::InputMethod) {
+		if (!static_cast<QInputMethodEvent*>(event)->preeditString().isEmpty()) {
+			preedit = receiver;
+		} else if (preedit == receiver) {
+			preedit.clear();
+		}
+		return false;
+	} else if (event->type() == QEvent::WindowDeactivate) {
+		if (preedit && preedit->window() == window) {
+			preedit.clear();
+		}
+		return false;
+	}
+	if (!Enabled() || (event->type() != QEvent::ShortcutOverride
+		&& event->type() != QEvent::KeyPress) || CallSnapshot::Locked()) {
+		return false;
+	}
+	const auto acceptsText = [](QWidget *widget) {
+		return widget && widget->testAttribute(Qt::WA_InputMethodEnabled);
+	};
+	const auto key = static_cast<QKeyEvent*>(event);
+	if (!CallSnapshot::TakesCallKey(
+			window == QApplication::activeWindow(),
+			Core::App().calls().hasActivePanel(),
+			acceptsText(receiver) || acceptsText(QApplication::focusWidget()),
+			QApplication::activePopupWidget() != nullptr,
+			preedit && preedit->window() == window,
+			key->isAutoRepeat())) {
+		return false;
+	}
+	const auto physical = ModalPhysicalKey(*key);
+	const auto chord = Chord{ KeyStroke(*key, physical) };
+	const auto &bindings = Keymap().bindings;
+	const auto found = ranges::find_if(bindings, [&](const Binding &binding) {
+		return binding.map == MapKind::Call && binding.keys == chord;
+	});
+	if (found == end(bindings)) {
+		return false;
+	}
+	event->accept();
+	if (event->type() == QEvent::KeyPress) {
+		CallSnapshot::Run(window, CallSnapshotOutput(found->action), true);
+	}
+	return true;
+}
+
 } // namespace
 
 bool HandleModalKeys(QObject *receiver, QEvent *event) {
@@ -6200,7 +6317,7 @@ bool HandleModalKeys(QObject *receiver, QEvent *event) {
 	const auto widget = static_cast<QWidget*>(receiver);
 	const auto window = dynamic_cast<MainWindow*>(widget->window());
 	if (!window) {
-		return false;
+		return HandleCallKeys(widget, event);
 	}
 	if (const auto existing = FindKeys(window)) {
 		return existing->handle(receiver, event);

@@ -316,8 +316,14 @@ keymap exists yet, Purple creates a commented starter `keys.edn` beside
           "M-x"     :command-search}}
 ```
 
-Maps are `:normal`, `:insert`, `:chat`, `:chats`, and `:music`. Optional
-top-level keys are `:localleader` (vector of chord strings) and `:keyless`
+Maps are `:normal`, `:insert`, `:chat`, `:chats`, `:music`, and `:call`.
+The call window uses single-stroke `:call` bindings for `:call-snapshot`
+and `:call-snapshot-copy`. The built-in bindings are `s` to save and `y`
+to copy. Text fields, popups and active IME composition keep native input.
+Both commands are also available through `SPC c` and M-x in the main window.
+See [Call snapshot](call_snapshot.md).
+
+Optional top-level keys are `:localleader` (vector of chord strings) and `:keyless`
 (vector of deliberately unbound command keywords). `J` / `K` in `:chats` apply
 directly in the chat list. A user `:chats` binding takes precedence there, and
 a user `:normal` binding or removal takes precedence over the built-in

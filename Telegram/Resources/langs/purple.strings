@@ -1112,3 +1112,20 @@ docs/purple/upstream_hooks.md.
 "lng_purple_time_pulse_gentle" = "Gentle";
 "lng_purple_time_pulse_stronger" = "Stronger";
 "lng_purple_time_pulse_very_strong" = "Very strong";
+
+"lng_purple_call_snapshot_save" = "Save call snapshot";
+"lng_purple_call_snapshot_copy" = "Copy call snapshot";
+"lng_purple_call_snapshot_needs_video" = "Needs a call with video";
+"lng_purple_call_snapshot_ended" = "The call ended before the snapshot.";
+"lng_purple_call_snapshot_no_frames" = "No video frames are ready yet.";
+"lng_purple_call_snapshot_saved" = "Snapshot saved";
+"lng_purple_call_snapshot_copied" = "Snapshot copied";
+"lng_purple_call_snapshot_save_failed" = "Could not save snapshot";
+"lng_purple_call_snapshot_save_failed_copied" = "Snapshot copied. Could not save the file";
+"lng_purple_call_snapshot_count#one" = "{count} tile";
+"lng_purple_call_snapshot_count#other" = "{count} tiles";
+"lng_purple_call_snapshot_partial#one" = "{count} of {total} tiles";
+"lng_purple_call_snapshot_partial#other" = "{count} of {total} tiles";
+"lng_purple_call_snapshot_result" = "{text}, {info}";
+"lng_purple_call_snapshot_reveal" = "{text}\n{link}";
+"lng_purple_call_snapshot_scope" = "Call snapshot";

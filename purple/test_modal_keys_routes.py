@@ -594,8 +594,8 @@ for index in range(1, 7):
 
 # Verify context maps exist and contain shared media and local commands.
 all_commands = set(command_ids.values())
-map_sections = re.findall(r':(normal|chat|chats|music|insert)\s*\{([^}]*)\}', defaults, re.S)
-assert {m for m, _ in map_sections} == {"normal", "chat", "chats", "music", "insert"}
+map_sections = re.findall(r':(normal|chat|chats|music|call|insert)\s*\{([^}]*)\}', defaults, re.S)
+assert {m for m, _ in map_sections} == {"normal", "chat", "chats", "music", "call", "insert"}
 for map_name, body in map_sections:
     bindings = re.findall(r'"([^"]+)"\s+:([a-z0-9-]+)', body)
     chords = [tuple(c.split()) for c, _ in bindings]
@@ -605,6 +605,24 @@ for map_name, body in map_sections:
     assert not any(a != b and b[:len(a)] == a for a in chords for b in chords), f"prefix collision in :{map_name}"
     if map_name == "insert":
         assert ('C-[',) in chords and ('M-x',) in chords
+
+# Call window keys use the same physical key lookup, with a text and popup guard.
+bound("CallSnapshotSave", "s", dict(map_sections)["call"])
+bound("CallSnapshotCopy", "y", dict(map_sections)["call"])
+bound("CallSnapshotSave", "SPC c s")
+bound("CallSnapshotCopy", "SPC c y")
+call_keys = between(keys, "bool HandleCallKeys", "bool HandleModalKeys")
+ordered(call_keys, "preeditString()", "CallSnapshot::Locked()",
+        "TakesCallKey(", "hasActivePanel()", "focusWidget()", "activePopupWidget()",
+        "isAutoRepeat()", "ModalPhysicalKey(*key)", "MapKind::Call",
+        "event->accept()", "CallSnapshot::Run(")
+ordered(keys, "bool HandleModalKeys", "return HandleCallKeys(widget, event);")
+capture = read("purple/purple_call_snapshot.cpp")
+ordered(capture, "void Feedback(", "Locked() || quiet || SharingScreen()",
+        ".historyOnly = true", "return;", "Ui::Toast::Show(")
+ack = between(read("purple/purple_notices.cpp"), "void ShowPurpleAck", "int PendingPurpleNoticeCount")
+ordered(ack, "if (request.historyOnly)", "Store().record(std::move(rec), false)",
+        "return;", "SubmitNotice(")
 
 # Shared media & chat actions under :chat localleader.
 chat_body = dict(map_sections)["chat"]

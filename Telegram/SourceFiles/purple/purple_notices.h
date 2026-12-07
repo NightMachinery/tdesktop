@@ -50,6 +50,7 @@ struct PurpleAckRequest {
 	QString coalesceKey;
 	ModalNotices::NoticeSeverity severity = ModalNotices::NoticeSeverity::Info;
 	bool background = false;
+	bool historyOnly = false;
 	bool persistent = false;
 	Fn<void()> fallbackToast;
 };

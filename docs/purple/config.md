@@ -16,6 +16,12 @@ snooze count for a hard budget's cover, and `screentime_notices`, the soft
 budget bulletins already shown today. None of them exists while
 `[screen_time] enabled_p` is false, and none of them ever leaves the machine.
 
+## Call snapshots
+
+The app-wide `[call_snapshot]` table controls eligible streams, labels,
+quality, file format, the output folder and clipboard behavior. See
+[Call snapshot](call_snapshot.md#settings) for defaults and accepted values.
+
 ## Privacy cover
 
 Configure world clocks in the app-wide `settings.toml` or through **Customize

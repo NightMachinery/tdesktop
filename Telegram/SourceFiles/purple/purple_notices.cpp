@@ -734,6 +734,11 @@ void ShowPurpleAck(PurpleAckRequest request) {
 	rec.background = request.background;
 	rec.persistent = request.persistent;
 	rec.timestampMs = QDateTime::currentMSecsSinceEpoch();
+	if (request.historyOnly) {
+		Store().record(std::move(rec), false);
+		PruneOrphanedActions(accountKey);
+		return;
+	}
 	SubmitNotice(std::move(rec), request.window, std::move(request.fallbackToast));
 }
 
