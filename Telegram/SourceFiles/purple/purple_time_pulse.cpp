@@ -21,6 +21,7 @@
 #include <QtWidgets/QApplication>
 
 #include <array>
+#include <memory>
 
 namespace Purple::TimePulse {
 namespace {
@@ -50,6 +51,9 @@ bool Uncovered() {
 }
 
 Window::Controller *ActiveWindow() {
+	if (!Core::IsAppLaunched()) {
+		return nullptr;
+	}
 	const auto widget = QApplication::activeWindow();
 	if (!widget || QApplication::applicationState() != Qt::ApplicationActive
 		|| !widget->isVisible() || widget->isMinimized() || !Uncovered()) {
@@ -142,8 +146,7 @@ private:
 
 class Reminder final : public QObject {
 public:
-	Reminder()
-	: QObject(qApp) {
+	Reminder() {
 		_sampler.setCallback([=] { sample(); });
 		_frames.setCallback([=] { frame(); });
 		SettingsChanges() | rpl::on_next([=] { refresh(); }, _lifetime);
@@ -153,6 +156,13 @@ public:
 		connect(qApp, &QGuiApplication::applicationStateChanged, this, [=] { sample(); });
 		connect(qApp, &QGuiApplication::focusWindowChanged, this, [=] { sample(); });
 		refresh();
+	}
+
+	~Reminder() override {
+		disconnect(qApp, nullptr, this, nullptr);
+		_lifetime.destroy();
+		_sampler.cancel();
+		stop();
 	}
 
 	void preview(Window::Controller *window) {
@@ -175,6 +185,11 @@ private:
 	}
 
 	void sample() {
+		if (!Core::IsAppLaunched()) {
+			_sampler.cancel();
+			stop();
+			return;
+		}
 		const auto window = ActiveWindow();
 		if (_glow && (!window || window->widget()->bodyWidget() != _glow->parentWidget())) {
 			stop();
@@ -261,25 +276,31 @@ private:
 	crl::time _started = 0;
 	int _index = -1;
 	rpl::lifetime _lifetime;
+
 };
 
-Reminder &Instance() {
-	static const auto instance = new Reminder();
-	return *instance;
-}
+std::unique_ptr<Reminder> ReminderInstance;
 
 } // namespace
 
 void Start() {
-	Instance();
+	if (!ReminderInstance) {
+		ReminderInstance = std::make_unique<Reminder>();
+	}
+}
+
+void Finish() {
+	ReminderInstance.reset();
 }
 
 bool CanPreview(Window::Controller *window) {
-	return window && window == ActiveWindow();
+	return ReminderInstance && window && window == ActiveWindow();
 }
 
 void Preview(Window::Controller *window) {
-	if (CanPreview(window)) Instance().preview(window);
+	if (CanPreview(window)) {
+		ReminderInstance->preview(window);
+	}
 }
 
 } // namespace Purple::TimePulse

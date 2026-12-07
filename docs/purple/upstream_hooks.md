@@ -1171,6 +1171,7 @@ explanation. The rest of apiwrap.cpp belongs to B16.
 
 **`Telegram/SourceFiles/core/application.cpp`**: B15 leaves one Purple include,
 `Purple::StartAppServices()` at the former service-start site,
+`Purple::FinishAppServices()` before window teardown to stop the time pulse,
 `Purple::OnScreenLockChanged(locked)` after the screen-lock field update, and
 passcode lock/unlock calls at their original points. The helper preserves the
 schedule, focus-sync, screen-time and optional default-disabled UI-witness start

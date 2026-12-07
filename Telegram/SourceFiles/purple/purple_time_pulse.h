@@ -7,6 +7,7 @@ class Controller;
 namespace Purple::TimePulse {
 
 void Start();
+void Finish();
 [[nodiscard]] bool CanPreview(Window::Controller *window);
 void Preview(Window::Controller *window);
 

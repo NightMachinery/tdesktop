@@ -56,6 +56,10 @@ void StartAppServices() {
 	StartRecordingStore();
 }
 
+void FinishAppServices() {
+	TimePulse::Finish();
+}
+
 void OnMediaPlayerStarted() {
 	StartControlPlayerEvents();
 	StartVoiceQueue();

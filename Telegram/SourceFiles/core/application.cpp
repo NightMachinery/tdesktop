@@ -276,6 +276,7 @@ void Application::closeAdditionalWindows() {
 }
 
 Application::~Application() {
+	Purple::FinishAppServices();
 	Purple::FinishSleepTimerService();
 	if (_savedWindows) {
 		_savedWindows->writeNow();
