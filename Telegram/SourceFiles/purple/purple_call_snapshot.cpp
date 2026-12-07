@@ -214,7 +214,7 @@ void Feedback(
 	}
 	Ui::Toast::Show(origin, {
 		.text = tr::lng_purple_call_snapshot_reveal(
-			tr::now, lt_text, std::move(text),
+			tr::now, lt_text, tr::marked(std::move(text)),
 			lt_link, tr::link(tr::lng_context_show_in_folder(tr::now)), tr::marked),
 		.filter = [file](const ClickHandlerPtr &, Qt::MouseButton button) {
 			if (button == Qt::LeftButton) {
