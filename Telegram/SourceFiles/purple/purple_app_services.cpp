@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "purple/purple_archive_v2_service.h"
 #include "purple/purple_archive_sqlite.h"
 #include "purple/purple_call_lock.h"
+#include "purple/purple_call_snapshot.h"
 #include "purple/purple_config.h"
 #include "purple/purple_sync_auto_service.h"
 #include "purple/purple_gate.h"
@@ -65,6 +66,7 @@ void StartAppServices() {
 }
 
 void FinishAppServices() {
+	CallSnapshot::Finish();
 	TimePulse::Finish();
 	CallLockLifetime.destroy();
 }

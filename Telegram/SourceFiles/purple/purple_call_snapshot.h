@@ -12,5 +12,6 @@ enum class Output {
 [[nodiscard]] bool Available();
 [[nodiscard]] bool Locked();
 void Run(QWidget *origin, Output output, bool callWindow = false);
+void Finish();
 
 } // namespace Purple::CallSnapshot

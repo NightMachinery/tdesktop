@@ -16,7 +16,9 @@
 #include "purple/purple_notices.h"
 #include "purple/purple_privacy_screen.h"
 #include "styles/style_calls.h"
+#include "styles/style_widgets.h"
 #include "ui/toast/toast.h"
+#include "ui/widgets/labels.h"
 #include "webrtc/webrtc_video_track.h"
 #include "window/window_controller.h"
 
@@ -37,9 +39,11 @@ constexpr auto kFullHeight = 720;
 constexpr auto kMediumHeight = 360;
 constexpr auto kFreshWait = 250;
 constexpr auto kFlashDuration = 120;
+constexpr auto kFileToastDuration = crl::time(5000);
 
 using GroupCall = Calls::GroupCall;
 using Quality = Calls::Group::VideoQuality;
+using QualityMode = CallSnapshotSettings::Quality;
 using Track = Webrtc::VideoTrack;
 
 struct Source {
@@ -199,13 +203,85 @@ void Flash(QWidget *window) {
 	QTimer::singleShot(kFlashDuration, overlay, &QObject::deleteLater);
 }
 
+struct SnapshotToast {
+	base::weak_ptr<Ui::Toast::Instance> instance;
+	QPointer<Ui::FlatLabel> label;
+
+	void hide() const {
+		if (instance) {
+			instance->hide();
+		}
+	}
+};
+
+QWidget *FeedbackParent(QWidget *origin, Main::Session *session) {
+	const auto visible = [](QWidget *widget) {
+		return widget && widget->isVisible() && !widget->isMinimized();
+	};
+	if (visible(origin)) {
+		return origin;
+	}
+	const auto window = session ? PurpleNoticeWindow(session) : Core::App().activeWindow();
+	const auto widget = window ? window->widget().get() : nullptr;
+	return visible(widget) ? widget : nullptr;
+}
+
+void HideProtectedToast(base::weak_ptr<Ui::Toast::Instance> toast) {
+	if (!toast) {
+		return;
+	}
+	const auto hide = [toast] {
+		if (toast && (Locked() || SharingScreen())) {
+			toast->hide();
+		}
+	};
+	auto &lifetime = toast->widget()->lifetime();
+	Core::App().passcodeLockChanges() | rpl::on_next(hide, lifetime);
+	PrivacyScreenChanges() | rpl::on_next(hide, lifetime);
+	const auto &calls = Core::App().calls();
+	if (const auto group = calls.currentGroupCall()) {
+		group->isSharingScreenValue() | rpl::on_next(hide, lifetime);
+	}
+	if (const auto call = calls.currentCall()) {
+		call->videoOutgoing()->stateChanges() | rpl::on_next(hide, lifetime);
+	}
+}
+
+SnapshotToast ShowBoostProgress(QWidget *origin, Main::Session *session) {
+	const auto parent = FeedbackParent(origin, session);
+	if (!parent || Locked() || SharingScreen()) {
+		return {};
+	}
+	auto labelStyle = std::make_shared<style::FlatLabel>(st::defaultFlatLabel);
+	labelStyle->style = st::defaultMultilineToast.style;
+	labelStyle->textFg = st::toastFg;
+	labelStyle->palette = st::defaultMultilineToast.palette;
+	labelStyle->minWidth = st::defaultMultilineToast.minWidth
+		- st::defaultMultilineToast.padding.left()
+		- st::defaultMultilineToast.padding.right();
+	auto content = object_ptr<Ui::FlatLabel>(
+		nullptr, tr::lng_purple_call_snapshot_boosting(tr::now), *labelStyle);
+	const auto label = content.data();
+	label->lifetime().add([labelStyle = std::move(labelStyle)] {});
+	const auto instance = Ui::Toast::Show(parent, {
+		.content = std::move(content),
+		.acceptinput = true,
+		.infinite = true,
+	});
+	HideProtectedToast(instance);
+	return { instance, label };
+}
+
 void Feedback(
 		QWidget *origin,
 		Main::Session *session,
 		bool quiet,
 		QString text,
-		const QString &file = {}) {
-	if (Locked() || quiet || SharingScreen()) {
+		const QString &file = {},
+		const SnapshotToast &progress = {}) {
+	const auto parent = FeedbackParent(origin, session);
+	if (Locked() || quiet || SharingScreen() || !parent) {
+		progress.hide();
 		ShowPurpleAck({
 			.session = session ? std::optional(session) : std::nullopt,
 			.scope = tr::lng_purple_call_snapshot_scope(tr::now),
@@ -214,36 +290,35 @@ void Feedback(
 		});
 		return;
 	}
-	if (!origin || !origin->isVisible() || origin->isMinimized()) {
-		const auto window = session ? PurpleNoticeWindow(session) : Core::App().activeWindow();
-		origin = window ? window->widget().get() : nullptr;
-	}
-	if (!origin || !origin->isVisible() || origin->isMinimized()) {
-		ShowPurpleAck({
-			.session = session ? std::optional(session) : std::nullopt,
-			.scope = tr::lng_purple_call_snapshot_scope(tr::now),
-			.text = std::move(text),
-			.historyOnly = true,
-		});
-		return;
-	}
-	if (file.isEmpty()) {
-		Ui::Toast::Show(origin, text);
-		return;
-	}
-	Ui::Toast::Show(origin, {
-		.text = tr::lng_purple_call_snapshot_reveal(
+	auto marked = file.isEmpty()
+		? TextWithEntities{ std::move(text) }
+		: tr::lng_purple_call_snapshot_reveal(
 			tr::now, lt_text, tr::marked(std::move(text)),
-			lt_link, tr::link(tr::lng_context_show_in_folder(tr::now)), tr::marked),
-		.filter = [file](const ClickHandlerPtr &, Qt::MouseButton button) {
-			if (button == Qt::LeftButton) {
-				File::ShowInFolder(file);
+			lt_link, tr::link(tr::lng_context_show_in_folder(tr::now)), tr::marked);
+	const auto reveal = [file](const ClickHandlerPtr &, Qt::MouseButton button) {
+		if (!file.isEmpty() && button == Qt::LeftButton) {
+			File::ShowInFolder(file);
+		}
+		return false;
+	};
+	const auto duration = file.isEmpty() ? Ui::Toast::kDefaultDuration : kFileToastDuration;
+	if (progress.label && progress.label->isVisible()) {
+		progress.label->setMarkedText(marked);
+		progress.label->setClickHandlerFilter(reveal);
+		QTimer::singleShot(int(duration), progress.label.data(), [progress] {
+			if (progress.instance) {
+				progress.instance->hideAnimated();
 			}
-			return false;
-		},
-		.acceptinput = true,
-		.duration = crl::time(5000),
-	});
+		});
+		return;
+	}
+	progress.hide();
+	HideProtectedToast(Ui::Toast::Show(parent, {
+		.text = std::move(marked),
+		.filter = reveal,
+		.acceptinput = !file.isEmpty(),
+		.duration = duration,
+	}));
 }
 
 int QualityCost(Calls::VideoEndpointType type, Quality quality) {
@@ -260,6 +335,11 @@ struct BoostedSource {
 	Quality previous = Quality::Thumbnail;
 	Quality requested = Quality::Thumbnail;
 	int height = 0;
+};
+
+struct Captured {
+	std::vector<Frame> frames;
+	std::vector<QSize> sizes;
 };
 
 class Collector final : public QObject {
@@ -281,8 +361,10 @@ private:
 	void restoreQuality();
 	void startFreshWait();
 	Track *track(const Source &source) const;
+	Captured readFrames(bool advance);
 	void grab();
-	void finish(Collage collage, const QString &path);
+	void render(Captured best, Captured instant = {});
+	void finish(Collage collage, const SavedFiles &files);
 
 	const QPointer<QWidget> _origin;
 	const Output _output;
@@ -290,6 +372,9 @@ private:
 	const CallSnapshotSettings _settings;
 	const Selection _selection;
 	const base::weak_ptr<Main::Session> _session;
+	const QDateTime _localTime = QDateTime::currentDateTime();
+	Captured _instant;
+	SnapshotToast _progress;
 	std::vector<int> _advances;
 	std::vector<BoostedSource> _boosted;
 	rpl::lifetime _updates;
@@ -300,6 +385,7 @@ private:
 };
 
 QPointer<Collector> Running;
+bool Finished = false;
 
 Collector::Collector(
 	QWidget *origin,
@@ -348,14 +434,28 @@ Track *Collector::track(const Source &source) const {
 }
 
 void Collector::start() {
-	if (!startBoost()) {
+	const auto quality = _settings.quality.value_or(QualityMode::Both);
+	if (quality != QualityMode::Best) {
+		_instant = readFrames(true);
+		if (!_instant.frames.empty() && !_quiet && _callWindow) {
+			Flash(_origin);
+		}
+	}
+	if (quality != QualityMode::Instant && startBoost()) {
+		if (!_quiet && !_instant.frames.empty()) {
+			_progress = ShowBoostProgress(_origin, _session.get());
+		}
+	} else if (!_instant.frames.empty()) {
+		_grabbing = true;
+		render(std::move(_instant));
+	} else {
 		startFreshWait();
 	}
 }
 
 bool Collector::startBoost() {
 	const auto group = _selection.group.get();
-	if (!group || _settings.quality == CallSnapshotSettings::Quality::Instant) {
+	if (!group) {
 		return false;
 	}
 	const auto &tracks = group->activeVideoTracks();
@@ -402,7 +502,18 @@ bool Collector::startBoost() {
 		const auto found = tracks.find(source.endpoint);
 		const auto previous = GroupCall::TrackQuality(found->second);
 		_boosted.push_back({ index, previous, target, height });
-		group->requestVideoQuality(source.endpoint, target);
+	}
+	const auto needBoost = ranges::any_of(_boosted, [&](const BoostedSource &entry) {
+		const auto live = track(_selection.sources[entry.index]);
+		return Active(live) && entry.previous < entry.requested
+			&& FrameHeight(live) < entry.height;
+	});
+	if (!needBoost) {
+		_boosted.clear();
+		return false;
+	}
+	for (const auto &entry : _boosted) {
+		group->requestVideoQuality(_selection.sources[entry.index].endpoint, entry.requested);
 	}
 	for (const auto &entry : _boosted) {
 		const auto index = entry.index;
@@ -417,9 +528,6 @@ bool Collector::startBoost() {
 				}
 			}, _updates);
 		}
-	}
-	if (boostReady()) {
-		return false;
 	}
 	_boosting = true;
 	_deadline.start(kBoostWait);
@@ -489,6 +597,34 @@ void Collector::startFreshWait() {
 	_deadline.start(kFreshWait);
 }
 
+Captured Collector::readFrames(bool advance) {
+	auto result = Captured();
+	result.sizes.resize(_selection.sources.size());
+	result.frames.reserve(_selection.sources.size());
+	for (auto i = size_t(0); i != _selection.sources.size(); ++i) {
+		const auto &source = _selection.sources[i];
+		const auto live = track(source);
+		if (!Active(live)) {
+			continue;
+		}
+		if (advance) {
+			live->markFrameShown();
+		}
+		auto frame = ReadFrame(live, source);
+		const auto size = frame.image.isNull() ? frame.yuvSize : frame.image.size();
+		if (size.isEmpty()) {
+			continue;
+		}
+		const auto boosted = ranges::find(_boosted, i, &BoostedSource::index);
+		if (boosted != end(_boosted)) {
+			frame.requestedHeight = boosted->height;
+		}
+		result.sizes[i] = size;
+		result.frames.push_back(std::move(frame));
+	}
+	return result;
+}
+
 void Collector::grab() {
 	if (std::exchange(_grabbing, true)) {
 		return;
@@ -499,6 +635,7 @@ void Collector::grab() {
 	const auto session = _session.get();
 	if (Locked() || !session) {
 		restoreQuality();
+		_progress.hide();
 		Running.clear();
 		deleteLater();
 		return;
@@ -509,76 +646,90 @@ void Collector::grab() {
 		: calls.inCall() && (calls.currentCall() == _selection.call.get());
 	if (!ongoing) {
 		restoreQuality();
-		Feedback(_origin, session, _quiet, tr::lng_purple_call_snapshot_ended(tr::now));
+		if (!_instant.frames.empty()) {
+			render(std::move(_instant));
+			return;
+		}
+		Feedback(_origin, session, _quiet, tr::lng_purple_call_snapshot_ended(tr::now),
+			{}, _progress);
 		Running.clear();
 		deleteLater();
 		return;
 	}
-	auto frames = std::vector<Frame>();
-	frames.reserve(_selection.sources.size());
-	for (auto i = size_t(0); i != _selection.sources.size(); ++i) {
-		const auto &source = _selection.sources[i];
-		if (const auto live = track(source); Active(live)) {
-			auto frame = ReadFrame(live, source);
-			const auto boosted = ranges::find(_boosted, i, &BoostedSource::index);
-			if (boosted != end(_boosted)) {
-				frame.requestedHeight = boosted->height;
-			}
-			if (!frame.image.isNull() || !frame.yuvSize.isEmpty()) {
-				frames.push_back(std::move(frame));
-			}
-		}
-	}
+	auto best = readFrames(false);
 	restoreQuality();
-	if (frames.empty()) {
+	if (!_instant.frames.empty()) {
+		if (QualityImproved(_instant.sizes, best.sizes)) {
+			render(std::move(best), std::move(_instant));
+		} else {
+			render(std::move(_instant));
+		}
+	} else {
+		if (!best.frames.empty() && !_quiet && _callWindow) {
+			Flash(_origin);
+		}
+		render(std::move(best));
+	}
+}
+
+void Collector::render(Captured best, Captured instant) {
+	if (best.frames.empty()) {
 		finish({}, {});
 		return;
 	}
-	if (!_quiet && _callWindow) {
-		Flash(_origin);
-	}
 	const auto background = _selection.group ? st::groupCallBg->c : st::callBgOpaque->c;
-	const auto localTime = QDateTime::currentDateTime();
 	const auto save = (_output == Output::Save);
 	const auto folder = _settings.folder.value_or(QString());
 	const auto png = (_settings.format == CallSnapshotSettings::Format::Png);
-	auto done = crl::guard(this, [this](Collage collage, QString path) {
-		finish(std::move(collage), path);
+	auto done = crl::guard(this, [this](Collage collage, SavedFiles files) {
+		finish(std::move(collage), files);
 	});
 	crl::async([
-		frames = std::move(frames),
+		best = std::move(best.frames),
+		instant = std::move(instant.frames),
 		background,
-		localTime,
+		localTime = _localTime,
 		save,
 		folder,
 		png,
 		done = std::move(done)
 	]() mutable {
-		auto collage = Compose(std::move(frames), background);
-		const auto path = (save && !collage.image.isNull())
-			? Save(collage.image, folder, png, localTime)
-			: QString();
-		crl::on_main([done = std::move(done), collage = std::move(collage), path]() mutable {
-			done(std::move(collage), path);
+		auto result = Compose(std::move(best), background);
+		auto first = (save || result.image.isNull())
+			? Compose(std::move(instant), background)
+			: Collage();
+		if (result.image.isNull()) {
+			result = std::exchange(first, {});
+		}
+		const auto files = (save && !result.image.isNull())
+			? Save(result.image, first.image, folder, png, localTime)
+			: SavedFiles();
+		crl::on_main([done = std::move(done), result = std::move(result), files]() mutable {
+			done(std::move(result), files);
 		});
 	});
 }
 
-void Collector::finish(Collage collage, const QString &path) {
+void Collector::finish(Collage collage, const SavedFiles &files) {
 	const auto session = _session.get();
 	const auto locked = Locked();
 	if (session && (_output != Output::Copy || !locked)) {
 		const auto copy = !locked && !collage.image.isNull()
-			&& (_output == Output::Copy || _settings.copy.value_or(false));
+			&& (_output == Output::Copy || _settings.copy.value_or(true));
 		if (copy) {
 			QApplication::clipboard()->setImage(collage.image);
 		}
+		const auto &path = files.best.isEmpty() ? files.instant : files.best;
 		const auto text = collage.image.isNull()
 			? tr::lng_purple_call_snapshot_no_frames(tr::now)
 			: _output == Output::Copy
 			? tr::lng_purple_call_snapshot_copied(tr::now)
+			: !files.instant.isEmpty() && !files.best.isEmpty()
+			? tr::lng_purple_call_snapshot_saved_both(tr::now)
 			: !path.isEmpty()
-			? tr::lng_purple_call_snapshot_saved(tr::now)
+			? (files.paired
+				? tr::lng_purple_call_snapshot_saved_one(tr::now)
+				: tr::lng_purple_call_snapshot_saved(tr::now))
 			: copy
 			? tr::lng_purple_call_snapshot_save_failed_copied(tr::now)
 			: tr::lng_purple_call_snapshot_save_failed(tr::now);
@@ -594,7 +745,9 @@ void Collector::finish(Collage collage, const QString &path) {
 		Feedback(_origin, session, _quiet, collage.image.isNull()
 			? text
 			: tr::lng_purple_call_snapshot_result(tr::now, lt_text, text, lt_info, detail),
-			path);
+			path, _progress);
+	} else {
+		_progress.hide();
 	}
 	Running.clear();
 	deleteLater();
@@ -603,7 +756,12 @@ void Collector::finish(Collage collage, const QString &path) {
 } // namespace
 
 bool Locked() {
-	return Core::App().passcodeLocked() || PrivacyScreenActiveAny();
+	return Finished || Core::App().passcodeLocked() || PrivacyScreenActiveAny();
+}
+
+void Finish() {
+	Finished = true;
+	delete Running.data();
 }
 
 bool Available() {

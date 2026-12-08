@@ -1,5 +1,10 @@
 #pragma once
 
+#include <QtCore/QSize>
+
+#include <cstdint>
+#include <span>
+
 namespace Purple::CallSnapshot {
 
 [[nodiscard]] constexpr bool TakesCallKey(
@@ -44,6 +49,20 @@ enum class BoostQuality {
 		&& cameras + reserved + selectedScreenCost <= kBudget)
 		? BoostQuality::Medium
 		: BoostQuality::None;
+}
+
+[[nodiscard]] inline bool QualityImproved(
+		std::span<const QSize> before,
+		std::span<const QSize> after) {
+	const auto pixels = [](QSize size) {
+		return size.isEmpty() ? int64_t(0) : int64_t(size.width()) * size.height();
+	};
+	for (auto i = size_t(0); i != before.size(); ++i) {
+		if (pixels(after[i]) > pixels(before[i])) {
+			return true;
+		}
+	}
+	return false;
 }
 
 } // namespace Purple::CallSnapshot

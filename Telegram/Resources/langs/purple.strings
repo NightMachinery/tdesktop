@@ -1131,3 +1131,6 @@ docs/purple/upstream_hooks.md.
 "lng_purple_call_snapshot_scope" = "Call snapshot";
 "lng_purple_call_snapshot_small#one" = "{text}. {count} tile stayed below the requested resolution.";
 "lng_purple_call_snapshot_small#other" = "{text}. {count} tiles stayed below the requested resolution.";
+"lng_purple_call_snapshot_boosting" = "Snapshot captured. Waiting for sharper video…";
+"lng_purple_call_snapshot_saved_both" = "Instant and best snapshots saved";
+"lng_purple_call_snapshot_saved_one" = "Saved one of two snapshots";

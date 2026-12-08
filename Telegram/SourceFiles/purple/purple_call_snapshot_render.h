@@ -31,8 +31,15 @@ struct Collage {
 	std::vector<Frame> frames,
 	QColor background);
 
-[[nodiscard]] QString Save(
-	const QImage &image,
+struct SavedFiles {
+	QString instant;
+	QString best;
+	bool paired = false;
+};
+
+[[nodiscard]] SavedFiles Save(
+	const QImage &best,
+	const QImage &instant,
 	const QString &folder,
 	bool png,
 	const QDateTime &localTime);

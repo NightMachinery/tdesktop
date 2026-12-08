@@ -618,8 +618,17 @@ ordered(call_keys, "preeditString()", "CallSnapshot::Locked()",
         "event->accept()", "CallSnapshot::Run(")
 ordered(keys, "bool HandleModalKeys", "return HandleCallKeys(widget, event);")
 capture = read("purple/purple_call_snapshot.cpp")
-ordered(capture, "void Feedback(", "Locked() || quiet || SharingScreen()",
+ordered(capture, "void Feedback(", "Locked() || quiet || SharingScreen() || !parent",
         ".historyOnly = true", "return;", "Ui::Toast::Show(")
+ordered(capture, "void Collector::start()", "_instant = readFrames(true)",
+        "startBoost()", "ShowBoostProgress(")
+ordered(capture, "void Collector::grab()", "auto best = readFrames(false)",
+        "restoreQuality();", "QualityImproved(", "render(std::move(best), std::move(_instant))")
+ordered(capture, "void Collector::finish(", "clipboard()->setImage(",
+        "lng_purple_call_snapshot_saved_both(", "path, _progress")
+ordered(app, "Application::~Application()", "Purple::FinishAppServices();", "_windows.clear();")
+ordered(read("purple/purple_app_services.cpp"), "void FinishAppServices()", "CallSnapshot::Finish();")
+ordered(capture, "void Finish()", "Finished = true;", "delete Running.data();")
 ack = between(read("purple/purple_notices.cpp"), "void ShowPurpleAck", "int PendingPurpleNoticeCount")
 ordered(ack, "if (request.historyOnly)", "Store().record(std::move(rec), false)",
         "return;", "SubmitNotice(")

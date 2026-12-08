@@ -139,6 +139,11 @@ void InputCases() {
 	CHECK(ChooseBoost(17, 17, 0, 0) == BoostQuality::None);
 	CHECK(ChooseBoost(15, 14, 0, 4) == BoostQuality::None);
 	CHECK(ChooseBoost(13, 12, 0, 4) == BoostQuality::Medium);
+	const auto before = std::array{ QSize(320, 180), QSize(180, 320), QSize() };
+	CHECK(!QualityImproved(before, before));
+	CHECK(!QualityImproved(before, std::array{ QSize(160, 90), QSize(320, 180), QSize() }));
+	CHECK(QualityImproved(before, std::array{ QSize(640, 360), QSize(180, 320), QSize() }));
+	CHECK(QualityImproved(before, std::array{ QSize(320, 180), QSize(180, 320), QSize(320, 180) }));
 	CHECK(FrameReadFor(false, false) == FrameRead::None);
 	CHECK(FrameReadFor(false, true) == FrameRead::Yuv);
 	CHECK(FrameReadFor(true, false) == FrameRead::Argb);
@@ -148,11 +153,15 @@ void InputCases() {
 void RenderCases(const QString &shots) {
 	const auto evening = QDateTime(QDate(2026, 12, 7), QTime(14, 3, 22));
 	const auto unused = [](const QString &) { return false; };
-	CHECK(SnapshotName(evening, false, unused) == QStringLiteral("Call 2026-12-07 at 14.03.22.jpg"));
-	CHECK(SnapshotName(evening, true, unused) == QStringLiteral("Call 2026-12-07 at 14.03.22.png"));
-	CHECK(SnapshotName(evening, true, [](const QString &name) {
-		return !name.contains(QStringLiteral("(3)"));
-	}) == QStringLiteral("Call 2026-12-07 at 14.03.22 (3).png"));
+	CHECK(SnapshotNames(evening, false, false, unused).best
+		== QStringLiteral("Call 2026-12-07 at 14.03.22.jpg"));
+	CHECK(SnapshotNames(evening, true, false, unused).best
+		== QStringLiteral("Call 2026-12-07 at 14.03.22.png"));
+	const auto pair = SnapshotNames(evening, true, true, [](const QString &name) {
+		return name.endsWith(QStringLiteral("22 best.png"));
+	});
+	CHECK(pair.instant == QStringLiteral("Call 2026-12-07 at 14.03.22 (2) instant.png"));
+	CHECK(pair.best == QStringLiteral("Call 2026-12-07 at 14.03.22 (2) best.png"));
 
 	const auto background = QColor(26, 32, 38);
 	auto red = QImage(320, 180, QImage::Format_RGB32);
@@ -194,16 +203,25 @@ void RenderCases(const QString &shots) {
 
 	auto folder = QTemporaryDir();
 	CHECK(folder.isValid());
-	const auto first = Save(result.image, folder.path(), true, evening);
-	const auto second = Save(red, folder.path(), true, evening);
-	const auto jpeg = Save(result.image, folder.path(), false, evening);
-	CHECK(first.endsWith(SnapshotName(evening, true, unused)));
-	CHECK(second.endsWith(QStringLiteral(" (2).png")));
-	CHECK(jpeg.endsWith(QStringLiteral(".jpg")));
-	CHECK(QImage(first) == result.image);
-	CHECK(QImage(second) == red);
-	CHECK(QImage(jpeg).size() == result.image.size());
-	CHECK(Save(red, first, true, evening).isEmpty());
+	const auto first = Save(result.image, {}, folder.path(), true, evening);
+	const auto second = Save(red, {}, folder.path(), true, evening);
+	const auto jpeg = Save(result.image, {}, folder.path(), false, evening);
+	CHECK(first.instant.isEmpty());
+	CHECK(first.best.endsWith(SnapshotNames(evening, true, false, unused).best));
+	CHECK(second.best.endsWith(QStringLiteral(" (2).png")));
+	CHECK(jpeg.best.endsWith(QStringLiteral(".jpg")));
+	CHECK(QImage(first.best) == result.image);
+	CHECK(QImage(second.best) == red);
+	CHECK(QImage(jpeg.best).size() == result.image.size());
+	CHECK(Save(red, {}, first.best, true, evening).best.isEmpty());
+	const auto savedPair = Save(result.image, red, folder.path(), true, evening);
+	const auto pairCollision = Save(result.image, red, folder.path(), true, evening);
+	CHECK(savedPair.instant.endsWith(QStringLiteral(" instant.png")));
+	CHECK(savedPair.best.endsWith(QStringLiteral(" best.png")));
+	CHECK(QImage(savedPair.instant) == red);
+	CHECK(QImage(savedPair.best) == result.image);
+	CHECK(pairCollision.instant.endsWith(QStringLiteral(" (2) instant.png")));
+	CHECK(pairCollision.best.endsWith(QStringLiteral(" (2) best.png")));
 
 	frames[0].label = QStringLiteral("Camera");
 	frames[1].label = QStringLiteral("دوربین عمودی");

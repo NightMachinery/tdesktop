@@ -131,8 +131,9 @@ Collage Compose(std::vector<Frame> frames, QColor background) {
 	return { std::move(image), int(frames.size()), smallTiles };
 }
 
-QString Save(
-		const QImage &image,
+SavedFiles Save(
+		const QImage &best,
+		const QImage &instant,
 		const QString &folder,
 		bool png,
 		const QDateTime &localTime) {
@@ -153,15 +154,23 @@ QString Save(
 	if (!lock.tryLock(1000)) {
 		return {};
 	}
-	const auto name = SnapshotName(localTime, png, [&](const QString &candidate) {
-		const auto info = QFileInfo(dir, candidate);
-		return info.exists() || info.isSymLink();
-	});
-	const auto path = dir.absoluteFilePath(name);
-	auto output = QSaveFile(path);
-	return (output.open(QIODevice::WriteOnly)
-		&& image.save(&output, png ? "PNG" : "JPEG", png ? -1 : 92)
-		&& output.commit()) ? path : QString();
+	const auto names = SnapshotNames(
+		localTime, png, !instant.isNull(), [&](const QString &candidate) {
+			const auto info = QFileInfo(dir, candidate);
+			return info.exists() || info.isSymLink();
+		});
+	const auto write = [&](const QImage &image, const QString &name) {
+		const auto path = dir.absoluteFilePath(name);
+		auto output = QSaveFile(path);
+		return (output.open(QIODevice::WriteOnly)
+			&& image.save(&output, png ? "PNG" : "JPEG", png ? -1 : 92)
+			&& output.commit()) ? path : QString();
+	};
+	return {
+		.instant = instant.isNull() ? QString() : write(instant, names.instant),
+		.best = write(best, names.best),
+		.paired = !instant.isNull(),
+	};
 }
 
 } // namespace Purple::CallSnapshot
