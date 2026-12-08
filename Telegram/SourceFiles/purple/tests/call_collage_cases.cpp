@@ -88,7 +88,8 @@ void LayoutCases() {
 	for (auto i = size_t(0); i != sets.size(); ++i) {
 		const auto layout = Arrange(sets[i]);
 		const auto fairness = CheckLayout(sets[i], layout);
-		const auto aspect = double(layout.size.width()) / layout.size.height();
+		const auto aspect = double(layout.size.width() - 2 * layout.gap)
+			/ (layout.size.height() - 2 * layout.gap);
 		CHECK(std::abs(aspect - expected[i]) < 0.007);
 		CHECK(fairness <= ((i == 1) ? 3.2 : 2.5));
 	}
@@ -116,7 +117,9 @@ void LayoutCases() {
 		Arrange({ large.begin(), large.begin() + 11 }));
 	const auto layout = Arrange(large);
 	CHECK(CheckLayout(large, layout) < 3.3);
-	CHECK(std::abs(double(layout.size.width()) / layout.size.height() - 1.37) < 0.01);
+	const auto aspect = double(layout.size.width() - 2 * layout.gap)
+		/ (layout.size.height() - 2 * layout.gap);
+	CHECK(std::abs(aspect - 1.37) < 0.01);
 	CHECK(std::chrono::steady_clock::now() - before < std::chrono::seconds(2));
 }
 
