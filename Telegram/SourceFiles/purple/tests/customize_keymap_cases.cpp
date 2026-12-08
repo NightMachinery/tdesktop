@@ -22,10 +22,13 @@ void Check(bool test, const char *label) {
 	}
 }
 
-std::optional<Action> ActionAt(const KeymapData &map, const QString &chord) {
-	const auto keys = ParseChord(chord, MapKind::Normal);
+std::optional<Action> ActionAt(
+		const KeymapData &map,
+		const QString &chord,
+		MapKind kind = MapKind::Normal) {
+	const auto keys = ParseChord(chord, kind);
 	const auto binding = ranges::find_if(map.bindings, [&](const Binding &entry) {
-		return entry.keys == keys && entry.map == MapKind::Normal;
+		return entry.keys == keys && entry.map == kind;
 	});
 	return binding == map.bindings.end() ? std::nullopt : std::make_optional(binding->action);
 }
@@ -57,6 +60,18 @@ int main() {
 	auto removed = defaults;
 	Check(ParseEdnOverlay(R"({:normal {"SPC f e d" nil}})", removed, true, error)
 		&& !ActionAt(removed, u"SPC f e d"_q), "user can unbind Customize without losing the command");
+	Check(ActionAt(defaults, u"s"_q, MapKind::Call) == Action::CallSnapshotSave
+		&& ActionAt(defaults, u"y"_q, MapKind::Call) == Action::CallSnapshotCopy,
+		"call window has its own default save and copy strokes");
+	auto call = defaults;
+	Check(ParseEdnOverlay(R"({:call {"s" nil "u" :call-snapshot}})", call, true, error)
+		&& !ActionAt(call, u"s"_q, MapKind::Call)
+		&& ActionAt(call, u"u"_q, MapKind::Call) == Action::CallSnapshotSave,
+		"call window bindings can be replaced");
+	Check(!ParseEdnOverlay(R"({:call {"g g" :call-snapshot}})", call, true, error),
+		"call window bindings are single strokes");
+	Check(!ParseEdnOverlay(R"({:call {"o" :open-calls}})", call, true, error),
+		"the call window scope admits only snapshot actions");
 	std::cout << Checks << " checks, " << Failures << " failures\n";
 	return Failures ? 1 : 0;
 }
