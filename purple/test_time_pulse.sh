@@ -8,12 +8,14 @@ import sys
 sources = Path(sys.argv[1])
 application = (sources / 'core/application.cpp').read_text()
 services = (sources / 'purple/purple_app_services.cpp').read_text()
+_, _, teardown = services.partition('void FinishAppServices() {\n')
+teardown = teardown.partition('\n}')[0]
 pulse = (sources / 'purple/purple_time_pulse.cpp').read_text()
 checks = {
     'application stops Purple services before window teardown':
         'Application::~Application() {\n\tPurple::FinishAppServices();' in application,
     'service teardown finishes time pulse':
-        'void FinishAppServices() {\n\tTimePulse::Finish();' in services,
+        '\tTimePulse::Finish();' in teardown.splitlines(),
     'time-pulse teardown destroys the reminder':
         'void Finish() {\n\tReminderInstance.reset();' in pulse,
     'reminder destruction cancels sampling and stops the glow':
