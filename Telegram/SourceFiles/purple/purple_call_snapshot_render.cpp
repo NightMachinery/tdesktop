@@ -82,9 +82,13 @@ void DrawLabel(QPainter &painter, const QRect &rect, const QString &label) {
 } // namespace
 
 Collage Compose(std::vector<Frame> frames, QColor background) {
+	auto smallTiles = 0;
 	for (auto &frame : frames) {
 		if (frame.image.isNull()) {
 			frame.image = Convert(frame);
+		}
+		if (!frame.image.isNull() && frame.image.height() < frame.requestedHeight) {
+			++smallTiles;
 		}
 		if (frame.rotation && !frame.image.isNull()) {
 			frame.image = frame.image.transformed(QTransform().rotate(frame.rotation));
@@ -124,7 +128,7 @@ Collage Compose(std::vector<Frame> frames, QColor background) {
 		}
 	}
 	painter.end();
-	return { std::move(image), int(frames.size()) };
+	return { std::move(image), int(frames.size()), smallTiles };
 }
 
 QString Save(

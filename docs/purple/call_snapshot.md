@@ -52,8 +52,21 @@ as well. The formats are JPEG at quality 92 and PNG. Use a `~/` path to keep
 a custom folder portable across computers that sync these settings. Invalid
 values keep the previous valid values until the next successful edit.
 
-The initial version captures at the resolution the call is receiving. It
-recognizes both `"best"` and `"instant"` in preparation for group quality
-selection.
+In group calls, `"best"` can wait up to 1.5 seconds for higher-quality
+streams before the fresh-frame wait. With room in the call's bandwidth
+budget, Purple requests full quality for up to four remote sources or medium
+quality for cameras in calls with up to 16 remote sources. An existing screen
+share request stays in place during a medium-quality boost. Some senders
+may deliver smaller frames, which the confirmation counts. Purple restores
+its temporary requests after capturing and preserves changes made by the
+call viewport during the wait. Choose `"instant"` to skip this step and
+capture at the quality already arriving. Both settings behave the same in
+1:1 calls and live streams.
 
 [Key customization](keys.md) documents the `:call` map.
+
+## Upstream hooks
+
+`Calls::GroupCall::TrackQuality()` in `calls_group_call.h` and
+`calls_group_call.cpp` exposes the current request so Purple can restore it
+after a snapshot.

@@ -442,6 +442,11 @@ not_null<Webrtc::VideoTrack*> GroupCall::TrackPointer(
 	return &track->track;
 }
 
+Group::VideoQuality GroupCall::TrackQuality(
+		const std::unique_ptr<VideoTrack> &track) {
+	return track->quality;
+}
+
 rpl::producer<QSize> GroupCall::TrackSizeValue(
 		const std::unique_ptr<VideoTrack> &track) {
 	return track->trackSize.value();

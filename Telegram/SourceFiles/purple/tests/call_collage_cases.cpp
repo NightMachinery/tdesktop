@@ -131,6 +131,14 @@ void InputCases() {
 	CHECK(!TakesCallKey(true, true, false, true, false, false));
 	CHECK(!TakesCallKey(true, true, false, false, true, false));
 	CHECK(!TakesCallKey(true, true, false, false, false, true));
+	CHECK(ChooseBoost(0, 0, 0, 0) == BoostQuality::None);
+	CHECK(ChooseBoost(4, 4, 0, 0) == BoostQuality::Full);
+	CHECK(ChooseBoost(4, 4, 4, 0) == BoostQuality::Medium);
+	CHECK(ChooseBoost(5, 5, 0, 0) == BoostQuality::Medium);
+	CHECK(ChooseBoost(16, 16, 0, 0) == BoostQuality::Medium);
+	CHECK(ChooseBoost(17, 17, 0, 0) == BoostQuality::None);
+	CHECK(ChooseBoost(15, 14, 0, 4) == BoostQuality::None);
+	CHECK(ChooseBoost(13, 12, 0, 4) == BoostQuality::Medium);
 	CHECK(FrameReadFor(false, false) == FrameRead::None);
 	CHECK(FrameReadFor(false, true) == FrameRead::Yuv);
 	CHECK(FrameReadFor(true, false) == FrameRead::Argb);
@@ -200,7 +208,11 @@ void RenderCases(const QString &shots) {
 	frames[0].label = QStringLiteral("Camera");
 	frames[1].label = QStringLiteral("دوربین عمودی");
 	frames[2].label = QStringLiteral("YUV");
+	frames[0].requestedHeight = 360;
+	frames[1].requestedHeight = 180;
+	frames[2].requestedHeight = 180;
 	const auto labeled = Compose(std::move(frames), background);
+	CHECK(labeled.smallTiles == 1);
 	CHECK(labeled.image != result.image);
 	const auto dir = QDir(shots);
 	CHECK(QDir().mkpath(dir.absolutePath()));

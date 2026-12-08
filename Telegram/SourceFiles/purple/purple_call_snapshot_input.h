@@ -23,4 +23,27 @@ enum class FrameRead {
 	return hasImage ? FrameRead::Argb : hasSize ? FrameRead::Yuv : FrameRead::None;
 }
 
+enum class BoostQuality {
+	None,
+	Medium,
+	Full,
+};
+
+[[nodiscard]] constexpr BoostQuality ChooseBoost(
+		int remoteSources,
+		int cameras,
+		int reserved,
+		int selectedScreenCost) {
+	constexpr auto kBudget = 16;
+	constexpr auto kFullCost = 4;
+	if (remoteSources > 0 && remoteSources <= 4
+		&& remoteSources * kFullCost + reserved <= kBudget) {
+		return BoostQuality::Full;
+	}
+	return (remoteSources <= 16 && cameras > 0
+		&& cameras + reserved + selectedScreenCost <= kBudget)
+		? BoostQuality::Medium
+		: BoostQuality::None;
+}
+
 } // namespace Purple::CallSnapshot

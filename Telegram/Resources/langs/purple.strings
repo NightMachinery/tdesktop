@@ -1129,3 +1129,5 @@ docs/purple/upstream_hooks.md.
 "lng_purple_call_snapshot_result" = "{text}, {info}";
 "lng_purple_call_snapshot_reveal" = "{text}\n{link}";
 "lng_purple_call_snapshot_scope" = "Call snapshot";
+"lng_purple_call_snapshot_small#one" = "{text}. {count} tile stayed below the requested resolution.";
+"lng_purple_call_snapshot_small#other" = "{text}. {count} tiles stayed below the requested resolution.";

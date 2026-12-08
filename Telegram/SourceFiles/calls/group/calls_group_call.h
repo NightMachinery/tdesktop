@@ -234,6 +234,8 @@ public:
 		const std::unique_ptr<VideoTrack> &track);
 	[[nodiscard]] static not_null<Webrtc::VideoTrack*> TrackPointer(
 		const std::unique_ptr<VideoTrack> &track);
+	[[nodiscard]] static Group::VideoQuality TrackQuality(
+		const std::unique_ptr<VideoTrack> &track);
 	[[nodiscard]] static rpl::producer<QSize> TrackSizeValue(
 		const std::unique_ptr<VideoTrack> &track);
 

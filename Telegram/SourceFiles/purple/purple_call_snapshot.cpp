@@ -3,6 +3,7 @@
 #include "calls/calls_call.h"
 #include "calls/calls_instance.h"
 #include "calls/group/calls_group_call.h"
+#include "calls/group/calls_group_common.h"
 #include "core/application.h"
 #include "core/file_utilities.h"
 #include "data/data_peer.h"
@@ -31,10 +32,14 @@
 namespace Purple::CallSnapshot {
 namespace {
 
+constexpr auto kBoostWait = 1500;
+constexpr auto kFullHeight = 720;
+constexpr auto kMediumHeight = 360;
 constexpr auto kFreshWait = 250;
 constexpr auto kFlashDuration = 120;
 
 using GroupCall = Calls::GroupCall;
+using Quality = Calls::Group::VideoQuality;
 using Track = Webrtc::VideoTrack;
 
 struct Source {
@@ -120,7 +125,7 @@ bool SharingScreen() {
 	return (call && call->isSharingScreen()) || (group && group->isSharingScreen());
 }
 
-Frame ReadFrame(Track *track, const Source &source) {
+Webrtc::FrameWithInfo ProbeFrame(Track *track) {
 	const auto image = track->frame(Webrtc::FrameRequest());
 	using Read = FrameRead;
 	const auto kind = FrameReadFor(
@@ -129,13 +134,27 @@ Frame ReadFrame(Track *track, const Source &source) {
 		return {};
 	}
 	// The YUV accessor changes future decoding on ARGB tracks.
-	const auto info = track->frameWithInfo(kind == Read::Argb);
+	return track->frameWithInfo(kind == Read::Argb);
+}
+
+int FrameHeight(Track *track) {
+	const auto info = ProbeFrame(track);
+	if (!info.original.isNull()) {
+		return info.original.height();
+	}
+	return (info.format == Webrtc::FrameFormat::YUV420 && info.yuv420)
+		? info.yuv420->size.height()
+		: 0;
+}
+
+Frame ReadFrame(Track *track, const Source &source) {
+	const auto info = ProbeFrame(track);
 	auto frame = Frame{
 		.rotation = info.rotation,
 		.screen = source.screen,
 		.label = source.label,
 	};
-	if (kind == Read::Argb) {
+	if (!info.original.isNull()) {
 		frame.image = info.original.copy();
 		return frame;
 	}
@@ -227,6 +246,22 @@ void Feedback(
 	});
 }
 
+int QualityCost(Calls::VideoEndpointType type, Quality quality) {
+	if (quality == Quality::Full) {
+		return 4;
+	}
+	return (type == Calls::VideoEndpointType::Camera && quality == Quality::Medium)
+		? 1
+		: 0;
+}
+
+struct BoostedSource {
+	size_t index = 0;
+	Quality previous = Quality::Thumbnail;
+	Quality requested = Quality::Thumbnail;
+	int height = 0;
+};
+
 class Collector final : public QObject {
 public:
 	Collector(
@@ -236,9 +271,15 @@ public:
 		CallSnapshotSettings settings,
 		Selection selection);
 
+	~Collector();
+
 	void start();
 
 private:
+	bool startBoost();
+	bool boostReady() const;
+	void restoreQuality();
+	void startFreshWait();
 	Track *track(const Source &source) const;
 	void grab();
 	void finish(Collage collage, const QString &path);
@@ -250,8 +291,10 @@ private:
 	const Selection _selection;
 	const base::weak_ptr<Main::Session> _session;
 	std::vector<int> _advances;
+	std::vector<BoostedSource> _boosted;
 	rpl::lifetime _updates;
 	QTimer _deadline;
+	bool _boosting = false;
 	bool _quiet = false;
 	bool _grabbing = false;
 };
@@ -276,7 +319,17 @@ Collector::Collector(
 , _advances(_selection.sources.size())
 , _quiet(SharingScreen()) {
 	_deadline.setSingleShot(true);
-	connect(&_deadline, &QTimer::timeout, this, [this] { grab(); });
+	connect(&_deadline, &QTimer::timeout, this, [this] {
+		if (_boosting) {
+			startFreshWait();
+		} else {
+			grab();
+		}
+	});
+}
+
+Collector::~Collector() {
+	restoreQuality();
 }
 
 Track *Collector::track(const Source &source) const {
@@ -295,6 +348,125 @@ Track *Collector::track(const Source &source) const {
 }
 
 void Collector::start() {
+	if (!startBoost()) {
+		startFreshWait();
+	}
+}
+
+bool Collector::startBoost() {
+	const auto group = _selection.group.get();
+	if (!group || _settings.quality == CallSnapshotSettings::Quality::Instant) {
+		return false;
+	}
+	const auto &tracks = group->activeVideoTracks();
+	auto remote = std::vector<size_t>();
+	auto cameras = 0;
+	auto selectedScreenCost = 0;
+	for (auto i = size_t(0); i != _selection.sources.size(); ++i) {
+		const auto &source = _selection.sources[i];
+		const auto found = tracks.find(source.endpoint);
+		if (source.local || source.endpoint.rtmp() || found == tracks.end()) {
+			continue;
+		}
+		remote.push_back(i);
+		if (source.screen) {
+			selectedScreenCost += QualityCost(
+				source.endpoint.type, GroupCall::TrackQuality(found->second));
+		} else {
+			++cameras;
+		}
+	}
+	auto reserved = 0;
+	for (const auto &[endpoint, unique] : tracks) {
+		if (endpoint.rtmp() || endpoint.id == group->cameraSharingEndpoint()
+			|| endpoint.id == group->screenSharingEndpoint()
+			|| ranges::any_of(remote, [&](size_t i) {
+				return _selection.sources[i].endpoint == endpoint;
+			})) {
+			continue;
+		}
+		reserved += QualityCost(endpoint.type, GroupCall::TrackQuality(unique));
+	}
+	const auto plan = ChooseBoost(int(remote.size()), cameras, reserved, selectedScreenCost);
+	if (plan == BoostQuality::None) {
+		return false;
+	}
+	const auto full = (plan == BoostQuality::Full);
+	const auto target = full ? Quality::Full : Quality::Medium;
+	const auto height = full ? kFullHeight : kMediumHeight;
+	for (const auto index : remote) {
+		const auto &source = _selection.sources[index];
+		if (!full && source.screen) {
+			continue;
+		}
+		const auto found = tracks.find(source.endpoint);
+		const auto previous = GroupCall::TrackQuality(found->second);
+		_boosted.push_back({ index, previous, target, height });
+		group->requestVideoQuality(source.endpoint, target);
+	}
+	for (const auto &entry : _boosted) {
+		const auto index = entry.index;
+		if (const auto live = track(_selection.sources[index]); Active(live)) {
+			live->markFrameShown();
+			live->renderNextFrame() | rpl::on_next([this, index] {
+				if (const auto current = track(_selection.sources[index]); Active(current)) {
+					current->markFrameShown();
+				}
+				if (boostReady()) {
+					startFreshWait();
+				}
+			}, _updates);
+		}
+	}
+	if (boostReady()) {
+		return false;
+	}
+	_boosting = true;
+	_deadline.start(kBoostWait);
+	return true;
+}
+
+bool Collector::boostReady() const {
+	const auto group = _selection.group.get();
+	if (!group || Locked()) {
+		return true;
+	}
+	const auto &tracks = group->activeVideoTracks();
+	return ranges::all_of(_boosted, [&](const BoostedSource &entry) {
+		const auto &source = _selection.sources[entry.index];
+		const auto found = tracks.find(source.endpoint);
+		if (found == tracks.end() || GroupCall::TrackQuality(found->second) != entry.requested) {
+			return true;
+		}
+		const auto live = GroupCall::TrackPointer(found->second);
+		return !Active(live) || FrameHeight(live) >= entry.height;
+	});
+}
+
+void Collector::restoreQuality() {
+	const auto group = _selection.group.get();
+	const auto boosted = std::exchange(_boosted, {});
+	if (!group) {
+		return;
+	}
+	const auto &tracks = group->activeVideoTracks();
+	for (const auto &entry : boosted) {
+		const auto &endpoint = _selection.sources[entry.index].endpoint;
+		const auto found = tracks.find(endpoint);
+		if (found != tracks.end()
+			&& GroupCall::TrackQuality(found->second) == entry.requested) {
+			group->requestVideoQuality(endpoint, entry.previous);
+		}
+	}
+}
+
+void Collector::startFreshWait() {
+	_boosting = false;
+	_updates.destroy();
+	if (Locked()) {
+		grab();
+		return;
+	}
 	for (auto i = size_t(0); i != _selection.sources.size(); ++i) {
 		if (const auto current = track(_selection.sources[i]); Active(current)) {
 			current->markFrameShown();
@@ -326,6 +498,7 @@ void Collector::grab() {
 	_quiet = _quiet || SharingScreen();
 	const auto session = _session.get();
 	if (Locked() || !session) {
+		restoreQuality();
 		Running.clear();
 		deleteLater();
 		return;
@@ -335,6 +508,7 @@ void Collector::grab() {
 		? calls.inGroupCall() && (calls.currentGroupCall() == _selection.group.get())
 		: calls.inCall() && (calls.currentCall() == _selection.call.get());
 	if (!ongoing) {
+		restoreQuality();
 		Feedback(_origin, session, _quiet, tr::lng_purple_call_snapshot_ended(tr::now));
 		Running.clear();
 		deleteLater();
@@ -342,14 +516,20 @@ void Collector::grab() {
 	}
 	auto frames = std::vector<Frame>();
 	frames.reserve(_selection.sources.size());
-	for (const auto &source : _selection.sources) {
+	for (auto i = size_t(0); i != _selection.sources.size(); ++i) {
+		const auto &source = _selection.sources[i];
 		if (const auto live = track(source); Active(live)) {
 			auto frame = ReadFrame(live, source);
+			const auto boosted = ranges::find(_boosted, i, &BoostedSource::index);
+			if (boosted != end(_boosted)) {
+				frame.requestedHeight = boosted->height;
+			}
 			if (!frame.image.isNull() || !frame.yuvSize.isEmpty()) {
 				frames.push_back(std::move(frame));
 			}
 		}
 	}
+	restoreQuality();
 	if (frames.empty()) {
 		finish({}, {});
 		return;
@@ -403,10 +583,14 @@ void Collector::finish(Collage collage, const QString &path) {
 			? tr::lng_purple_call_snapshot_save_failed_copied(tr::now)
 			: tr::lng_purple_call_snapshot_save_failed(tr::now);
 		const auto total = int(_selection.sources.size());
-		const auto detail = (collage.tiles == total)
+		auto detail = (collage.tiles == total)
 			? tr::lng_purple_call_snapshot_count(tr::now, lt_count, collage.tiles)
 			: tr::lng_purple_call_snapshot_partial(
 				tr::now, lt_count, collage.tiles, lt_total, QString::number(total));
+		if (collage.smallTiles) {
+			detail = tr::lng_purple_call_snapshot_small(
+				tr::now, lt_count, collage.smallTiles, lt_text, detail);
+		}
 		Feedback(_origin, session, _quiet, collage.image.isNull()
 			? text
 			: tr::lng_purple_call_snapshot_result(tr::now, lt_text, text, lt_info, detail),

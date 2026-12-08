@@ -17,12 +17,14 @@ struct Frame {
 	std::array<int, 3> strides = {};
 	int rotation = 0;
 	bool screen = false;
+	int requestedHeight = 0;
 	QString label;
 };
 
 struct Collage {
 	QImage image;
 	int tiles = 0;
+	int smallTiles = 0;
 };
 
 [[nodiscard]] Collage Compose(

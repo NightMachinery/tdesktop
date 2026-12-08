@@ -19,6 +19,13 @@ an upstream file updates its entry here in the same commit, together with the
 feature doc's "Upstream hooks" section. `purple/upstream_report.sh` produces
 the numbers.
 
+## Call snapshot
+
+- `calls/group/calls_group_call.h` and `calls/group/calls_group_call.cpp`:
+  `GroupCall::TrackQuality()` exposes the current endpoint quality request.
+  [Call snapshot](call_snapshot.md#upstream-hooks) uses it to restore each
+  request after a temporary boost.
+
 ## Modal keyboard shortcuts and chat backgrounds
 
 - `core/application.cpp` and `.h`: key admission, shortcut override, paired key
