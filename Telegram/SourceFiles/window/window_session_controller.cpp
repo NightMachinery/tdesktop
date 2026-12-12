@@ -2230,6 +2230,8 @@ void SessionController::toggleFiltersMenu(bool enabled) {
 		if (_purpleZenChatsHidden) {
 			_filters->setHiddenForZen(true);
 		}
+		// Keep the lock, privacy screen and boxes above the new sidebar.
+		widget()->fixOrder();
 	} else {
 		_filters = nullptr;
 	}
