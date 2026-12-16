@@ -1,0 +1,44 @@
+--- a/src/call/payload_type_picker.cc
++++ b/src/call/payload_type_picker.cc
+@@ -407,5 +407,5 @@
+                                                 absl::string_view uri,
+                                                 bool encrypt) {
+-  auto it = uri_to_id_.find(std::pair{uri, encrypt});
++  auto it = uri_to_id_.find(std::pair{std::string(uri), encrypt});
+   if (it != uri_to_id_.end()) {
+     if (it->second != id) {
+@@ -430,5 +430,5 @@
+     absl::string_view uri,
+     bool encrypt) const {
+-  auto it = uri_to_id_.find(std::pair{uri, encrypt});
++  auto it = uri_to_id_.find(std::pair{std::string(uri), encrypt});
+   if (it == uri_to_id_.end()) {
+     return RTCError(RTCErrorType::INVALID_PARAMETER,
+--- a/src/modules/rtp_rtcp/source/rtp_video_stream_receiver_frame_transformer_delegate.cc
++++ b/src/modules/rtp_rtcp/source/rtp_video_stream_receiver_frame_transformer_delegate.cc
+@@ -69,5 +69,5 @@
+   uint32_t GetTimestamp() const override { return frame_->RtpTimestamp(); }
+   RtpTimestampInfo GetRtpTimestampInfo() const override {
+-    return RtpTimestampWithOffset(frame_->RtpTimestamp());
++    return RtpTimestampWithOffset{frame_->RtpTimestamp()};
+   }
+   void SetRTPTimestamp(uint32_t timestamp) override {
+--- a/src/modules/video_coding/codecs/vp9/vp9_frame_buffer_pool.cc
++++ b/src/modules/video_coding/codecs/vp9/vp9_frame_buffer_pool.cc
+@@ -43,5 +43,6 @@
+   // libvpx requires the frame buffer callback to zero the memory it hands out.
+   if (size > old_size) {
+-    absl::c_fill(std::span(data_).subspan(old_size), 0);
++    auto added = std::span(data_).subspan(old_size);
++    absl::c_fill(added, 0);
+   }
+ }
+--- a/src/p2p/base/p2p_transport_channel.cc
++++ b/src/p2p/base/p2p_transport_channel.cc
+@@ -1325,5 +1325,5 @@
+
+   auto permission_query_ptr = permission_query.get();
+-  permission_queries_.emplace_back(candidate, std::move(permission_query));
++  permission_queries_.push_back({candidate, std::move(permission_query)});
+
+   RTC_LOG(LS_VERBOSE) << "Asynchronously requesting LNA permission."

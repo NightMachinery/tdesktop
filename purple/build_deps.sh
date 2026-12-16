@@ -10,7 +10,8 @@ RepoPath="$(cd "$(dirname "$0")/.." && pwd)"
 LibrariesPath="${LibrariesPath:-$(dirname "$RepoPath")/tdesktop-libs}"
 TDE2E="${TDE2E:-51743dfd01dff6179e2d8f7095729caa4e2222e9}"
 # Match the WebRTC commit pinned by prepare.py and mac_packaged.yml.
-TgOwt="${TgOwt:-a9aea5d1b0bb02a9646941906d671186e9b8bace}"
+TgOwtM159=a9aea5d1b0bb02a9646941906d671186e9b8bace
+TgOwt="${TgOwt:-$TgOwtM159}"
 GIT="${GIT:-https://github.com}"
 
 export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-13}"
@@ -72,6 +73,9 @@ if [ ! -d "$LibrariesPath/local/tg_owt" ]; then
     git fetch --depth=1 origin $TgOwt
     git reset --hard FETCH_HEAD
     git submodule update --init --recursive --depth=1
+    if [ "$TgOwt" = "$TgOwtM159" ]; then
+        git apply "$RepoPath/purple/patches/tg_owt/m159-clang15.patch"
+    fi
     cmake -Bbuild . -G Ninja -DCMAKE_INSTALL_PREFIX=$LibrariesPath/local/tg_owt
     cmake --build build
     cmake --install build
