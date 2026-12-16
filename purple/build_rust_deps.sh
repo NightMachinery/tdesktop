@@ -109,9 +109,11 @@ rm -rf "$Umbrella"
 printf '%s\n' 'pub use ::tlottie;' 'pub use ::wallet_engine;' \
     'pub use ::tinyasr;' 'pub use ::tinylid;' 'pub use ::tmath_c;' \
     'pub use ::tmarkdown_c;' > "$Umbrella/src/lib.rs"
+# Keep wallet-engine's locked serde release, which Cargo cannot select anew.
+cp "$RustWorkRoot/wallet-engine/Cargo.lock" "$Umbrella/"
 (cd "$Umbrella" \
-    && cargo add --path ../tlottie --features c-api \
     && cargo add --path ../wallet-engine \
+    && cargo add --path ../tlottie --features c-api \
     && cargo add --path ../tinyasr --features c-api \
     && cargo add --path ../tinylid --features c-api \
     && cargo add --path ../tmath/ffi \
