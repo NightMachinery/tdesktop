@@ -78,9 +78,9 @@ Keeping them in a file outside the checkout and sourcing it works too. Note
 that whichever pair you configure with is compiled into the binary, and
 changing it later recompiles the whole Telegram target.
 
-### One-time: the dependencies Homebrew does not carry
+### One-time local dependencies
 
-`rnnoise`, `tg_owt` (the WebRTC fork) and `tde2e`:
+Build Opus, `rnnoise`, `tg_owt` (the WebRTC fork) and `tde2e` together.
 
 ```bash
 purple/build_deps.sh
@@ -92,7 +92,7 @@ set `LibrariesPath` to a new directory when building M159, then pass the same
 `LibrariesPath` to `purple/build_app.sh` for v7.5.1. The build script refuses
 to overwrite a WebRTC installation at a different revision. The packaged
 app build also accepts symlinked dependency prefixes under local/ so a new
-build can reuse the existing installations of the other libraries. `tg_owt` is the biggest of the three, at 1401 objects.
+build can reuse the existing installations of the other libraries.
 
 Big is not the same as slow here, and it is worth knowing which. Measured on
 the M2 at `CMAKE_BUILD_PARALLEL_LEVEL=4`, the whole `tg_owt` build is about
@@ -113,6 +113,21 @@ the space, at the cost of a full re-clone if you ever rebuild a dependency.
 `build_deps.sh` has no job cap of its own. The `tg_owt` step is a
 `cmake --build`, so `CMAKE_BUILD_PARALLEL_LEVEL=4` in the environment is
 enough to keep it off every core.
+
+#### Opus for calls
+
+WebRTC M159 checks that setting the Opus Deep Redundancy (DRED) duration
+succeeds even for zero. Homebrew's Opus 1.6.1 returns `OPUS_UNIMPLEMENTED`
+there, aborting call setup. The script checks the source archive against
+the SHA-256 in `Telegram/build/prepare/prepare.py` and builds static Opus
+with `OPUS_DRED=ON` and `USE_WEIGHTS_FILE`. It reuses the Homebrew source
+cache while the formula matches the pin.
+
+Run `build_deps.sh` before configuring the app. Use a fresh WebRTC prefix
+if an older one recorded a Homebrew Opus path. Check that `Opus_DIR` in
+the app's `CMakeCache.txt` points into `$LibrariesPath/local/opus` and that
+the executable link command uses its `lib/libopus.a`. FFmpeg can still
+load its own bundled `libopus.0.dylib`.
 
 #### tg_owt is built without optimization
 

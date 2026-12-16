@@ -51,6 +51,13 @@ if [ ! -d "$QtPrefix" ]; then
     exit 1
 fi
 echo "=== Qt prefix: $QtPrefix ==="
+OpusDir="$LibrariesPath/local/opus/lib/cmake/Opus"
+if [ ! -f "$OpusDir/OpusConfig.cmake" ] || ! grep -Fq \
+        "$LibrariesPath/local/opus/lib/libopus.a" \
+        "$LibrariesPath/local/tg_owt/lib/cmake/tg_owt/tg_owtTargets.cmake"; then
+    echo "Build Opus and WebRTC together with purple/build_deps.sh in a fresh LibrariesPath." >&2
+    exit 1
+fi
 # Every prefix under local/ is searched, which covers build_deps.sh's and, by
 # default, build_rust_deps.sh's. RustPrefix adds a Rust prefix kept elsewhere.
 export CMAKE_PREFIX_PATH="$QtPrefix:/opt/homebrew/opt/ffmpeg@6:/opt/homebrew/opt/openal-soft:/opt/homebrew/opt/openssl@3$(find -L "$LibrariesPath/local" -mindepth 1 -maxdepth 1 -type d -exec printf ':%s' {} +)${RustPrefix:+:$RustPrefix}"
@@ -98,6 +105,7 @@ RelWithDebInfoFlags="${RelWithDebInfoFlags:--O2 -gline-tables-only -DNDEBUG}"
 
 cd "$RepoPath"
 cmake -B "$BuildPath" -G Ninja . \
+    -D Opus_DIR="$OpusDir" \
     -D CMAKE_BUILD_TYPE="$BuildType" \
     -D DESKTOP_APP_DISABLE_SWIFT6=ON \
     -D TDESKTOP_VENDORED_FIDO2=ON \

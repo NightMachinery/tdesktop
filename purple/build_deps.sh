@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Builds the three dependencies that Homebrew does not package, for the
-# packaged macOS build described in docs/mac/build.md.
+# Builds the local dependencies for the packaged macOS build in docs/mac/build.md.
 #
 # Mirrors the steps in .github/workflows/mac_packaged.yml. The install prefix
 # must NOT be a directory named "Libraries" next to the repository, or
@@ -20,6 +19,32 @@ export CMAKE_PREFIX_PATH="/opt/homebrew/opt/ffmpeg@6:/opt/homebrew/opt/openal-so
 mkdir -p "$LibrariesPath"
 cd "$LibrariesPath"
 echo "Building into $LibrariesPath/local (deployment target $MACOSX_DEPLOYMENT_TARGET)"
+
+OpusPrefix="$LibrariesPath/local/opus"
+if [ ! -f "$OpusPrefix/lib/cmake/Opus/OpusConfig.cmake" ]; then
+    echo "=== Opus 1.6.1 with DRED ==="
+    OpusArchive=opus-1.6.1.tar.gz
+    OpusHash=6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1
+    CachedOpus="$(brew --cache -s opus)"
+    if [[ "$CachedOpus" == *"--$OpusArchive" ]]; then
+        [ -f "$CachedOpus" ] || brew fetch -s opus
+        OpusArchive="$CachedOpus"
+    else
+        curl -fL -o "$OpusArchive" "https://downloads.xiph.org/releases/opus/$OpusArchive"
+    fi
+    echo "$OpusHash  $OpusArchive" | shasum -a 256 -c -
+    tar -xzf "$OpusArchive"
+    CFLAGS="-Werror=unguarded-availability-new -DUSE_WEIGHTS_FILE" \
+        CPPFLAGS="-Werror=unguarded-availability-new" \
+        cmake -S opus-1.6.1 -B opus-1.6.1/build -G Ninja \
+            -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$OpusPrefix" \
+            -DBUILD_SHARED_LIBS=OFF -DOPUS_DRED=ON
+    cmake --build opus-1.6.1/build
+    cmake --install opus-1.6.1/build
+fi
+export CMAKE_PREFIX_PATH="$OpusPrefix:$CMAKE_PREFIX_PATH"
+export PKG_CONFIG_PATH="$OpusPrefix/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 
 if [ ! -d "$LibrariesPath/local/rnnoise" ]; then
     echo "=== rnnoise ==="
