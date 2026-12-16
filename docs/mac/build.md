@@ -86,13 +86,57 @@ Build Opus, `rnnoise`, `tg_owt` (the WebRTC fork) and `tde2e` together.
 purple/build_deps.sh
 ```
 
-This installs packaged-build dependencies into `../tdesktop-libs/local/`.
+This installs packaged-build dependencies into `$LibrariesPath/local/`,
+which defaults to `../tdesktop-libs/local/`.
 v7.5.1 uses WebRTC M159 at `a9aea5d1b0bb`. To keep an older checkout buildable,
 set `LibrariesPath` to a new directory when building M159, then pass the same
-`LibrariesPath` to `purple/build_app.sh` for v7.5.1. The build script refuses
-to overwrite a WebRTC installation at a different revision. The packaged
-app build also accepts symlinked dependency prefixes under local/ so a new
-build can reuse the existing installations of the other libraries.
+`LibrariesPath` to `purple/build_app.sh` for v7.5.1. The dependency script
+applies `purple/patches/tg_owt/m159-clang15.patch` to the pinned checkout
+for Xcode 15 compatibility. It records the revision in
+`local/tg_owt/purple-commit` and refuses to overwrite a different revision.
+
+#### Keeping a 7.5.1 build across scratch cleanups
+
+Keep the dependency sources, installed prefixes and Ninja tree in a persistent
+cache. From the checkout root, set these paths in each build or install shell,
+substituting the mount point of your external volume.
+
+```bash
+cache=/Volumes/External/cache/purple-desktop
+export LibrariesPath="$cache/libs-751" BuildPath="$cache/out-751"
+export QtPrefix="$(cd ../tdesktop-libs/qt-patched && pwd)"
+export CMAKE_BUILD_PARALLEL_LEVEL=4 BuildJobs=4
+```
+
+For a new cache, reuse existing RNNoise and tde2e installations if available.
+Skip their links to build them from source. Create the `out` link only when
+that name is free. Keep a working build tree intact.
+
+```bash
+mkdir -p "$LibrariesPath/local" "$BuildPath"
+ln -s "$PWD/../tdesktop-libs/local/rnnoise" "$LibrariesPath/local/rnnoise"
+ln -s "$PWD/../tdesktop-libs/local/tde2e" "$LibrariesPath/local/tde2e"
+ln -s "$BuildPath" out
+```
+
+Run `nice -n 10 purple/build_deps.sh` and
+`CARGO_BUILD_JOBS=4 nice -n 10 purple/build_rust_deps.sh` once. The Rust
+script starts with wallet-engine's lockfile so Cargo can reuse its pinned
+serde release. For app builds, select the same Rust 1.96.1 toolchain for
+the widget helper and limit nested Cargo builds to one job.
+
+```bash
+export RUSTUP_HOME="$LibrariesPath/rust-work/rustup" RUSTUP_TOOLCHAIN=1.96.1
+export CARGO_HOME="$LibrariesPath/rust-work/cargo" CARGO_BUILD_JOBS=1
+. ../tdesktop-libs/api_credentials.sh
+nice -n 10 purple/build_app.sh
+```
+
+Use the same paths for [installation](#install). Keep the matching
+`Purple Telegram.app.dSYM`, its UUID receipt and the unstripped executable
+in `out-751` for [symbolication](#symbolicating-a-crash).
+
+#### Build size and timing
 
 Big is not the same as slow here, and it is worth knowing which. Measured on
 the M2 at `CMAKE_BUILD_PARALLEL_LEVEL=4`, the whole `tg_owt` build is about
@@ -304,10 +348,6 @@ it is set, so a prefix on another volume works:
         RustPrefix=/Volumes/External/purple-deps/tdesktop_rust \
         purple/build_rust_deps.sh
     RustPrefix=/Volumes/External/purple-deps/tdesktop_rust purple/build_app.sh
-
-`build_deps.sh` now pins tg_owt to prepare.py's commit (`07fb35bc` for v7.3.3)
-and records it in `local/tg_owt/purple-commit`; it stops when the installed
-tg_owt is another commit, so move the old one aside to rebuild.
 
 ### Configure and build
 
