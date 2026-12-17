@@ -34,6 +34,7 @@ constexpr auto kIntSize = static_cast<int>(sizeof(mtpPrime));
 constexpr auto kWaitForBetterTimeout = crl::time(2000);
 constexpr auto kMinConnectedTimeout = crl::time(1000);
 constexpr auto kMaxConnectedTimeout = crl::time(8000);
+constexpr auto kOutageRetryInterval = crl::time(4000);
 constexpr auto kMinReceiveTimeout = crl::time(4000);
 constexpr auto kMaxReceiveTimeout = crl::time(64000);
 constexpr auto kMarkConnectionOldTimeout = crl::time(192000);
@@ -182,7 +183,7 @@ SessionPrivate::SessionPrivate(
 , _state(DisconnectedState)
 , _retryTimer(thread, [=] { retryByTimer(); })
 , _oldConnectionTimer(thread, [=] { markConnectionOld(); })
-, _waitForConnectedTimer(thread, [=] { waitConnectedFailed(); })
+, _waitForConnectedTimer(thread, [=] { confirmBestConnection(); })
 , _waitForReceivedTimer(thread, [=] { waitReceivedFailed(); })
 , _waitForBetterTimer(thread, [=] { waitBetterFailed(); })
 , _waitForReceived(kMinReceiveTimeout)
@@ -235,8 +236,12 @@ void SessionPrivate::appendTestConnection(
 		priority
 	});
 	const auto weak = _testConnections.back().data.get();
+	weak->setCheckForKeyCreation(_keyCreator && !_keyCreator->readyToBind());
 	connect(weak, &AbstractConnection::error, [=](int errorCode) {
 		onError(weak, errorCode);
+	});
+	connect(weak, &AbstractConnection::floodReceived, [=] {
+		_transportFlood = true;
 	});
 	connect(weak, &AbstractConnection::receivedSome, [=] {
 		onReceivedSome();
@@ -373,6 +378,8 @@ void SessionPrivate::destroyAllConnections() {
 	_waitForReceivedTimer.cancel();
 	_waitForConnectedTimer.cancel();
 	_testConnections.clear();
+
+	QWriteLocker lock(&_stateMutex);
 	_connection = nullptr;
 }
 
@@ -381,7 +388,7 @@ void SessionPrivate::cdnConfigChanged() {
 }
 
 void SessionPrivate::dcOptionsChanged() {
-	_retryTimeout = 1;
+	resetRetryTimeout();
 	connectToServer(true);
 }
 
@@ -423,9 +430,8 @@ bool SessionPrivate::setState(int state, int ifState) {
 	}
 	_state = state;
 	if (state < 0) {
-		_retryTimeout = -state;
-		_retryTimer.callOnce(_retryTimeout);
-		_retryWillFinish = crl::now() + _retryTimeout;
+		_retryTimer.callOnce(-state);
+		_retryWillFinish = crl::now() - state;
 	}
 	lock.unlock();
 
@@ -1046,8 +1052,13 @@ void SessionPrivate::retryByTimer() {
 	connectToServer();
 }
 
+void SessionPrivate::resetRetryTimeout() {
+	_retryTimeout = 1; // reset restart() timer
+	_transportFlood = false;
+}
+
 void SessionPrivate::restartNow(uint64 reInitGeneration) {
-	_retryTimeout = 1;
+	resetRetryTimeout();
 	_retryTimer.cancel();
 	restart();
 	_reInitGeneration = reInitGeneration;
@@ -1058,6 +1069,7 @@ void SessionPrivate::connectToServer(bool afterConfig) {
 		return;
 	}
 
+	_attemptStartedAt = 0;
 	destroyAllConnections();
 
 	if (realDcTypeChanged() && _keyCreator) {
@@ -1155,12 +1167,15 @@ void SessionPrivate::connectToServer(bool afterConfig) {
 	_pingId = _pingMsgId = _pingIdToSend = _pingSendAt = 0;
 	_pingSender.cancel();
 
+	accumulate_max(_waitForConnected, _instance->connectTimeoutHint(bareDc));
+	_attemptStartedAt = crl::now();
 	_waitForConnectedTimer.callOnce(_waitForConnected);
 }
 
 void SessionPrivate::restart() {
 	DEBUG_LOG(("MTP Info: restarting Connection"));
 
+	const auto started = base::take(_attemptStartedAt);
 	_waitForReceivedTimer.cancel();
 	_waitForConnectedTimer.cancel();
 
@@ -1173,9 +1188,13 @@ void SessionPrivate::restart() {
 		return;
 	}
 
-	DEBUG_LOG(("MTP Info: restart timeout: %1ms").arg(_retryTimeout));
+	const auto elapsed = started ? (crl::now() - started) : crl::time(0);
+	const auto wait = (_transportFlood || _retryTimeout <= kOutageRetryInterval)
+		? crl::time(_retryTimeout)
+		: std::max(kOutageRetryInterval - elapsed, crl::time(1));
+	DEBUG_LOG(("MTP Info: restart timeout: %1ms").arg(wait));
 
-	setState(-_retryTimeout);
+	setState(-int(wait));
 }
 
 void SessionPrivate::onSentSome(uint64 size, bool behindUnanswered) {
@@ -1489,7 +1508,7 @@ void SessionPrivate::handleReceived() {
 			}
 			return restart();
 		}
-		_retryTimeout = 1; // reset restart() timer
+		resetRetryTimeout();
 
 		_startedConnectingAt = crl::time(0);
 
@@ -2475,8 +2494,19 @@ void SessionPrivate::onConnected(
 		return restart();
 	}
 
-	_waitForConnected = kMinConnectedTimeout;
-	_waitForConnectedTimer.cancel();
+	auto learned = crl::time(0);
+	if (const auto started = base::take(_attemptStartedAt)) {
+		const auto ms = crl::now() - started;
+		const auto enough = ms + ms / 4;
+		learned = kMinConnectedTimeout;
+		while (learned < enough && learned < kMaxConnectedTimeout) {
+			learned *= 2;
+		}
+		_instance->setConnectTimeoutHint(BareDcId(_shiftedDcId), learned);
+		DEBUG_LOG(("MTP Info: connected in %1ms, timeout hint: %2ms"
+			).arg(ms
+			).arg(learned));
+	}
 
 	const auto i = ranges::find(
 		_testConnections,
@@ -2494,10 +2524,7 @@ void SessionPrivate::onConnected(
 		_waitForBetterTimer.callOnce(kWaitForBetterTimeout);
 	} else {
 		DEBUG_LOG(("MTP Info: connection through IPv4 succeed."));
-		_waitForBetterTimer.cancel();
-		_connection = std::move(i->data);
-		_testConnections.clear();
-		checkAuthKey();
+		useTestConnection(*i, learned);
 	}
 }
 
@@ -2514,9 +2541,6 @@ void SessionPrivate::onDisconnected(
 }
 
 void SessionPrivate::confirmBestConnection() {
-	if (_waitForBetterTimer.isActive()) {
-		return;
-	}
 	const auto i = ranges::max_element(
 		_testConnections,
 		std::less<>(),
@@ -2525,16 +2549,18 @@ void SessionPrivate::confirmBestConnection() {
 		});
 	Assert(i != end(_testConnections));
 	if (!i->data->isConnected()) {
+		if (!_waitForConnectedTimer.isActive()) {
+			waitConnectedFailed();
+		}
+		return;
+	} else if (_waitForBetterTimer.isActive()) {
 		return;
 	}
 
 	DEBUG_LOG(("MTP Info: can't connect through better, using %1."
 		).arg(i->data->tag()));
 
-	_connection = std::move(i->data);
-	_testConnections.clear();
-
-	checkAuthKey();
+	useTestConnection(*i, 0);
 }
 
 void SessionPrivate::removeTestConnection(
@@ -2547,7 +2573,19 @@ void SessionPrivate::removeTestConnection(
 		end(_testConnections));
 }
 
-void SessionPrivate::checkAuthKey() {
+void SessionPrivate::useTestConnection(
+		TestConnection &test,
+		crl::time learned) {
+	_waitForBetterTimer.cancel();
+	_waitForConnectedTimer.cancel();
+	_waitForConnected = learned
+		? learned
+		: _instance->connectTimeoutHint(BareDcId(_shiftedDcId));
+	QWriteLocker lock(&_stateMutex);
+	_connection = std::move(test.data);
+	lock.unlock();
+	_testConnections.clear();
+
 	if (_keyId) {
 		authKeyChecked();
 	} else if (_instance->isKeysDestroyer()) {
@@ -2759,6 +2797,7 @@ void SessionPrivate::onError(
 		qint32 errorCode) {
 	if (errorCode == -429) {
 		LOG(("Protocol Error: -429 flood code returned!"));
+		_transportFlood = true;
 	} else if (errorCode == -444) {
 		LOG(("Protocol Error: -444 bad dc_id code returned!"));
 		const auto &proxy = _options->proxy;
