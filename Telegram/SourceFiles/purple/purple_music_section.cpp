@@ -68,6 +68,7 @@
 #include "window/window_session_controller.h"
 
 #include "styles/style_boxes.h"
+#include "styles/style_settings.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_purple_music.h"
@@ -498,6 +499,9 @@ void MusicSection::showMenu(
 	}
 	_menu->addAction(tr::lng_purple_music_source(tr::now), [=] {
 		ChooseMusicSourceFolder(controller());
+	});
+	_menu->addAction(tr::lng_purple_music_excluded_title(tr::now), [=] {
+		ShowMusicExcludedChats(controller());
 	});
 	_menu->addAction(tr::lng_purple_music_refresh(tr::now), [=] { refresh(true); });
 	_menu->popup(button->mapToGlobal(QPoint(0, button->height())));
@@ -993,6 +997,12 @@ void MusicSection::fillTrackActions(not_null<Ui::PopupMenu*> menu, uint64_t key)
 		[=] { act(MusicTrackAction::AddToPlaylist, key); });
 	menu->addAction(tr::lng_context_copy_link(tr::now),
 		[=] { act(MusicTrackAction::CopyMessageLink, key); });
+	if (const auto row = std::ranges::find(_rows, key, &MusicIndexEntry::document)
+		; row != _rows.end()) {
+		const auto peer = session().data().peer(PeerId(uint64(row->peer)));
+		menu->addAction(tr::lng_purple_music_exclude_chat(tr::now, lt_chat, peer->name()),
+			[=] { act(MusicTrackAction::ExcludeChat, key); });
+	}
 	if (!_selection.empty()) {
 		menu->addAction(u"Clear marks"_q, [=] {
 			_selection.clear();
@@ -1021,8 +1031,16 @@ void MusicSection::act(MusicTrackAction action, uint64_t key) {
 	if (action == MusicTrackAction::Menu) {
 		_list->showActions();
 		return;
+	} else if (action == MusicTrackAction::ExcludedChats) {
+		ShowMusicExcludedChats(controller());
+		return;
 	}
 	if (!key) key = _list->selectedDocument();
+	if (action == MusicTrackAction::ExcludeChat) {
+		const auto row = std::ranges::find(_rows, key, &MusicIndexEntry::document);
+		if (row != _rows.end()) ConfirmMusicChatExclusion(controller(), row->peer);
+		return;
+	}
 	if ((action == MusicTrackAction::GoTo || action == MusicTrackAction::CopyMessageLink)
 		&& _selection.size() > 1
 		&& std::ranges::find(_selection, key, &MusicIndexEntry::document) != _selection.end()) {
@@ -1111,6 +1129,8 @@ void MusicSection::performTrackAction(
 		_transientNotice = u"No message link is available for this track."_q;
 		break;
 	case MusicTrackAction::Menu:
+	case MusicTrackAction::ExcludeChat:
+	case MusicTrackAction::ExcludedChats:
 		return;
 	}
 	updateStatus();
@@ -1304,6 +1324,62 @@ void SetMusicHideChats(bool hide) {
 	Core::App().settings().writePref<bool>(kHideChatsPref, !hide);
 	Core::App().saveSettingsDelayed();
 	MusicHideChatsChanges.fire_copy(hide);
+}
+
+void ConfirmMusicChatExclusion(
+		not_null<Window::SessionController*> controller,
+		quint64 peerId) {
+	if (!MusicWindowCurrent(controller)) return;
+	const auto session = &controller->session();
+	const auto name = session->data().peer(PeerId(uint64(peerId)))->name();
+	const auto weak = base::make_weak(controller.get());
+	controller->show(Ui::MakeConfirmBox({
+		.text = tr::lng_purple_music_exclude_confirm(tr::now, lt_chat, name),
+		.confirmed = [=](Fn<void()> close) {
+			close();
+			if (const auto window = weak.get(); window && MusicWindowCurrent(window)
+				&& &window->session() == session) {
+				SetMusicChatExcluded(session, peerId, true);
+			}
+		},
+		.confirmText = tr::lng_purple_music_exclude(),
+	}));
+}
+
+void ShowMusicExcludedChats(not_null<Window::SessionController*> controller) {
+	if (!MusicWindowCurrent(controller)) return;
+	const auto session = &controller->session();
+	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		box->setTitle(tr::lng_purple_music_excluded_title());
+		box->setWidth(st::boxWideWidth);
+		const auto excluded = MusicExcludedChats(session);
+		if (excluded.empty()) {
+			box->addRow(object_ptr<Ui::FlatLabel>(
+				box,
+				tr::lng_purple_music_excluded_empty(),
+				st::boxLabel));
+		}
+		for (const auto peerId : excluded) {
+			const auto peer = session->data().peer(PeerId(uint64(peerId)));
+			const auto state = box->lifetime().make_state<rpl::variable<QString>>(
+				tr::lng_purple_music_include(tr::now));
+			const auto button = ::Settings::AddButtonWithLabel(
+				box->verticalLayout(),
+				rpl::single(peer->name()),
+				state->value(),
+				st::settingsButtonNoIcon);
+			button->setClickedCallback([=] {
+				if (button->isDisabled()) return;
+				SetMusicChatExcluded(session, peerId, false);
+				button->setDisabled(true);
+				*state = tr::lng_purple_music_included(
+					tr::now,
+					lt_chat,
+					peer->name());
+			});
+		}
+		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+	}));
 }
 
 void ChooseMusicSourceFolder(not_null<Window::SessionController*> controller) {

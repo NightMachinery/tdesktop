@@ -58,6 +58,13 @@ selected folder, its entries are removed. Music ignores Work Mode hiding, and
 playback rechecks the account, folder membership, and source message before
 opening a track.
 
+To leave one chat of the folder out, choose **Exclude chat from Music** in a
+track's menu, or press `, x` on a track, and confirm. Its tracks leave the
+library at once and indexing skips it, while playlists and Liked keep their
+copies. **Excluded chats** in the Music menu (`, X`) lists them; **Include**
+brings a chat back and indexes it again. The list is stored per account next
+to the source folder (`purple.music.excluded-chats`, local preferences).
+
 Click a track to play it, or click the checkbox to mark it. Command-click on
 macOS and Ctrl-click on other platforms also mark tracks. Playing, paused,
 and loading cues follow the player. The row tint and checkmark show marks,

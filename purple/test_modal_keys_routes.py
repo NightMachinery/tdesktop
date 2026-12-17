@@ -1171,4 +1171,19 @@ ordered(music, "MusicScanChanges(session()) | rpl::on_next(", "syncScan();")
 ordered(music, "void MusicSection::updateStatus()", "_progress->setVisible(snapshot.scanning);",
         "setStatus(MusicStatusText(snapshot));")
 
+roster = read("purple/purple_music_source_roster.cpp")
+ordered(roster, "const auto excluded = MusicExcludedChats(&data.session());",
+        "ranges::contains(excluded, history->peer->id.value)", "peers.emplace(history->peer->id.value);")
+ordered(music_index, "void SetMusicChatExcluded(", "writePref<QString>(kMusicExcluded,",
+        "RefreshMusicScan(*session, true);")
+ordered(music_index, "void ObserveMusicIndexArrivals(",
+        "ranges::contains(MusicExcludedChats(session), item->history()->peer->id.value)", "CaptureMusicIndexEntry(item)")
+ordered(music, "void MusicSection::act(", "MusicTrackAction::ExcludedChats", "ShowMusicExcludedChats(controller());",
+        "MusicTrackAction::ExcludeChat", "ConfirmMusicChatExclusion(controller(), row->peer);")
+ordered(music, "void ConfirmMusicChatExclusion(", "Ui::MakeConfirmBox(", "SetMusicChatExcluded(session, peerId, true);")
+ordered(music, "void ShowMusicExcludedChats(", "SetMusicChatExcluded(session, peerId, false);")
+edn = (ROOT / "Telegram/Resources/purple/default-keys.edn").read_text()
+assert '"x" :music-exclude-chat' in edn and '"X" :music-excluded-chats' in edn
+ordered(keys, "if (MusicAction(action)) {", "target.musicDialog && (action == Action::MusicExcludeChat")
+
 print("Modal key, status line, which-key, cheatsheet, M-x, localleader, hints and background routes passed")

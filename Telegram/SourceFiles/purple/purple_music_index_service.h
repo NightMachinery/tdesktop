@@ -39,6 +39,8 @@ struct MusicIndexEntryInspection {
 
 [[nodiscard]] FilterId MusicSourceFolder(not_null<Main::Session*> session);
 void SetMusicSourceFolder(not_null<Main::Session*> session, FilterId folder);
+[[nodiscard]] std::vector<quint64> MusicExcludedChats(not_null<Main::Session*> session);
+void SetMusicChatExcluded(not_null<Main::Session*> session, quint64 peer, bool excluded);
 [[nodiscard]] MusicIndexEntryInspection InspectMusicIndexEntry(
 	not_null<HistoryItem*> item);
 [[nodiscard]] std::optional<MusicIndexEntry> CaptureMusicIndexEntry(

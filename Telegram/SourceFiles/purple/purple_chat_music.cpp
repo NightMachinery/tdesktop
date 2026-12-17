@@ -453,6 +453,8 @@ void ChatMusicBox::act(MusicTrackAction action) {
 	case MusicTrackAction::Queue: queue(track); break;
 	case MusicTrackAction::CopyMessageLink: copyLink(track); break;
 	case MusicTrackAction::Menu: _view.tracks->showActions(); break;
+	case MusicTrackAction::ExcludeChat:
+	case MusicTrackAction::ExcludedChats: break;
 	}
 }
 

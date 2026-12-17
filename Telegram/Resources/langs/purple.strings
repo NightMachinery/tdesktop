@@ -813,6 +813,14 @@ docs/purple/upstream_hooks.md.
 "lng_purple_music_indexing" = "Indexing music";
 "lng_purple_music_track_unavailable" = "This track is unavailable.";
 "lng_purple_music_copy_org_link" = "Copy Org link";
+"lng_purple_music_exclude_chat" = "Exclude {chat} from Music";
+"lng_purple_music_exclude_chat_command" = "Exclude this track's chat from Music";
+"lng_purple_music_exclude_confirm" = "Exclude {chat} from Music? Its tracks leave the library and indexing skips it. Playlists and Liked keep their tracks. You can include it again from Excluded chats.";
+"lng_purple_music_exclude" = "Exclude";
+"lng_purple_music_excluded_title" = "Excluded chats";
+"lng_purple_music_excluded_empty" = "No chats are excluded from Music.";
+"lng_purple_music_include" = "Include";
+"lng_purple_music_included" = "{chat} (included)";
 "lng_purple_music_play_selected#one" = "Play {count} selected track";
 "lng_purple_music_play_selected#other" = "Play {count} selected tracks";
 "lng_purple_playlists_add" = "Add to playlist…";

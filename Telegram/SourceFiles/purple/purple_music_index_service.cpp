@@ -27,6 +27,7 @@ namespace Purple {
 namespace {
 
 constexpr auto kMusicFolder = "purple.music.source-filter";
+constexpr auto kMusicExcluded = "purple.music.excluded-chats";
 rpl::event_stream<Main::Session*> MusicArrivals;
 
 class IndexWorker final {
@@ -239,6 +240,29 @@ void SetMusicSourceFolder(not_null<Main::Session*> session, FilterId folder) {
 	RefreshMusicScan(*session, true);
 }
 
+std::vector<quint64> MusicExcludedChats(not_null<Main::Session*> session) {
+	auto result = std::vector<quint64>();
+	const auto saved = session->local().readPref<QString>(kMusicExcluded);
+	for (const auto &part : saved.split(u' ', Qt::SkipEmptyParts)) {
+		if (const auto peer = part.toULongLong()) result.push_back(peer);
+	}
+	return result;
+}
+
+void SetMusicChatExcluded(not_null<Main::Session*> session, quint64 peer, bool excluded) {
+	auto list = MusicExcludedChats(session);
+	if (ranges::contains(list, peer) == excluded) return;
+	if (excluded) {
+		list.push_back(peer);
+	} else {
+		list.erase(ranges::remove(list, peer), list.end());
+	}
+	auto parts = QStringList();
+	for (const auto id : list) parts.push_back(QString::number(id));
+	session->local().writePref<QString>(kMusicExcluded, parts.join(u' '));
+	RefreshMusicScan(*session, true);
+}
+
 MusicIndexEntryInspection InspectMusicIndexEntry(not_null<HistoryItem*> item) {
 	const auto history = item->history();
 	if (!item->computeUnavailableReason().isEmpty()) {
@@ -325,7 +349,10 @@ void ObserveMusicIndexArrivals(Main::Session &owner) {
 		if (folder <= 0 || Data::IsPurpleView(folder) || !filters.loaded()) return;
 		const auto &list = filters.list();
 		const auto filter = std::ranges::find(list, folder, &Data::ChatFilter::id);
-		if (filter == list.end() || !filter->contains(item->history(), true, true)) return;
+		if (filter == list.end() || !filter->contains(item->history(), true, true)
+			|| ranges::contains(MusicExcludedChats(session), item->history()->peer->id.value)) {
+			return;
+		}
 		if (const auto row = CaptureMusicIndexEntry(item)) {
 			Request(session,
 				[folder, row = *row](MusicIndex &index) {

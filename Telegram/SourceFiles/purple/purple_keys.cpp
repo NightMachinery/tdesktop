@@ -509,6 +509,8 @@ enum class Action {
 	MusicQueueTracks,
 	MusicCopyMessageLink,
 	MusicTrackMenu,
+	MusicExcludeChat,
+	MusicExcludedChats,
 	OpenPlaylists,
 	OpenChatInfo,
 	OpenChatMedia,
@@ -764,6 +766,12 @@ const Command kCommands[] = {
 	{ Action::MusicCopyMessageLink, "music-copy-message-link", "playback", "Needs Music",
 		"copy address source song",
 		[] { return tr::lng_context_copy_link(tr::now); } },
+	{ Action::MusicExcludeChat, "music-exclude-chat", "playback", "Needs Music",
+		"hide skip remove source chat channel",
+		[] { return tr::lng_purple_music_exclude_chat_command(tr::now); } },
+	{ Action::MusicExcludedChats, "music-excluded-chats", "playback", "Needs Music",
+		"include restore hidden skipped source chats",
+		[] { return tr::lng_purple_music_excluded_title(tr::now); } },
 	{ Action::MusicTrackMenu, "music-track-menu", "playback", "Needs Music",
 		"context options song",
 		[] { return u"Track actions"_q; } },
@@ -1992,6 +2000,8 @@ std::optional<MusicTrackAction> MusicAction(Action action) {
 	case Action::MusicQueueTracks: return MusicTrackAction::Queue;
 	case Action::MusicCopyMessageLink: return MusicTrackAction::CopyMessageLink;
 	case Action::MusicTrackMenu: return MusicTrackAction::Menu;
+	case Action::MusicExcludeChat: return MusicTrackAction::ExcludeChat;
+	case Action::MusicExcludedChats: return MusicTrackAction::ExcludedChats;
 	default: return std::nullopt;
 	}
 }
@@ -2082,7 +2092,11 @@ bool Available(Action action, const Target &target) {
 	} else if (action == Action::KillWordBackward) {
 		return KillTarget(target.focus.data()) != nullptr;
 	}
-	if (MusicAction(action)) return target.contextMap == MapKind::Music;
+	if (MusicAction(action)) {
+		return target.contextMap == MapKind::Music
+			&& !(target.musicDialog && (action == Action::MusicExcludeChat
+				|| action == Action::MusicExcludedChats));
+	}
 	if (target.contextMap == MapKind::Music && MusicNavigation(action)) return true;
 	if (target.musicDialog) {
 		switch (action) {
@@ -5106,6 +5120,8 @@ void Keys::dispatch(Action action, const Target &target, int count, ScrollPress 
 	case Action::MusicQueueTracks:
 	case Action::MusicCopyMessageLink:
 	case Action::MusicTrackMenu:
+	case Action::MusicExcludeChat:
+	case Action::MusicExcludedChats:
 		break;
 	case Action::MusicToggleTiles:
 		ToggleMusicTiles();

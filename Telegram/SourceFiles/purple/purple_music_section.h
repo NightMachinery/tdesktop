@@ -14,6 +14,8 @@ enum class MusicTrackAction {
 	Queue,
 	CopyMessageLink,
 	Menu,
+	ExcludeChat,
+	ExcludedChats,
 };
 
 void AddMusicMenuRow(
@@ -50,5 +52,9 @@ void UpdateMusicSidebar(QWidget *widget, bool suppress, bool restore);
 [[nodiscard]] rpl::producer<bool> MusicHideChatsValue();
 void SetMusicHideChats(bool hide);
 void ChooseMusicSourceFolder(not_null<Window::SessionController*> controller);
+void ConfirmMusicChatExclusion(
+	not_null<Window::SessionController*> controller,
+	quint64 peerId);
+void ShowMusicExcludedChats(not_null<Window::SessionController*> controller);
 
 } // namespace Purple

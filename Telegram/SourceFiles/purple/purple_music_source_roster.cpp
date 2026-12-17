@@ -9,6 +9,8 @@
 #include "dialogs/dialogs_main_list.h"
 #include "dialogs/dialogs_row.h"
 #include "history/history.h"
+#include "main/main_session.h"
+#include "purple/purple_music_index_service.h"
 
 #include <optional>
 #include <set>
@@ -38,8 +40,12 @@ MusicSourceRosterResult InspectMusicSourceRoster(
 		}
 	}
 	auto peers = std::set<quint64>();
+	const auto excluded = MusicExcludedChats(&data.session());
 	const auto add = [&](not_null<History*> history) {
-		if (!filter.contains(history, true, true)) return;
+		if (!filter.contains(history, true, true)
+			|| ranges::contains(excluded, history->peer->id.value)) {
+			return;
+		}
 		peers.emplace(history->peer->id.value);
 		if (const auto migrated = history->migrateFrom()) {
 			peers.emplace(migrated->peer->id.value);
