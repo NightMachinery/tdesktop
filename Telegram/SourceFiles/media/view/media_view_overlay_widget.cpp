@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "purple/purple_sleep_timer_ui.h"
 
 #include "purple/purple_copy.h"
+#include "purple/purple_keys.h"
 #include "api/api_attached_stickers.h"
 #include "api/api_peer_photo.h"
 #include "api/api_polls.h"
@@ -764,6 +765,10 @@ OverlayWidget::OverlayWidget()
 	}, lifetime());
 
 	setupWindow();
+	Purple::TrackMxViewer(
+		_window,
+		[=] { return findWindow(false); },
+		[=] { minimize(); });
 
 	const auto mousePosition = [](not_null<QEvent*> e) {
 		return static_cast<QMouseEvent*>(e.get())->pos();

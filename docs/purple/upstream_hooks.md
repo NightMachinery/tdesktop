@@ -28,6 +28,10 @@ the numbers.
 
 ## Modal keyboard shortcuts and chat backgrounds
 
+- `media/view/media_view_overlay_widget.cpp` registers the viewer window,
+  its existing `findWindow(false)` lookup and its minimize action with
+  `Purple::TrackMxViewer`. M-x can then activate the originating account
+  window without closing the viewer or switching accounts.
 - `core/application.cpp` and `.h`: key admission, shortcut override, paired key
   release, window deactivation, and IME hooks delegate to Purple's per-window
   state. The Customize hook in `Application::eventFilter()` routes key

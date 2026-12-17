@@ -1623,12 +1623,12 @@ struct Target {
 	QString contextName;
 	Window::SessionController *controller = nullptr;
 	ChatMusicKeyTarget *musicDialog = nullptr;
+	bool overLayer = false;
 };
 
 Target FindTarget(
 		Window::SessionController *owner,
-		QWidget *focus,
-		bool allowUnmapped = false) {
+		QWidget *focus) {
 	const auto forSection = [=](
 			auto *section,
 			QString paneName,
@@ -1718,7 +1718,7 @@ Target FindTarget(
 			return target;
 		}
 	}
-	return allowUnmapped ? Target{ .focus = focus, .controller = owner } : Target();
+	return {};
 }
 
 bool HasPlaybackInSession(Main::Session *session) {
@@ -2215,6 +2215,30 @@ bool Available(Action action, const Target &target) {
 	}
 }
 
+bool NeedsMainView(Action action, const Target &target) {
+	if (!target.overLayer || target.musicDialog || IsCallSnapshotAction(action)) {
+		return false;
+	}
+	switch (action) {
+	case Action::Help:
+	case Action::Cheatsheet:
+	case Action::DescribeCommand:
+	case Action::ReloadKeymap:
+	case Action::WindowHint:
+	case Action::WindowHintMenu:
+	case Action::TogglePrivacyScreen:
+	case Action::TogglePlayback:
+	case Action::StopPlayback:
+	case Action::PreviousTrack:
+	case Action::NextTrack:
+	case Action::SeekBackward:
+	case Action::SeekForward:
+		return false;
+	default:
+		return true;
+	}
+}
+
 bool RequiresModalInput(Action action) {
 	switch (action) {
 	case Action::WindowHint:
@@ -2240,7 +2264,9 @@ bool RequiresModalInput(Action action) {
 }
 
 QString CommandUnavailableReason(const Command &command, const Target &target) {
-	if (IsCallSnapshotAction(command.action)) {
+	if (NeedsMainView(command.action, target)) {
+		return tr::lng_purple_keys_close_dialog(tr::now);
+	} else if (IsCallSnapshotAction(command.action)) {
 		return tr::lng_purple_call_snapshot_needs_video(tr::now);
 	} else if (IsPeekCommand(command.action)) {
 		return PeekCommandUnavailableReason(command.action, target);
@@ -2251,7 +2277,9 @@ QString CommandUnavailableReason(const Command &command, const Target &target) {
 }
 
 bool CommandAvailable(Action action, const Target &target) {
-	return (Enabled() || !RequiresModalInput(action)) && Available(action, target);
+	return !NeedsMainView(action, target)
+		&& (Enabled() || !RequiresModalInput(action))
+		&& Available(action, target);
 }
 
 // Builds the effective binding list for the given mode & active context:
@@ -2403,6 +2431,8 @@ public:
 	explicit Keys(not_null<MainWindow*> window);
 	~Keys() override;
 
+	void activateForMx();
+
 	bool handle(QObject *receiver, QEvent *event);
 	bool handleWindowHints(QWidget *receiver, QKeyEvent *event, int key);
 	bool layerKey(const QKeyEvent &event, not_null<QWidget*> layer, bool motion);
@@ -2476,6 +2506,7 @@ private:
 	void showHelpLayer(bool startOnAllBindings, const Target &target);
 	void showDescribeKeyResult(const Chord &chord, const Target &target);
 	void showDescribeCommandResult(Action action, const Target &target);
+	void openPendingMx();
 	void showPalette(bool describe, const Target &target, bool fromInsert);
 	void showKeyLayer(std::unique_ptr<Ui::LayerWidget> layer, bool rememberFocus = false);
 	void rememberFilterFocus(not_null<Ui::LayerWidget*> layer);
@@ -2491,6 +2522,7 @@ private:
 	Fn<void()> _restoreFilterFocus;
 	QPointer<QTextEdit> _normalComposer;
 	QPointer<QWidget> _preeditInput;
+	QTimer _pendingMx;
 	struct ChatCursor {
 		QPointer<Dialogs::InnerWidget> list;
 		Dialogs::Key row;
@@ -2653,6 +2685,7 @@ Keys::Keys(not_null<MainWindow*> window)
 		_held.clear();
 		if (locked) {
 			++_revision;
+			_pendingMx.stop();
 			const auto guard = QPointer(this);
 			if (_zenMode) {
 				setZenMode(false);
@@ -2678,6 +2711,7 @@ Keys::Keys(not_null<MainWindow*> window)
 		_held.clear();
 		if (active) {
 			++_revision;
+			_pendingMx.stop();
 			const auto guard = QPointer(this);
 			closeKeyLayers();
 			if (!guard) {
@@ -2716,6 +2750,7 @@ Keys::Keys(not_null<MainWindow*> window)
 	Core::App().screenIsLockedValue() | rpl::filter([](bool locked) {
 		return locked;
 	}) | rpl::on_next([=] {
+		_pendingMx.stop();
 		if (_hintHydra) {
 			_hintHydra->closeLayer();
 		}
@@ -2725,6 +2760,7 @@ Keys::Keys(not_null<MainWindow*> window)
 
 	EnabledChanges.events() | rpl::on_next([=](bool enabled) {
 		++_revision;
+		_pendingMx.stop();
 		_held.clear();
 		const auto guard = QPointer(this);
 		if (enabled) {
@@ -2772,6 +2808,7 @@ Keys::Keys(not_null<MainWindow*> window)
 	window->controller().sessionControllerValue(
 	) | rpl::on_next([=](Window::SessionController *owner) {
 		++_revision;
+		_pendingMx.stop();
 		const auto guard = QPointer(this);
 		closeKeyLayers();
 		if (!guard) {
@@ -2831,6 +2868,7 @@ Keys::Keys(not_null<MainWindow*> window)
 
 		const auto contextChanged = [=](RepeatPolicy keepMotion) {
 			++_revision;
+			_pendingMx.stop();
 			recordActiveTopic();
 			if (_zenMode && !owner->activeChatCurrent().thread()) {
 				owner->setPurpleZenHidden(true);
@@ -2918,6 +2956,9 @@ bool Keys::eventFilter(QObject *watched, QEvent *event) {
 		return true;
 	}
 	if (watched == _window && event->type() == QEvent::WindowActivate) {
+		if (_pendingMx.isActive()) {
+			QTimer::singleShot(0, this, [=] { openPendingMx(); });
+		}
 		schedulePendingNoticeFlush();
 	}
 	const auto type = event->type();
@@ -3011,16 +3052,11 @@ bool Keys::eventFilter(QObject *watched, QEvent *event) {
 	return QObject::eventFilter(watched, event);
 }
 
-Window::SessionController *Keys::owner() const {
-	const auto &window = _window->controller();
+Window::SessionController *UnlockedSession(const Window::Controller &window) {
 	const auto current = window.sessionController();
-	if (!current || QApplication::activeWindow() != _window
-		|| Core::App().activeWindow() != &window
-		|| Core::App().passcodeLocked() || Core::App().screenIsLocked()
+	if (!current || Core::App().passcodeLocked() || Core::App().screenIsLocked()
 		|| window.locked() || Purple::PrivacyScreenActiveAny()
-		|| PeekCountdownPending()
-		|| QApplication::activePopupWidget()
-		|| QApplication::activeModalWidget()) {
+		|| PeekCountdownPending() || QApplication::activeModalWidget()) {
 		return nullptr;
 	}
 	const auto &session = current->session();
@@ -3028,6 +3064,16 @@ Window::SessionController *Keys::owner() const {
 	return (!account.loggingOut() && account.maybeSession() == &session)
 		? current
 		: nullptr;
+}
+
+Window::SessionController *Keys::owner() const {
+	const auto &window = _window->controller();
+	if (QApplication::activeWindow() != _window
+		|| Core::App().activeWindow() != &window
+		|| QApplication::activePopupWidget()) {
+		return nullptr;
+	}
+	return UnlockedSession(window);
 }
 
 bool Keys::chromeVisible() const {
@@ -3089,15 +3135,19 @@ void Keys::raiseChrome() {
 }
 
 Target Keys::currentTarget(QObject *receiver, bool allowUnmapped) const {
-	const auto focus = QApplication::focusWidget();
+	const auto focused = QApplication::focusWidget();
+	const auto focus = (allowUnmapped && !focused) ? _window.get() : focused;
 	const auto current = owner();
 	const auto eligible = focus && focus->isVisible() && focus->isEnabled()
-		&& focus->window() == _window && receiver == focus && current;
+		&& focus->window() == _window && (receiver == focus || !focused) && current;
 	if (!eligible) {
 		return {};
 	}
 	if (!_window->controller().isLayerShown()) {
-		auto target = FindTarget(current, focus, allowUnmapped);
+		auto target = FindTarget(current, focus);
+		if (!target.focus && allowUnmapped) {
+			return { .focus = focus, .controller = current };
+		}
 		if (target.focus && !target.list) {
 			target.chatCursorAvailable = (liveChatCursor(current) != nullptr);
 		}
@@ -3111,7 +3161,10 @@ Target Keys::currentTarget(QObject *receiver, bool allowUnmapped) const {
 		.contextName = u"music"_q,
 		.controller = current,
 		.musicDialog = dialog,
-	} : Target();
+		.overLayer = true,
+	} : allowUnmapped
+		? Target{ .focus = focus, .controller = current, .overLayer = true }
+		: Target();
 }
 
 Dialogs::InnerWidget *Keys::liveChatCursor(Window::SessionController *controller) const {
@@ -4442,14 +4495,12 @@ bool Keys::handle(QObject *receiver, QEvent *event) {
 			return true;
 		}
 	}
-	if (!Enabled()) {
-		if (!ModalMx::StockModeShortcut(
-				key,
-				keyEvent->modifiers(),
-				MxShortcutInStockMode(),
-				receiver == _preeditInput)) {
-			return false;
-		}
+	if (!_inspect && key == Qt::Key_X && ModalMx::Shortcut(
+			key,
+			keyEvent->modifiers(),
+			Enabled(),
+			MxShortcutInStockMode(),
+			_preeditInput != nullptr)) {
 		const auto target = currentTarget(receiver, true);
 		if (!target.focus) {
 			return false;
@@ -4458,11 +4509,14 @@ bool Keys::handle(QObject *receiver, QEvent *event) {
 		if (event->type() == QEvent::KeyPress && !keyEvent->isAutoRepeat()) {
 			_held.insert(physical);
 			ClaimedKeys.emplace(physical, nullptr);
-			showPalette(false, target, false);
+			clearPrefix();
+			if (_activeLayer != ActiveLayer::Palette) {
+				showPalette(false, target, Enabled() && !_normal);
+			}
 		}
 		return true;
 	}
-	if (receiver == _preeditInput) {
+	if (!Enabled() || receiver == _preeditInput) {
 		return false;
 	}
 	if (handleWindowHints(static_cast<QWidget*>(receiver), keyEvent, key)) {
@@ -6022,6 +6076,32 @@ void Keys::showDescribeCommandResult(Action action, const Target &target) {
 	refreshStatusBar();
 }
 
+void Keys::activateForMx() {
+	_pendingMx.setSingleShot(true);
+	_pendingMx.start(2000);
+	QTimer::singleShot(0, this, [=] { openPendingMx(); });
+	_window->controller().activate();
+}
+
+void Keys::openPendingMx() {
+	if (!_pendingMx.isActive() || !owner()) {
+		return;
+	}
+	_pendingMx.stop();
+	if ((!Enabled() && !MxShortcutInStockMode()) || _preeditInput
+		|| _activeLayer == ActiveLayer::Palette) {
+		return;
+	}
+	if (!QApplication::focusWidget()) {
+		_window->setInnerFocus();
+	}
+	const auto target = currentTarget(QApplication::focusWidget(), true);
+	if (target.focus) {
+		clearPrefix();
+		showPalette(false, target, Enabled() && !_normal);
+	}
+}
+
 void Keys::showPalette(bool describe, const Target &target, bool fromInsert) {
 	if (!_feedbackError) {
 		_feedbackText.clear();
@@ -6079,6 +6159,9 @@ void Keys::showPalette(bool describe, const Target &target, bool fromInsert) {
 	const auto origin = target.focus;
 	const auto original = base::make_weak(current);
 	const auto guard = QPointer(this);
+	const auto previous = _activeLayer;
+	const auto under = QPointer<Ui::RpWidget>(target.overLayer ? hintRoot() : nullptr);
+	const auto fromLayer = target.overLayer;
 	const auto kind = describe
 		? ActiveLayer::DescribeCommandPicker
 		: ActiveLayer::Palette;
@@ -6092,25 +6175,25 @@ void Keys::showPalette(bool describe, const Target &target, bool fromInsert) {
 			return;
 		}
 		const auto raw = palettePtr->data();
-		const auto stack = dynamic_cast<Ui::LayerStackWidget*>(raw->parentWidget());
-		if (stack && stack->topShownLayer() == raw) {
-			guard->_window->showOrHideBoxOrLayer(
-				v::null,
-				Ui::LayerOption::KeepOther,
-				anim::type::instant);
-		} else {
-			raw->closeLayer();
+		const auto stack = QPointer(dynamic_cast<Ui::LayerStackWidget*>(raw->parentWidget()));
+		raw->closeLayer();
+		if (stack) {
+			stack->finishAnimating();
 		}
 	};
-	const auto restoreOrigin = [guard, revision, origin, original, fromInsert] {
+	const auto sameLayer = [guard, under] {
+		return under
+			? guard->hintRoot() == under
+			: !guard->_window->controller().isLayerShown();
+	};
+	const auto restoreOrigin = [guard, revision, origin, original, fromInsert, sameLayer] {
 		if (!guard) {
 			return;
 		}
 		const auto live = guard->owner();
 		if (live && live == original.get() && revision == guard->_revision
 			&& origin && origin->isVisible() && origin->isEnabled()
-			&& (fromInsert || !Enabled())
-			&& !guard->_window->controller().isLayerShown()) {
+			&& sameLayer()) {
 			if (fromInsert && Enabled()) {
 				guard->_normal = false;
 			}
@@ -6128,14 +6211,12 @@ void Keys::showPalette(bool describe, const Target &target, bool fromInsert) {
 		.describeMode = describe,
 		.items = std::move(items),
 		.history = MxHistory(),
-		.onPick = [guard, handled, closePalettePosted, describe, revision, origin, original](
-				int actionId,
-				QString query) {
+		.onPick = [=](int actionId, QString query) {
 			*handled = true;
 			if (!guard) {
 				return;
 			}
-			guard->_activeLayer = ActiveLayer::None;
+			guard->_activeLayer = previous;
 			const auto action = Action(actionId);
 			// Defer layer destruction until after the input/mouse/event-filter handler unwinds.
 			QTimer::singleShot(0, guard.data(), [=] {
@@ -6148,17 +6229,22 @@ void Keys::showPalette(bool describe, const Target &target, bool fromInsert) {
 				}
 				const auto live = guard->owner();
 				if (!live || live != original.get() || revision != guard->_revision
-					|| !origin || !origin->isVisible() || !origin->isEnabled()
-					|| guard->_window->controller().isLayerShown()) {
+					|| !sameLayer()) {
 					guard->refreshStatusBar();
 					return;
 				}
-				origin->setFocus(Qt::OtherFocusReason);
-				if (!guard || !origin || guard->owner() != original.get()
+				const auto focus = (fromLayer && !under)
+					? QPointer(QApplication::focusWidget())
+					: origin;
+				if (!focus || !focus->isVisible() || !focus->isEnabled()) {
+					return;
+				}
+				focus->setFocus(Qt::OtherFocusReason);
+				if (!guard || !focus || guard->owner() != original.get()
 					|| revision != guard->_revision) {
 					return;
 				}
-				const auto restored = guard->currentTarget(origin, !Enabled());
+				const auto restored = guard->currentTarget(focus, true);
 				if (restored.focus && (describe || CommandAvailable(action, restored))) {
 					MxHistory().record(QString::fromLatin1(FindCommand(action).id), query);
 					SaveMxHistory();
@@ -6173,12 +6259,12 @@ void Keys::showPalette(bool describe, const Target &target, bool fromInsert) {
 				}
 			});
 		},
-		.onCancel = [guard, handled, closePalettePosted, restoreOrigin] {
+		.onCancel = [guard, handled, closePalettePosted, restoreOrigin, previous] {
 			*handled = true;
 			if (!guard) {
 				return;
 			}
-			guard->_activeLayer = ActiveLayer::None;
+			guard->_activeLayer = previous;
 			// Defer layer destruction until after the key/event-filter handler unwinds.
 			QTimer::singleShot(0, guard.data(), [guard, closePalettePosted, restoreOrigin] {
 				if (!guard) {
@@ -6190,10 +6276,10 @@ void Keys::showPalette(bool describe, const Target &target, bool fromInsert) {
 		},
 	});
 	*palettePtr = layer.get();
-	layer->lifetime().add([guard, kind, handled, restoreOrigin] {
+	layer->lifetime().add([guard, kind, handled, restoreOrigin, previous] {
 		if (!guard) return;
 		if (guard->_activeLayer == kind) {
-			guard->_activeLayer = ActiveLayer::None;
+			guard->_activeLayer = previous;
 			if (!*handled) {
 				QTimer::singleShot(0, guard.data(), restoreOrigin);
 				return;
@@ -6259,7 +6345,42 @@ void Keys::closeKeyLayers() {
 	}
 }
 
-bool HandleCallKeys(QWidget *receiver, QEvent *event) {
+struct MxViewer {
+	QPointer<QWidget> window;
+	Fn<Window::SessionController*()> owner;
+	Fn<void()> minimize;
+};
+
+MxViewer Viewer;
+
+Window::Controller *MxWindow(QWidget *source) {
+	for (auto widget = source; widget; widget = widget->parentWidget()) {
+		if (const auto window = dynamic_cast<MainWindow*>(widget)) {
+			return &window->controller();
+		}
+	}
+	auto &app = Core::App();
+	const auto active = QApplication::activeWindow();
+	if (Viewer.window && Viewer.window == active) {
+		if (const auto owner = Viewer.owner()) {
+			return &owner->window();
+		}
+	} else if (app.calls().hasActivePanel()) {
+		for (const auto window : app.windowStack()) {
+			if (const auto session = window->maybeSession()
+				; session && app.calls().hasActivePanel(session)) {
+				return window;
+			}
+		}
+	} else if (active) {
+		if (const auto window = app.findWindow(active)) {
+			return window;
+		}
+	}
+	return app.activePrimaryWindow();
+}
+
+bool HandleForeignKeys(QWidget *receiver, QEvent *event) {
 	static auto preedit = QPointer<QWidget>();
 	const auto window = receiver->window();
 	if (event->type() == QEvent::InputMethod) {
@@ -6275,14 +6396,43 @@ bool HandleCallKeys(QWidget *receiver, QEvent *event) {
 		}
 		return false;
 	}
-	if (!Enabled() || (event->type() != QEvent::ShortcutOverride
-		&& event->type() != QEvent::KeyPress) || CallSnapshot::Locked()) {
+	if (event->type() != QEvent::ShortcutOverride && event->type() != QEvent::KeyPress) {
+		return false;
+	}
+	const auto key = static_cast<QKeyEvent*>(event);
+	if (key->modifiers() == Qt::AltModifier && ModalMx::Shortcut(
+			ModalKey(*key),
+			key->modifiers(),
+			Enabled(),
+			MxShortcutInStockMode(),
+			preedit && preedit->window() == window)) {
+		const auto target = MxWindow(window);
+		if (!target || !UnlockedSession(*target)) {
+			return false;
+		}
+		event->accept();
+		if (event->type() == QEvent::KeyPress && !key->isAutoRepeat()) {
+			const auto original = base::make_weak(target->sessionController());
+			while (const auto popup = QApplication::activePopupWidget()) {
+				if (!popup->close() || popup == QApplication::activePopupWidget()) {
+					return true;
+				}
+			}
+			if (Viewer.window && Viewer.window == QApplication::activeWindow()) {
+				Viewer.minimize();
+			}
+			if (original && UnlockedSession(original->window()) == original.get()) {
+				EnsureKeys(original->window().widget())->activateForMx();
+			}
+		}
+		return true;
+	}
+	if (!Enabled() || CallSnapshot::Locked()) {
 		return false;
 	}
 	const auto acceptsText = [](QWidget *widget) {
 		return widget && widget->testAttribute(Qt::WA_InputMethodEnabled);
 	};
-	const auto key = static_cast<QKeyEvent*>(event);
 	if (!CallSnapshot::TakesCallKey(
 			window == QApplication::activeWindow(),
 			Core::App().calls().hasActivePanel(),
@@ -6310,14 +6460,31 @@ bool HandleCallKeys(QWidget *receiver, QEvent *event) {
 
 } // namespace
 
+void TrackMxViewer(
+		not_null<QWidget*> window,
+		Fn<Window::SessionController*()> owner,
+		Fn<void()> minimize) {
+	Viewer = { window.get(), std::move(owner), std::move(minimize) };
+}
+
 bool HandleModalKeys(QObject *receiver, QEvent *event) {
 	if (!receiver->isWidgetType()) {
-		return false;
+		if (event->type() != QEvent::ShortcutOverride) {
+			return false;
+		}
+		const auto focus = QApplication::focusWidget();
+		const auto key = static_cast<QKeyEvent*>(event);
+		if (!focus || receiver != focus->window()->windowHandle()
+			|| key->modifiers() != Qt::AltModifier || ModalKey(*key) != Qt::Key_X) {
+			return false;
+		}
+		receiver = focus;
 	}
 	const auto widget = static_cast<QWidget*>(receiver);
 	const auto window = dynamic_cast<MainWindow*>(widget->window());
-	if (!window) {
-		return HandleCallKeys(widget, event);
+	if (!window || (QApplication::activePopupWidget()
+		&& (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress))) {
+		return HandleForeignKeys(widget, event);
 	}
 	if (const auto existing = FindKeys(window)) {
 		return existing->handle(receiver, event);

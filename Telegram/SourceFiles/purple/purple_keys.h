@@ -1,5 +1,6 @@
 #pragma once
 
+#include "base/basic_types.h"
 #include "purple/purple_notice_state.h"
 
 #include <QtCore/QRect>
@@ -39,6 +40,10 @@ void ToggleZenChatList(not_null<Window::SessionController*> controller);
 struct MusicShortcutHints;
 [[nodiscard]] MusicShortcutHints MusicEffectiveShortcuts();
 
+void TrackMxViewer(
+	not_null<QWidget*> window,
+	Fn<Window::SessionController*()> owner,
+	Fn<void()> minimize);
 [[nodiscard]] bool HandleModalKeys(QObject *receiver, QEvent *event);
 [[nodiscard]] bool HandleModalWindowHints(QWidget *receiver, QEvent *event);
 [[nodiscard]] int ModalPhysicalKey(const QKeyEvent &event);

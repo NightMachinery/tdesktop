@@ -925,6 +925,7 @@ docs/purple/upstream_hooks.md.
 "lng_purple_keys_peek_picker_hint" = "h/l · j/k move   1–8 jump   RET start   x end   Esc/C-[/q close";
 "lng_purple_keys_work_mode_picker_hint" = "j/k move   1–9 jump   RET apply   Esc close";
 "lng_purple_keys_needs_normal" = "Requires Normal mode";
+"lng_purple_keys_close_dialog" = "Close the dialog first";
 "lng_purple_keys_normal" = "Normal mode";
 "lng_purple_keys_insert" = "Insert mode";
 "lng_purple_keys_backgrounds" = "Toggle chat backgrounds";

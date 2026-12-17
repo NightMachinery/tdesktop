@@ -266,7 +266,7 @@ ordered(help_fn, ".contextTag = mapContextTag(b.sourceMap)",
         ".contextTag = ctx", "requireAvailable && !Available(b.action, target)", "onTabChanged")
 
 # Security & focus gates.
-gate = between(keys, "Window::SessionController *Keys::owner()", "bool Keys::chromeVisible")
+gate = between(keys, "Window::SessionController *UnlockedSession(", "bool Keys::chromeVisible")
 for protected in ("passcodeLocked()", "screenIsLocked()", "window.locked()",
                   "PrivacyScreenActiveAny()", "PeekCountdownPending()", "activePopupWidget()",
                   "activeModalWidget()", "account.loggingOut()", "account.maybeSession()"):
@@ -287,10 +287,11 @@ routing = between(keys, "bool Keys::handle", "void Keys::showWhichKey")
 ordered(routing, "ModalKey(*keyEvent)", "PhysicalIdentity(*keyEvent)", "QEvent::KeyRelease",
         "_motion.release(physical)", "ClaimedKeys.erase(physical)",
         "if (keyEvent->isAutoRepeat())", "ClaimedKeys.find(physical)",
-        "_held.contains(physical)", "repeat(*keyEvent, receiver)", "if (!Enabled())",
-        "StockModeShortcut", "MxShortcutInStockMode()", "receiver == _preeditInput",
+        "_held.contains(physical)", "repeat(*keyEvent, receiver)", "!_inspect",
+        "ModalMx::Shortcut", "Enabled()", "MxShortcutInStockMode()", "_preeditInput != nullptr",
         "currentTarget(receiver, true)", "event->accept()", "QEvent::KeyPress",
-        "!keyEvent->isAutoRepeat()", "showPalette(false, target, false)",
+        "!keyEvent->isAutoRepeat()", "clearPrefix()", "_activeLayer != ActiveLayer::Palette",
+        "showPalette(false, target, Enabled() && !_normal)", "if (!Enabled() || receiver == _preeditInput)",
         "const auto target = currentTarget(receiver)", "if (!target.focus)",
         "QEvent::ShortcutOverride", "event->accept()", "return true;",
         "keyEvent->isAutoRepeat()", "_held.insert(physical)",
@@ -347,21 +348,30 @@ assert set(armed) == {
 palette = between(keys, "void Keys::showPalette", "} // namespace")
 ordered(palette, "revision = _revision", "base::make_weak(current)",
         "guard = QPointer(this)", "closePalettePosted",
-        "stack->topShownLayer() == raw", "anim::type::instant",
+        "raw->closeLayer()", "stack->finishAnimating()", "guard->hintRoot() == under",
         "ModalUi::CreateCommandPaletteLayer",
         "if (!guard)", "QTimer::singleShot(0, guard.data()",
         "revision != guard->_revision", "closePalettePosted();",
-        "live != original.get()", "revision != guard->_revision", "origin->setFocus",
-        "guard->owner() != original.get()", "guard->currentTarget(origin, !Enabled())",
+        "live != original.get()", "revision != guard->_revision", "!sameLayer()", "focus->setFocus",
+        "guard->owner() != original.get()", "guard->currentTarget(focus, true)",
         "CommandAvailable(action, restored)", "MxHistory().record", "guard->dispatch(action, restored",
         "onCancel = [guard,")
 
 target_gate = between(keys, "Target Keys::currentTarget", "QWidget *Keys::windowFocusWidget")
 ordered(target_gate, "QApplication::focusWidget()", "owner()", "focus->isVisible()",
         "focus->isEnabled()", "focus->window() == _window", "receiver == focus",
-        "isLayerShown()", "FindTarget(current, focus, allowUnmapped)")
-ordered(keys, "Target FindTarget(", "history->allowsPurpleKeys(focus)", ": Target();",
-        "return allowUnmapped ? Target")
+        "isLayerShown()", "FindTarget(current, focus)", "!target.focus && allowUnmapped",
+        ".focus = focus, .controller = current", "FindChatMusicKeyTarget",
+        ".musicDialog = dialog", "allowUnmapped", ".overLayer = true")
+assert "allowUnmapped" not in between(keys, "Target FindTarget(", "bool HasPlaybackInSession")
+ordered(keys, "bool NeedsMainView", "!target.overLayer", "Action::DescribeCommand",
+        "Action::WindowHint", "Action::TogglePlayback", "default:", "return true;")
+ordered(keys, "QString CommandUnavailableReason", "NeedsMainView(command.action, target)",
+        "lng_purple_keys_close_dialog", "bool CommandAvailable", "!NeedsMainView(action, target)")
+assert "showOrHideBoxOrLayer" not in between(palette, "const auto closePalettePosted", "const auto sameLayer")
+ordered(customize, "FilterCustomizeSettingsInput", "owns(target)", "QEvent::InputMethod",
+        "return std::nullopt", "Qt::AltModifier", "ModalPhysicalKey(*key) == Qt::Key_X",
+        "return std::nullopt", "HandleModalWindowHints")
 ordered(keys, "void SetEnabled(bool enabled)", "writePref<bool>(kEnabledPref", "EnabledChanges.fire_copy")
 mode_change = between(keys, "EnabledChanges.events() | rpl::on_next", "KeymapChanges.events() | rpl::on_next")
 ordered(mode_change, "++_revision", "_held.clear()", "enterNormal(true)", "closeKeyLayers()",
@@ -611,12 +621,27 @@ bound("CallSnapshotSave", "s", dict(map_sections)["call"])
 bound("CallSnapshotCopy", "y", dict(map_sections)["call"])
 bound("CallSnapshotSave", "SPC c s")
 bound("CallSnapshotCopy", "SPC c y")
-call_keys = between(keys, "bool HandleCallKeys", "bool HandleModalKeys")
+ordered(read("media/view/media_view_overlay_widget.cpp"), "Purple::TrackMxViewer(",
+        "_window", "findWindow(false)", "minimize()")
+ordered(keys, "Window::Controller *MxWindow", "parentWidget()", "dynamic_cast<MainWindow*>",
+        "Viewer.owner()", "hasActivePanel(session)", "app.activePrimaryWindow()")
+ordered(keys, "void Keys::activateForMx", "_pendingMx.start", "openPendingMx()",
+        "_window->controller().activate()", "void Keys::openPendingMx", "!owner()",
+        "_pendingMx.stop()", "MxShortcutInStockMode()", "_preeditInput",
+        "currentTarget(QApplication::focusWidget(), true)", "showPalette(false")
+ordered(keys, "void Keys::", "QEvent::WindowActivate", "_pendingMx.isActive()", "openPendingMx()")
+call_keys = between(keys, "bool HandleForeignKeys", "bool HandleModalKeys")
+ordered(call_keys, "preeditString()", "QEvent::ShortcutOverride", "ModalMx::Shortcut(",
+        "MxShortcutInStockMode()", "preedit &&", "MxWindow(window)", "!UnlockedSession(*target)",
+        "event->accept()", "!key->isAutoRepeat()", "popup->close()", "Viewer.minimize()",
+        "UnlockedSession(original->window())", "activateForMx()", "CallSnapshot::Locked()")
 ordered(call_keys, "preeditString()", "CallSnapshot::Locked()",
         "TakesCallKey(", "hasActivePanel()", "focusWidget()", "activePopupWidget()",
         "isAutoRepeat()", "ModalPhysicalKey(*key)", "MapKind::Call",
         "event->accept()", "CallSnapshot::Run(")
-ordered(keys, "bool HandleModalKeys", "return HandleCallKeys(widget, event);")
+ordered(keys, "bool HandleModalKeys", "!receiver->isWidgetType()", "QEvent::ShortcutOverride",
+        "receiver != focus->window()->windowHandle()", "Qt::AltModifier", "Qt::Key_X",
+        "receiver = focus", "activePopupWidget()", "return HandleForeignKeys(widget, event);")
 capture = read("purple/purple_call_snapshot.cpp")
 ordered(capture, "void Feedback(", "Locked() || quiet || SharingScreen() || !parent",
         ".historyOnly = true", "return;", "Ui::Toast::Show(")

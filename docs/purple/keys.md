@@ -232,12 +232,25 @@ palette and restores focus. `F6` switches between M-x search and results
 while keeping the query.
 Keypad Enter runs or describes the highlighted command, just like Return.
 
-With modal keyboard shortcuts off, **Option+X** on macOS (**Alt+X** elsewhere)
-still opens M-x in an active, unlocked account window. The palette includes
-`:keys-help`, `:cheatsheet`, `:command-describe`, and
-`:toggle-privacy-screen`. Commands that rely on Normal mode show their
-requirement in the results. The shortcut yields to IME composition, popups,
-and dialogs, and is unavailable under the passcode or privacy screen.
+**Option+X** on macOS (**Alt+X** elsewhere) opens M-x throughout Purple
+in Normal and Insert modes, and by default with modal shortcuts off.
+It works in separate chat windows, search and dialog fields, Customize,
+and while emoji, autocomplete or inline results are visible. Popup menus
+dismiss first. The shortcut leaves IME composition and native modal dialogs
+alone. It requires an unlocked account and is inactive while the screen is
+locked, the privacy screen is up, or a Peek countdown is running.
+
+Over Settings or a dialog, `Esc` returns to the underlying layer and restores
+the original field when it still exists. Help, Describe Command, keymap
+reload, window hints, playback, call snapshots and the privacy screen keep
+their usual requirements. Other commands show **Close the dialog first**
+so a selection cannot discard an unfinished form. The chat music dialog
+keeps its own command set. With modal shortcuts off, commands that need
+Normal mode show that requirement in the results.
+
+From the media viewer or a call panel, M-x brings the associated account
+window forward. The viewer minimizes and calls keep running. Other windows
+use their parent account window or fall back to the active primary window.
 
 Run `:modal-input-toggle` to change **Modal keyboard shortcuts** for all windows.
 It has no default binding. Turning it off closes modal shortcut layers and
@@ -481,6 +494,8 @@ on the modal status line and cheatsheet footer.
 - `window/notifications_manager.cpp` and `media/view/media_view_overlay_widget.cpp`:
   hides notification details and blocks notification-click chat opening while the
   privacy screen is active, and closes active PiP windows when it activates.
+  The viewer also registers its originating window lookup and minimize action
+  for M-x. A fullscreen viewer would otherwise reclaim focus on activation.
 - `core/shortcuts.h`, `dialogs/dialogs_widget.*`, `history/history_widget.*`,
   `history/history_inner_widget.*`, `history/view/history_view_*`,
   `ui/boxes/calendar_box.cpp`, `window/window_main_menu.cpp`, and

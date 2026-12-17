@@ -18,12 +18,13 @@ namespace Purple::ModalMx {
 constexpr auto kRecentLimit = 7;
 constexpr auto kInputHistoryLimit = 100;
 
-[[nodiscard]] inline bool StockModeShortcut(
+[[nodiscard]] inline bool Shortcut(
 		int resolvedKey,
 		Qt::KeyboardModifiers modifiers,
-		bool enabled,
+		bool modal,
+		bool stockShortcut,
 		bool composing) {
-	return enabled && !composing
+	return (modal || stockShortcut) && !composing
 		&& modifiers == Qt::AltModifier && resolvedKey == Qt::Key_X;
 }
 

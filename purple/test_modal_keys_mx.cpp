@@ -25,23 +25,24 @@ void Expect(bool ok, const char *msg) {
 int main() {
 	using namespace Purple::ModalMx;
 
-	Expect(StockModeShortcut(Qt::Key_X, Qt::AltModifier, true, false),
-		"Alt/Option plus resolved X opens M-x in stock mode");
-	Expect(!StockModeShortcut(Qt::Key_X, Qt::AltModifier, false, false),
-		"the local opt-out frees Alt/Option plus X");
-	Expect(!StockModeShortcut(Qt::Key_X, Qt::AltModifier, true, true),
-		"M-x leaves an active IME composition alone");
-	for (const auto key : { Qt::Key_X, Qt::Key_J, Qt::Key_Space, Qt::Key_Comma }) {
-		Expect(!StockModeShortcut(key, Qt::NoModifier, true, false),
-			"stock mode never intercepts plain keys");
+	for (const auto modal : { false, true }) {
+		for (const auto stock : { false, true }) {
+			const auto takes = [&](int key, Qt::KeyboardModifiers mods, bool preedit = false) {
+				return Shortcut(key, mods, modal, stock, preedit);
+			};
+			Expect(takes(Qt::Key_X, Qt::AltModifier) == (modal || stock),
+				"Only stock mode respects the local M-x opt-out");
+			Expect(!takes(Qt::Key_X, Qt::AltModifier, true),
+				"Preedit takes priority over M-x in either mode");
+			Expect(!takes(Qt::Key_X, Qt::NoModifier), "Plain X is untouched");
+			Expect(!takes(Qt::Key_J, Qt::AltModifier), "Other Alt letters are untouched");
+			for (const auto modifier : {
+					Qt::ShiftModifier, Qt::ControlModifier, Qt::MetaModifier }) {
+				Expect(!takes(Qt::Key_X, Qt::AltModifier | modifier),
+					"Extra shortcut modifiers do not open M-x");
+			}
+		}
 	}
-	for (const auto modifier : {
-			Qt::ShiftModifier, Qt::ControlModifier, Qt::MetaModifier }) {
-		Expect(!StockModeShortcut(Qt::Key_X, Qt::AltModifier | modifier, true, false),
-			"extra shortcut modifiers do not open M-x");
-	}
-	Expect(!StockModeShortcut(Qt::Key_J, Qt::AltModifier, true, false),
-		"other Alt/Option letters are untouched");
 
 	const std::vector<Candidate> items = {
 		{ 0, Q("open-chat-gifs"), Q("GIFs"), Q("chat media"), Q(", g"), true },

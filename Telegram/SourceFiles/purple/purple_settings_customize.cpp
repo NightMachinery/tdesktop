@@ -2479,6 +2479,15 @@ std::optional<bool> FilterCustomizeSettingsInput(QObject *receiver, QEvent *even
 			return widget && (editor.data() == widget || editor->isAncestorOf(widget));
 		};
 		if (owns(target) || ((shortcut || QApplication::activePopupWidget()) && owns(focus))) {
+			if (type == QEvent::InputMethod) {
+				return std::nullopt;
+			}
+			if (type == QEvent::KeyPress || type == QEvent::ShortcutOverride) {
+				const auto key = static_cast<QKeyEvent*>(event);
+				if (key->modifiers() == Qt::AltModifier && ModalPhysicalKey(*key) == Qt::Key_X) {
+					return std::nullopt;
+				}
+			}
 			if (HandleModalWindowHints(target, event)) {
 				return true;
 			}
