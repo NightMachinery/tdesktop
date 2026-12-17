@@ -36,6 +36,7 @@
 #include "purple/purple_music_bookmark.h"
 #include "purple/purple_music_diagnostics.h"
 #include "purple/purple_music_index_service.h"
+#include "purple/purple_music_scanner.h"
 #include "purple/purple_music_now_playing.h"
 #include "purple/purple_music_widgets.h"
 #include "purple/purple_music_source_roster.h"
@@ -92,19 +93,9 @@ namespace Purple {
 namespace {
 
 constexpr auto kHideChatsPref = "purple.music.show-chats";
-constexpr auto kScanRetryPref = "purple.music.scan-retry";
 constexpr auto kSearchPageSize = 100;
 constexpr auto kRefreshDelay = crl::time(180);
 constexpr auto kListSeekSeconds = 5;
-constexpr auto kConnectionPollDelay = crl::time(1500);
-
-bool IsOfflineState(const Main::Session &session) {
-	const auto state = session.account().mtp().dcstate();
-	return state == MTP::ConnectingState
-		|| state == MTP::DisconnectedState
-		|| state < 0;
-}
-
 rpl::event_stream<Main::Session*> MusicFolderChanges;
 rpl::event_stream<bool> MusicHideChatsChanges;
 
@@ -131,34 +122,6 @@ bool MusicWindowCurrent(not_null<Window::SessionController*> controller) {
 		&& !session.account().loggingOut()
 		&& session.account().maybeSession() == &session
 		&& controller->window().sessionController() == controller;
-}
-
-struct Scan {
-	MusicSourceCursor saved;
-	qint64 offset = 0;
-	qint64 newest = 0;
-	bool head = false;
-};
-
-struct ScanSchedule {
-	MusicScanPacer pacer;
-	QPointer<QWidget> owner;
-	quint64 retryPeer = 0;
-};
-
-std::shared_ptr<ScanSchedule> ScanScheduleFor(Main::Session &session) {
-	static auto schedules = std::map<Main::Session*, std::shared_ptr<ScanSchedule>>();
-	if (const auto i = schedules.find(&session); i != schedules.end()) {
-		return i->second;
-	}
-	auto result = std::make_shared<ScanSchedule>();
-	const auto saved = session.local().readPref<QString>(kScanRetryPref);
-	const auto until = saved.section(u' ', 0, 0).toLongLong();
-	result->pacer.restore(crl::now(), until - QDateTime::currentMSecsSinceEpoch());
-	result->retryPeer = saved.section(u' ', 1, 1).toULongLong();
-	schedules.emplace(&session, result);
-	session.lifetime().add([key = &session] { schedules.erase(key); });
-	return result;
 }
 
 class MusicSection final : public Window::SectionWidget {
@@ -194,16 +157,12 @@ private:
 	[[nodiscard]] bool rosterCurrent() const;
 	void reset(bool keepRows = false);
 	void refresh(bool force = false);
-	void scan();
-	void advance(Scan scan, const MTPmessages_Messages &result);
-	void addBackfill(MusicSourceCursor cursor);
+	void syncScan();
 	void read(CatalogRead mode);
 	void render();
 	void updateListHeight();
 	void setStatus(const QString &text);
 	void updateStatus();
-	void pollConnection();
-	void requestMissingDialogs();
 	void showMenu(not_null<Ui::IconButton*> button, std::optional<QString> playlistShortcut);
 	void toggleTrack(quint64 documentId);
 	void markTracks(std::vector<uint64_t> ids);
@@ -227,18 +186,12 @@ private:
 	Ui::RpWidget *_playChosen = nullptr;
 	QPointer<PlaylistSongList> _list;
 	base::unique_qptr<Ui::PopupMenu> _menu;
-	std::shared_ptr<ScanSchedule> _schedule;
-	MTP::Sender _api;
-	base::Timer _refreshTimer;
+	uint64_t _scanRoute = 0;
+	Ui::RpWidget *_progress = nullptr;
 	base::Timer _readTimer;
-	base::Timer _connectionTimer;
-	base::Timer _scanTimer;
-	mtpRequestId _request = 0;
 	FilterId _folder = 0;
-	QString _folderName;
 	std::optional<MusicIndexScope> _scope;
 	std::vector<quint64> _peers;
-	std::deque<Scan> _pending;
 	std::vector<MusicIndexEntry> _rows;
 	std::vector<MusicIndexEntry> _selection;
 	rpl::variable<int> _selectionCount = 0;
@@ -258,29 +211,8 @@ private:
 	bool _tail = false;
 	bool _reading = false;
 	bool _snapshotHeld = false;
-	bool _scanIncomplete = false;
-	bool _configuring = false;
 	bool _savingSelection = false;
-	bool _waitingMainDialogs = false;
-	bool _waitingArchiveDialogs = false;
-	bool _waitingForScanner = false;
-	bool _savingPage = false;
-	bool _offline = false;
-	int _loadedMainDialogs = 0;
-	int _loadedArchiveDialogs = 0;
-	int _dialogStallTicks = 0;
-	int _chatsToScan = 0;
-	std::set<quint64> _completedPeers;
-	std::set<quint64> _failedPeers;
-	int _serverSearchErrors = 0;
-	QString _lastServerError;
-	int _localWriteErrors = 0;
 	QString _indexError;
-	int _messagesInspected = 0;
-	int _tracksIndexedInScan = 0;
-	int _skippedProtected = 0;
-	int _skippedUnsupported = 0;
-	int _skippedInvalid = 0;
 	qint64 _totalIndexedTracks = 0;
 	QString _transientNotice;
 
@@ -312,15 +244,26 @@ MusicSection::MusicSection(
 	_content,
 	object_ptr<Ui::FlatLabel>(_content, QString(), st::boxLabel),
 	st::purpleMusicStatusMargin)))
-, _schedule(ScanScheduleFor(session()))
-, _api(&session().mtp())
-, _refreshTimer([=] { refresh(); })
 , _readTimer([=] {
 	read(_search->getLastText().trimmed() == _displayedSearch
 		? CatalogRead::Scan : CatalogRead::Reload);
-})
-, _connectionTimer([=] { pollConnection(); })
-, _scanTimer([=] { scan(); }) {
+}) {
+	_progress = Ui::CreateChild<Ui::RpWidget>(_content);
+	_progress->setAttribute(Qt::WA_TransparentForMouseEvents);
+	_progress->paintRequest() | rpl::on_next([=] {
+		const auto &s = MusicScan(session()).diagnostics;
+		auto p = Painter(_progress);
+		p.fillRect(_progress->rect(), st::windowBgOver);
+		const auto w = _progress->width();
+		const auto span = std::clamp(
+			int(w * (s.chatsScanned + s.chatsFailed + 1.) / (s.chatsToScan + 1)),
+			0, w);
+		p.fillRect(style::rtlrect(0, 0, span, _progress->height(), w), st::windowActiveTextFg);
+	}, lifetime());
+	_search->geometryValue() | rpl::on_next([=](QRect rect) {
+		_progress->setGeometry(rect.x(), rect.bottom() + st::lineWidth,
+			rect.width(), 2 * st::lineWidth);
+	}, lifetime());
 	setFocusPolicy(Qt::StrongFocus);
 	const auto keys = MusicEffectiveShortcuts();
 	_content->insert(0, MakeMusicHeader(
@@ -444,17 +387,11 @@ MusicSection::MusicSection(
 		AcceptMusicFilter(controller->window().widget());
 		_list->focusSelected();
 	}, lifetime());
-	const auto &data = session().data();
-	data.chatsFilters().changed()
-		| rpl::on_next([=] { _refreshTimer.callOnce(kRefreshDelay); }, lifetime());
-	data.chatsListChanges() | rpl::on_next([=](auto) {
-		_refreshTimer.callOnce(kRefreshDelay);
-	}, lifetime());
-	data.chatsListLoadedEvents() | rpl::on_next([=](auto) {
-		_refreshTimer.callOnce(kRefreshDelay);
-	}, lifetime());
-	MusicFolderChanges.events() | rpl::on_next([=](Main::Session *session) {
-		if (session == &this->session()) refresh();
+	MusicScanChanges(session()) | rpl::on_next([=](bool page) {
+		syncScan();
+		if (page && _scope && !_snapshotHeld && !_readTimer.isActive()) {
+			_readTimer.callOnce(kRefreshDelay);
+		}
 	}, lifetime());
 	MusicIndexArrivals(&session()) | rpl::on_next([=] {
 		if (_scope && !_snapshotHeld && !_readTimer.isActive()) {
@@ -473,12 +410,8 @@ MusicSection::MusicSection(
 	player->stops(AudioMsgId::Type::Song) | rpl::on_next([=] {
 		updatePlayback();
 	}, lifetime());
-	Core::App().passcodeLockChanges() | rpl::on_next([=](bool locked) {
-		if (locked) reset();
-		else refresh(true);
-	}, lifetime());
-	session().data().chatsFilters().load();
 	refresh();
+	syncScan();
 }
 
 bool MusicSection::showInternal(
@@ -632,45 +565,20 @@ void MusicSection::reset(bool keepRows) {
 	++_route;
 	++_query;
 	_readTimer.cancel();
-	_connectionTimer.cancel();
-	_scanTimer.cancel();
-	_waitingForScanner = false;
-	_savingPage = false;
-	if (_schedule->owner == this) _schedule->owner.clear();
 	_scope.reset();
 	_resolver.reset();
 	_loadingDocument = 0;
 	updatePlayback();
 	_bookmarkResolver.reset();
 	_actionResolver.reset();
-	_pending.clear();
 	_savingSelection = false;
 	_cursor.reset();
 	_reading = false;
 	_snapshotHeld = false;
 	_moreAvailable = false;
 	_tail = false;
-	_scanIncomplete = false;
-	_configuring = false;
-	_waitingMainDialogs = false;
-	_waitingArchiveDialogs = false;
-	_loadedMainDialogs = 0;
-	_loadedArchiveDialogs = 0;
-	_dialogStallTicks = 0;
-	_chatsToScan = 0;
-	_completedPeers.clear();
-	_failedPeers.clear();
-	_serverSearchErrors = 0;
-	_lastServerError.clear();
-	_localWriteErrors = 0;
 	_indexError.clear();
-	_messagesInspected = 0;
-	_tracksIndexedInScan = 0;
-	_skippedProtected = 0;
-	_skippedUnsupported = 0;
-	_skippedInvalid = 0;
 	_transientNotice.clear();
-	if (_request) _api.request(base::take(_request)).cancel();
 	if (keepRows) {
 		_more->hide(anim::type::instant);
 	} else {
@@ -683,306 +591,24 @@ void MusicSection::reset(bool keepRows) {
 }
 
 void MusicSection::refresh(bool force) {
-	if (!current()) {
-		reset();
-		return;
-	}
-	_offline = IsOfflineState(session());
-	auto &data = session().data();
-	auto &filters = data.chatsFilters();
-	const auto selected = folder();
-	const auto &list = filters.list();
-	const auto filter = std::ranges::find(list, selected, &Data::ChatFilter::id);
-	if (!filters.loaded() || selected <= 0
-		|| Data::IsPurpleView(selected) || filter == list.end()) {
-		reset();
-		_folder = 0;
-		_folderName.clear();
-		_peers.clear();
-		updateStatus();
-		return;
-	}
-	_folderName = filter->titleText().text;
-	auto roster = InspectMusicSourceRoster(data, *filter);
-	if (!roster.ready) {
-		reset();
-		_folder = selected;
-		_peers.clear();
-		_waitingMainDialogs = roster.waitingMainDialogs;
-		_waitingArchiveDialogs = roster.waitingArchiveDialogs;
-		_loadedMainDialogs = roster.loadedMainDialogs;
-		_loadedArchiveDialogs = roster.loadedArchiveDialogs;
-		updateStatus();
-		requestMissingDialogs();
-		return;
-	}
-	const auto sameSource = _folder == selected && _peers == roster.peers
-		&& !_waitingMainDialogs && !_waitingArchiveDialogs;
-	if (sameSource && (_configuring || _savingSelection || (!force && _scope))) {
-		updateStatus();
-		return;
-	}
-	reset(sameSource);
-	_folder = selected;
-	_peers = roster.peers;
-	_configuring = true;
-	updateStatus();
-	const auto route = _route;
-	ConfigureMusicIndex(&session(), selected, std::move(roster.peers),
-		crl::guard(this, [=](MusicIndexConfigureResult result) {
-			if (!current() || _route != route || folder() != selected) return;
-			_configuring = false;
-			if (!result.roster) {
-				_indexError = result.error.isEmpty()
-					? u"could not open local index"_q
-					: result.error;
-				updateStatus();
-				return;
-			}
-			_indexError.clear();
-			_scope = result.roster->scope;
-			read(CatalogRead::Reload);
-			if (_schedule->owner && _schedule->owner != this) {
-				_waitingForScanner = true;
-				updateStatus();
-				return;
-			}
-			_schedule->owner = this;
-			auto queuedPeers = std::set<quint64>();
-			for (const auto &cursor : result.roster->sources) {
-				if (!inRoster(cursor.peer)) continue;
-				if (cursor.latest) {
-					_pending.push_back({
-						.saved = cursor,
-						.offset = cursor.headBefore.value_or(0),
-						.newest = cursor.headNewest.value_or(0),
-						.head = true,
-					});
-					queuedPeers.insert(cursor.peer);
-				} else if (!cursor.complete) {
-					addBackfill(cursor);
-					queuedPeers.insert(cursor.peer);
-				}
-			}
-			_chatsToScan = int(queuedPeers.size());
-			const auto retry = std::ranges::find_if(_pending, [&](const Scan &scan) {
-				return scan.saved.peer == _schedule->retryPeer;
-			});
-			if (retry != _pending.end()) {
-				std::rotate(_pending.begin(), retry, std::next(retry));
-			}
-			scan();
-		}));
+	if (current() && !_savingSelection) RefreshMusicScan(session(), force);
 }
 
-void MusicSection::addBackfill(MusicSourceCursor cursor) {
-	if (!cursor.complete) {
-		_pending.push_back({ .saved = cursor, .offset = cursor.before.value_or(0) });
+void MusicSection::syncScan() {
+	const auto &state = MusicScan(session());
+	if (_scanRoute != state.route) {
+		_scanRoute = state.route;
+		const auto keep = current() && _folder == state.folder && _peers == state.peers;
+		_folder = state.folder;
+		_peers = state.peers;
+		reset(keep);
 	}
-}
-
-void MusicSection::scan() {
-	if (!current() || !_scope || _request || _savingPage
-		|| _schedule->owner != this) {
-		return;
-	}
-	if (!rosterCurrent()) {
-		refresh();
-		return;
-	}
-	while (!_pending.empty() && !inRoster(_pending.front().saved.peer)) {
-		_pending.pop_front();
-	}
-	_offline = IsOfflineState(session());
-	if (_pending.empty()) {
-		_schedule->owner.clear();
-		updateStatus();
-		return;
-	}
-	if (_offline) {
-		updateStatus();
-		return;
-	}
-	const auto now = crl::now();
-	if (const auto delay = _schedule->pacer.delay(now)) {
-		_scanTimer.callOnce(std::min(delay, qint64(60000)));
-		updateStatus();
-		return;
-	}
-	_schedule->pacer.sent(now);
-	const auto next = _pending.front();
-	_pending.pop_front();
-	const auto peer = session().data().peer(PeerId(uint64(next.saved.peer)));
-	const auto route = _route;
-	_request = _api.request(MTPmessages_Search(
-		MTP_flags(0),
-		peer->input(),
-		MTP_string(),
-		MTP_inputPeerEmpty(),
-		MTPInputPeer(),
-		MTPVector<MTPReaction>(),
-		MTP_int(0),
-		MTP_inputMessagesFilterMusic(),
-		MTP_int(0),
-		MTP_int(0),
-		MTP_int(next.offset),
-		MTP_int(0),
-		MTP_int(kSearchPageSize),
-		MTP_int(0),
-		MTP_int(next.head ? next.saved.latest.value_or(0) : 0),
-		MTP_long(0)
-	)).done([=](const MTPmessages_Messages &result) {
-		if (_route != route) return;
-		_request = 0;
-		_offline = IsOfflineState(session());
-		_schedule->pacer.succeeded();
-		if (rosterCurrent() && inRoster(next.saved.peer)) {
-			advance(next, result);
-		} else {
-			refresh();
-		}
-	}).fail([=](const MTP::Error &error) {
-		if (_route != route) return;
-		_request = 0;
-		_offline = IsOfflineState(session());
-		if (const auto delay = _schedule->pacer.retry(
-				crl::now(), error.code(), error.type())) {
-			_pending.push_front(next);
-			_schedule->retryPeer = next.saved.peer;
-			const auto until = QDateTime::currentMSecsSinceEpoch() + delay;
-			session().local().writePref<QString>(kScanRetryPref,
-				QString::number(until) + u' ' + QString::number(next.saved.peer));
-			scan();
-			return;
-		}
-		_scanIncomplete = true;
-		_failedPeers.insert(next.saved.peer);
-		++_serverSearchErrors;
-		if (!error.type().isEmpty()) {
-			_lastServerError = error.type();
-		}
-		if (next.head) addBackfill(next.saved);
-		scan();
-	}).handleAllErrors().send();
-	updateStatus();
-}
-
-void MusicSection::advance(Scan next, const MTPmessages_Messages &result) {
-	const auto route = _route;
-	auto &data = session().data();
-	const auto peer = PeerId(uint64(next.saved.peer));
-	auto rows = std::vector<MusicIndexEntry>();
-	auto oldest = qint64(0);
-	auto anyMessages = false;
-	auto boundary = false;
-	const auto floor = next.head ? next.saved.latest.value_or(0) : 0;
-	result.match([&](const MTPDmessages_messagesNotModified &) {
-		anyMessages = true;
-	}, [&](const auto &page) {
-		data.processUsers(page.vusers());
-		data.processChats(page.vchats());
-		data.processMessages(page.vmessages().v, NewMessageType::Existing);
-		anyMessages = !page.vmessages().v.empty();
-		for (const auto &message : page.vmessages().v) {
-			const auto id = IdFromMessage(message);
-			if (PeerFromMessage(message) != peer || !id) continue;
-			if (id.bare <= floor) {
-				boundary = true;
-				continue;
-			}
-			if (next.offset && id.bare >= next.offset) continue;
-			if (!oldest || id.bare < oldest) oldest = id.bare;
-			next.newest = std::max(next.newest, qint64(id.bare));
-			if (const auto item = data.message(FullMsgId(peer, id))) {
-				++_messagesInspected;
-				auto inspected = InspectMusicIndexEntry(item);
-				if (inspected.entry) {
-					rows.push_back(std::move(*inspected.entry));
-				} else {
-					switch (inspected.skip) {
-					case MusicSkipReason::ProtectedContent:
-						++_skippedProtected;
-						break;
-					case MusicSkipReason::InvalidMetadata:
-						++_skippedInvalid;
-						break;
-					default:
-						++_skippedUnsupported;
-						break;
-					}
-				}
-			}
-		}
-	});
-	if (_route != route || !_scope) return;
-	if (!rosterCurrent()) {
-		refresh();
-		return;
-	}
-	if (!oldest && anyMessages && !boundary) {
-		_scanIncomplete = true;
-		_failedPeers.insert(next.saved.peer);
-		++_serverSearchErrors;
-		if (_lastServerError.isEmpty()) {
-			_lastServerError = u"unrecognized search response"_q;
-		}
-		scan();
-		return;
-	}
-	const auto finished = boundary || !anyMessages;
-	auto saved = next.saved;
-	if (next.head) {
-		if (finished) {
-			if (next.newest) saved.latest = next.newest;
-			saved.headBefore.reset();
-			saved.headNewest.reset();
-		} else {
-			saved.headBefore = oldest;
-			saved.headNewest = next.newest;
-		}
+	if (current() && !_scope && state.scope) {
+		_scope = state.scope;
+		read(CatalogRead::Reload);
 	} else {
-		if (oldest) saved.before = oldest;
-		if (next.newest && !saved.latest) saved.latest = next.newest;
-		saved.complete = finished;
+		updateStatus();
 	}
-	const auto hasTracks = !rows.empty();
-	const auto savedCount = int(rows.size());
-	_savingPage = true;
-	SaveMusicIndexPage(&session(), *_scope, next.saved, saved, std::move(rows),
-		crl::guard(this, [=](MusicIndexSaveResult saveResult) mutable {
-			if (_route != route || !current() || folder() != _folder) return;
-			_savingPage = false;
-			if (!saveResult.ok) {
-				_scanIncomplete = true;
-				_failedPeers.insert(next.saved.peer);
-				++_localWriteErrors;
-				if (!saveResult.error.isEmpty()) {
-					_lastServerError = saveResult.error;
-				}
-			} else {
-				if (_schedule->retryPeer == saved.peer) {
-					_schedule->retryPeer = 0;
-					session().local().clearPref(kScanRetryPref);
-				}
-				_tracksIndexedInScan += savedCount;
-				if (!finished) {
-					next.saved = saved;
-					next.offset = oldest;
-					_pending.push_back(next);
-				} else if (next.head) {
-					addBackfill(saved);
-					if (saved.complete) {
-						_completedPeers.insert(next.saved.peer);
-					}
-				} else {
-					_completedPeers.insert(next.saved.peer);
-				}
-			}
-			if (saveResult.ok && hasTracks && !_snapshotHeld && !_readTimer.isActive()) {
-				_readTimer.callOnce(kRefreshDelay);
-			}
-			scan();
-		}));
 }
 
 void MusicSection::read(CatalogRead mode) {
@@ -1083,135 +709,23 @@ void MusicSection::setStatus(const QString &text) {
 
 void MusicSection::updateStatus() {
 	if (!current()) {
-		setStatus(QString());
-		_connectionTimer.cancel();
+		_progress->hide();
+		setStatus({});
 		return;
 	}
-	const auto &filters = session().data().chatsFilters();
-	const auto selected = folder();
-	const auto &list = filters.list();
-	const auto filter = std::ranges::find(list, selected, &Data::ChatFilter::id);
-	auto snapshot = MusicDiagnosticsSnapshot{
-		.filtersLoaded = filters.loaded(),
-		.folderSelected = selected > 0 && !Data::IsPurpleView(selected),
-		.folderExists = filter != list.end(),
-		.folderName = (filter != list.end()) ? filter->titleText().text : _folderName,
-		.waitingMainDialogs = _waitingMainDialogs,
-		.waitingArchiveDialogs = _waitingArchiveDialogs,
-		.loadedMainDialogs = _loadedMainDialogs,
-		.loadedArchiveDialogs = _loadedArchiveDialogs,
-		.offline = _offline,
-		.totalChatsInFolder = int(_peers.size()),
-		.configuring = _configuring,
-		.reading = _reading,
-		.scanning = _request != 0 || _savingPage || !_pending.empty()
-			|| _waitingForScanner,
-		.chatsToScan = _chatsToScan,
-		.chatsScanned = int(_completedPeers.size()),
-		.retrySeconds = _schedule->pacer.retrySeconds(crl::now()),
-		.chatsFailed = int(_failedPeers.size()),
-		.serverSearchErrors = _serverSearchErrors,
-		.lastServerError = _lastServerError,
-		.localWriteErrors = _localWriteErrors,
-		.indexError = _indexError,
-		.messagesInspected = _messagesInspected,
-		.tracksIndexedInScan = _tracksIndexedInScan,
-		.skippedProtected = _skippedProtected,
-		.skippedUnsupported = _skippedUnsupported,
-		.skippedInvalid = _skippedInvalid,
-		.displayedTracks = int(_rows.size()),
-		.totalIndexedTracks = _totalIndexedTracks,
-		.searchQuery = _displayedSearch.isEmpty()
-			? _search->getLastText().trimmed()
-			: _displayedSearch,
-		.scanIncomplete = _scanIncomplete,
-		.transientNotice = _transientNotice,
-	};
-	setStatus(DescribeMusicState(snapshot));
-	const auto shouldPollConnection = !snapshot.filtersLoaded
-		|| snapshot.waitingMainDialogs
-		|| snapshot.waitingArchiveDialogs
-		|| snapshot.configuring
-		|| snapshot.scanning
-		|| (snapshot.offline && snapshot.displayedTracks == 0);
-	if (shouldPollConnection) {
-		if (!_connectionTimer.isActive()) {
-			_connectionTimer.callEach(kConnectionPollDelay);
-		}
-	} else {
-		_connectionTimer.cancel();
-	}
-}
-
-void MusicSection::requestMissingDialogs() {
-	auto &data = session().data();
-	if (_waitingMainDialogs && !data.chatsListLoaded()) {
-		session().api().requestDialogs(nullptr);
-	}
-	if (_waitingArchiveDialogs) {
-		if (const auto archive = data.folderLoaded(Data::Folder::kId)
-			; archive && !data.chatsListLoaded(archive)) {
-			session().api().requestDialogs(archive);
-		}
-	}
-}
-
-void MusicSection::pollConnection() {
-	if (!current()) {
-		_connectionTimer.cancel();
-		return;
-	}
-	const auto offline = IsOfflineState(session());
-	const auto offlineChanged = (offline != _offline);
-	_offline = offline;
-	if (offlineChanged || _schedule->pacer.retrySeconds(crl::now()) > 0) {
-		updateStatus();
-	}
-	if (_offline) {
-		_dialogStallTicks = 0;
-		return;
-	}
-	if (_waitingForScanner && !_schedule->owner) {
-		refresh(true);
-		return;
-	}
-	if (offlineChanged && _schedule->owner == this) scan();
-	auto &data = session().data();
-	if (!data.chatsFilters().loaded()) {
-		if (++_dialogStallTicks >= 3) {
-			_dialogStallTicks = 0;
-			data.chatsFilters().load();
-		}
-		return;
-	}
-	if (!_waitingMainDialogs && !_waitingArchiveDialogs) {
-		_dialogStallTicks = 0;
-		return;
-	}
-	const auto archive = data.folderLoaded(Data::Folder::kId);
-	const auto mainDone = !_waitingMainDialogs || data.chatsListLoaded();
-	const auto archiveDone = !_waitingArchiveDialogs
-		|| !archive
-		|| data.chatsListLoaded(archive);
-	if (mainDone && archiveDone) {
-		_dialogStallTicks = 0;
-		refresh();
-		return;
-	}
-	const auto mainCount = int(data.chatsList(nullptr)->indexed()->size());
-	const auto archiveCount = archive
-		? int(data.chatsList(archive)->indexed()->size())
-		: 0;
-	if (mainCount != _loadedMainDialogs || archiveCount != _loadedArchiveDialogs) {
-		_loadedMainDialogs = mainCount;
-		_loadedArchiveDialogs = archiveCount;
-		_dialogStallTicks = 0;
-		updateStatus();
-		requestMissingDialogs();
-	} else if (++_dialogStallTicks >= 3) {
-		_dialogStallTicks = 0;
-		requestMissingDialogs();
-	}
+	auto snapshot = MusicScan(session()).diagnostics;
+	if (!_indexError.isEmpty()) snapshot.indexError = _indexError;
+	snapshot.reading = _reading;
+	snapshot.displayedTracks = int(_rows.size());
+	snapshot.totalIndexedTracks = _totalIndexedTracks;
+	snapshot.searchQuery = _displayedSearch.isEmpty()
+		? _search->getLastText().trimmed()
+		: _displayedSearch;
+	snapshot.transientNotice = _transientNotice;
+	_progress->setVisible(snapshot.scanning);
+	_progress->setAccessibleDescription(DescribeMusicState(snapshot));
+	_progress->update();
+	setStatus(MusicStatusText(snapshot));
 }
 
 void MusicSection::toggleTrack(quint64 documentId) {

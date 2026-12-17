@@ -192,7 +192,8 @@ CASES = {
     'music-diagnostics': {
         'program': 'music_diagnostics_cases.cpp',
         'syntax_units': ['purple/purple_music_source_roster.cpp',
-            'purple/purple_music_index_service.cpp', 'purple/purple_music_section.cpp'],
+            'purple/purple_music_index_service.cpp', 'purple/purple_music_scanner.cpp',
+            'purple/purple_music_section.cpp'],
         'units': ['purple/purple_music_diagnostics.cpp'],
         'libraries': [],
         'frameworks': ['QtCore'],

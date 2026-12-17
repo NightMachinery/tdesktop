@@ -1161,4 +1161,14 @@ ordered(music, "bool SeekMusicList(", "!ModalKeysEnabled() || MusicTiles()",
 assert "SeekMusicList(_session, key, SeekStepSeconds())" in chat_music
 assert "← in List" in keys and "→ in List" in keys
 
+music_scanner = read("purple/purple_music_scanner.cpp")
+music_index = read("purple/purple_music_index_service.cpp")
+ordered(music_index, "void ObserveMusicIndexArrivals(", "StartMusicScan(owner);")
+ordered(music_index, "void SetMusicSourceFolder(", "RefreshMusicScan(*session, true);")
+ordered(music_scanner, "MusicScanner::MusicScanner(", "_refreshTimer.callOnce(kStartDelay);")
+assert "MTPmessages_Search(" not in music and "MTP::Sender" not in music
+ordered(music, "MusicScanChanges(session()) | rpl::on_next(", "syncScan();")
+ordered(music, "void MusicSection::updateStatus()", "_progress->setVisible(snapshot.scanning);",
+        "setStatus(MusicStatusText(snapshot));")
+
 print("Modal key, status line, which-key, cheatsheet, M-x, localleader, hints and background routes passed")

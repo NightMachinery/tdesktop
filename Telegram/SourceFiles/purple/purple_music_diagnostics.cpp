@@ -99,6 +99,15 @@ qint64 MusicScanPacer::retrySeconds(qint64 now) const {
 	return (remaining + kMillisecondsPerSecond - 1) / kMillisecondsPerSecond;
 }
 
+QString MusicStatusText(const MusicDiagnosticsSnapshot &state) {
+	if (state.scanning && !state.offline && !state.retrySeconds
+		&& !state.chatsFailed && state.indexError.isEmpty()
+		&& state.transientNotice.isEmpty()) {
+		return {};
+	}
+	return DescribeMusicState(state);
+}
+
 QString DescribeMusicState(const MusicDiagnosticsSnapshot &state) {
 	if (!state.transientNotice.isEmpty()) {
 		return state.transientNotice;

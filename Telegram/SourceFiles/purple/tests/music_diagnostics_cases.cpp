@@ -36,6 +36,17 @@ int main(int argc, char **argv) {
 	const auto app = QCoreApplication(argc, argv);
 
 	{
+		auto s = ReadyMusicFolder();
+		s.scanning = true;
+		Check(Purple::MusicStatusText(s).isEmpty(), "progress uses the rail");
+		s.retrySeconds = 12;
+		s.chatsToScan = 4;
+		Check(Purple::MusicStatusText(s).contains(u"12 s"_q), "retry remains visible");
+		s.transientNotice = u"Saved"_q;
+		Check(Purple::MusicStatusText(s) == s.transientNotice, "notice wins");
+	}
+
+	{
 		auto clock = qint64(4000);
 		auto pacer = Purple::MusicScanPacer();
 		pacer.sent(clock);

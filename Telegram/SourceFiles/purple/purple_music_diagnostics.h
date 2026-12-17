@@ -48,6 +48,7 @@ struct MusicDiagnosticsSnapshot {
 	QString transientNotice;
 };
 
+[[nodiscard]] QString MusicStatusText(const MusicDiagnosticsSnapshot &state);
 [[nodiscard]] QString DescribeMusicState(const MusicDiagnosticsSnapshot &state);
 
 class MusicScanPacer final {

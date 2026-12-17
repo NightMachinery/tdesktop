@@ -24,6 +24,9 @@ and refresh.
 `tdesktop-cli music` opens the same screen through Local automation.
 Opening Music again keeps your place in the results for the same source.
 
+Two seconds after account startup, a configured folder starts scanning in the
+background, even with Music closed. A thin rail below search shows progress
+without moving the list. Retry, error and empty states retain explanations.
 The first scan backfills the selected chats in pages. Music ignores Work Mode
 presets and includes every chat in the selected folder (while keeping passcode
 locking and protected-content rules intact). Folders that only list explicit
@@ -43,14 +46,14 @@ A chat the server cannot search is skipped and its cached tracks stay available.
 Both the older-history cursor and the newer-track cursor survive a restart.
 
 After the first scan, Purple also indexes eligible new tracks it receives
-from the configured folder while the Music screen is closed. Opening Music
-again checks for tracks that arrived while the app was offline. New arrivals
+from the configured folder while the Music screen is closed. The background scan
+checks for tracks that arrived while the app was offline. New arrivals
 leave the history-scan cursor in place so the next scan can still fill gaps.
 
 The database stores track metadata, source message IDs, and scan cursors in
 the local Purple settings directory. Each Telegram account and environment
-has its own database. The scan never downloads audio. When you open Music
-with a new source folder, it clears the old index. When a chat leaves the
+has its own database. The scan never downloads audio. When you select
+a new source folder, it clears the old index. When a chat leaves the
 selected folder, its entries are removed. Music ignores Work Mode hiding, and
 playback rechecks the account, folder membership, and source message before
 opening a track.

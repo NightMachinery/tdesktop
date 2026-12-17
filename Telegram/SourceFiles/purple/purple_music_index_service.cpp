@@ -1,4 +1,5 @@
 #include "purple/purple_music_index_service.h"
+#include "purple/purple_music_scanner.h"
 
 #include "purple/hooks/music_index.h"
 #include "base/weak_ptr.h"
@@ -235,6 +236,7 @@ void SetMusicSourceFolder(not_null<Main::Session*> session, FilterId folder) {
 	if (MusicSourceFolder(session) == folder) return;
 	Indexes.erase(session.get());
 	session->local().writePref<QString>(kMusicFolder, QString::number(folder));
+	RefreshMusicScan(*session, true);
 }
 
 MusicIndexEntryInspection InspectMusicIndexEntry(not_null<HistoryItem*> item) {
@@ -312,6 +314,7 @@ rpl::producer<> MusicIndexArrivals(not_null<Main::Session*> session) {
 }
 
 void ObserveMusicIndexArrivals(Main::Session &owner) {
+	StartMusicScan(owner);
 	const auto session = not_null(&owner);
 	session->data().newItemAdded() | rpl::on_next([=](not_null<HistoryItem*> item) {
 		const auto media = item->media();
