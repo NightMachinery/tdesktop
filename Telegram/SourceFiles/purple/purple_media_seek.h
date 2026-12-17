@@ -26,7 +26,7 @@ class AbstractButton;
 namespace Purple {
 
 [[nodiscard]] int SeekStepSeconds();
-bool SeekBy(AudioMsgId::Type type, int direction);
+bool SeekBy(AudioMsgId::Type type, int direction, int seconds = SeekStepSeconds());
 
 void StartMediaSeek();
 

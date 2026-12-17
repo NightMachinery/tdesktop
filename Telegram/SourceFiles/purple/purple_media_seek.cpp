@@ -182,7 +182,7 @@ int SeekStepSeconds() {
 	return SeekRules::StepFrom(ActiveSettings().playback.seekStepSeconds);
 }
 
-bool SeekBy(AudioMsgId::Type type, int direction) {
+bool SeekBy(AudioMsgId::Type type, int direction, int seconds) {
 	using Action = SeekRules::SeekAction;
 	const auto player = Media::Player::instance();
 	const auto state = player->getState(type);
@@ -197,7 +197,7 @@ bool SeekBy(AudioMsgId::Type type, int direction) {
 		.frequency = state.frequency,
 		.ended = !state.id && document,
 		.endedDurationMs = document ? document->duration() : 0,
-	}, direction, SeekStepSeconds());
+	}, direction, seconds);
 	if (plan.action == Action::SeekPaused) {
 		player->updateSeeking(type, plan.progress);
 	} else if (plan.action == Action::SeekPlaying) {

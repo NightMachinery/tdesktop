@@ -1153,4 +1153,12 @@ ordered(peek, "void Hotkeys::triggerPreset(", "NormalPreset()", "RequestPresetCh
 ordered(peek, "void RequestPresetChange(", "window->maybeSession()", "RequestWait(",
         "WaitAction::ChangePreset", ".session = session", "ShowToast")
 
+ordered(music, "_list->setKeyHandler", "event->modifiers() & ~Qt::KeypadModifier",
+        "current() && SeekMusicList(&session(), key, kListSeekSeconds)")
+ordered(music, "bool SeekMusicList(", "!ModalKeysEnabled() || MusicTiles()",
+        "key != Qt::Key_Left && key != Qt::Key_Right", "&song.audio()->session() == session.get()",
+        "SeekBy(AudioMsgId::Type::Song, key == Qt::Key_Left ? -1 : 1, seconds)")
+assert "SeekMusicList(_session, key, SeekStepSeconds())" in chat_music
+assert "← in List" in keys and "→ in List" in keys
+
 print("Modal key, status line, which-key, cheatsheet, M-x, localleader, hints and background routes passed")

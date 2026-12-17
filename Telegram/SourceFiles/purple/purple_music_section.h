@@ -1,5 +1,6 @@
 #pragma once
 
+namespace Main { class Session; }
 namespace Ui { class VerticalLayout; }
 namespace Window { class SectionWidget; class SessionController; }
 
@@ -19,6 +20,7 @@ void AddMusicMenuRow(
 	not_null<Ui::VerticalLayout*> menu,
 	not_null<Window::SessionController*> controller);
 
+bool SeekMusicList(not_null<Main::Session*> session, int key, int seconds);
 bool ShowMusicSection(not_null<Window::SessionController*> controller);
 bool ToggleMusicSection(not_null<Window::SessionController*> controller);
 [[nodiscard]] bool MusicAllowsModalKeys(

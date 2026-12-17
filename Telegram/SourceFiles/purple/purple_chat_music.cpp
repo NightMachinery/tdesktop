@@ -421,15 +421,7 @@ bool ChatMusicBox::keyPress(QKeyEvent *event) {
 		navigate(key == Qt::Key_Home ? TrackListAction::First : TrackListAction::Last, 1);
 		return true;
 	}
-	if (ModalKeysEnabled() && !MusicTiles() && current()
-		&& (key == Qt::Key_Left || key == Qt::Key_Right)) {
-		const auto current = Media::Player::instance()->current(AudioMsgId::Type::Song);
-		if (current.audio() && &current.audio()->session() == _session.get()) {
-			SeekBy(AudioMsgId::Type::Song, key == Qt::Key_Left ? -1 : 1);
-		}
-		return true;
-	}
-	return false;
+	return current() && SeekMusicList(_session, key, SeekStepSeconds());
 }
 
 bool ChatMusicBox::ownsKeys(

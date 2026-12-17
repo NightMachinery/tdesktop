@@ -4865,6 +4865,11 @@ void Keys::showWhichKey() {
 						label += u" (%1 from list)"_q.arg(ChordLabel(direct->keys));
 					}
 				}
+				if (target.contextMap == MapKind::Music && !MusicTiles()
+					&& IsExactLocalleader(_prefix)) {
+					if (b.action == Action::SeekBackward) label += u" (← in List)"_q;
+					if (b.action == Action::SeekForward) label += u" (→ in List)"_q;
+				}
 				leafIndexByAction.emplace(b.action, leaves.size());
 				leaves.push_back({
 					.keys = { keyLbl },
@@ -5763,6 +5768,11 @@ void Keys::showHelpLayer(bool startOnAllBindings, const Target &target) {
 		addLocalRow(MapKind::Chats, Action::PreviewChat, u"Chat preview"_q);
 		addLocalRow(MapKind::Chats, Action::NextFolder, u"Next folder"_q);
 		addLocalRow(MapKind::Music, Action::TogglePlayback, u"Play / pause"_q);
+		local.rows.push_back({
+			.chords = { { u"←"_q }, { u"→"_q } },
+			.label = u"Seek back / forward in List"_q,
+			.contextTag = u"music"_q,
+		});
 		cards.push_back(std::move(local));
 	}
 	{

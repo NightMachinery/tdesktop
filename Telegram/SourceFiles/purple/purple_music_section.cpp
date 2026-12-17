@@ -28,6 +28,7 @@
 #include "mtproto/sender.h"
 #include "purple/purple_config.h"
 #include "purple/purple_keys.h"
+#include "purple/purple_media_seek.h"
 #include "purple/purple_keys_ui.h"
 #include "purple/purple_notices.h"
 #include "purple/purple_privacy_screen.h"
@@ -94,6 +95,7 @@ constexpr auto kHideChatsPref = "purple.music.show-chats";
 constexpr auto kScanRetryPref = "purple.music.scan-retry";
 constexpr auto kSearchPageSize = 100;
 constexpr auto kRefreshDelay = crl::time(180);
+constexpr auto kListSeekSeconds = 5;
 constexpr auto kConnectionPollDelay = crl::time(1500);
 
 bool IsOfflineState(const Main::Session &session) {
@@ -381,6 +383,7 @@ MusicSection::MusicSection(
 	_list->setKeyHandler([=](QKeyEvent *event) {
 		if (event->modifiers() & ~Qt::KeypadModifier) return false;
 		const auto key = event->key();
+		if (current() && SeekMusicList(&session(), key, kListSeekSeconds)) return true;
 		if (key != Qt::Key_Home && key != Qt::Key_End) return false;
 		navigate(key == Qt::Key_Home ? TrackListAction::First : TrackListAction::Last, 1);
 		return true;
@@ -1676,6 +1679,18 @@ void AddMusicMenuRow(
 bool ShowMusicSection(not_null<Window::SessionController*> controller) {
 	if (!MusicWindowCurrent(controller)) return false;
 	controller->showSection(std::make_shared<MusicMemento>());
+	return true;
+}
+
+bool SeekMusicList(not_null<Main::Session*> session, int key, int seconds) {
+	if (!ModalKeysEnabled() || MusicTiles()
+		|| (key != Qt::Key_Left && key != Qt::Key_Right)) {
+		return false;
+	}
+	const auto song = Media::Player::instance()->current(AudioMsgId::Type::Song);
+	if (song.audio() && &song.audio()->session() == session.get()) {
+		SeekBy(AudioMsgId::Type::Song, key == Qt::Key_Left ? -1 : 1, seconds);
+	}
 	return true;
 }
 
