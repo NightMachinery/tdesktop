@@ -31,6 +31,10 @@ namespace HistoryView {
 class Element;
 } // namespace HistoryView
 
+namespace Media::Streaming {
+class Instance;
+} // namespace Media::Streaming
+
 namespace Purple {
 
 [[nodiscard]] bool RestartOnDoubleClick(
@@ -53,6 +57,8 @@ namespace Purple {
 	const QWidget *parent,
 	const DocumentData *document,
 	int size);
+
+void PrioritizePlayback(not_null<Media::Streaming::Instance*> instance);
 
 [[nodiscard]] bool RestartFloatOnDoubleClick(const HistoryItem *item);
 [[nodiscard]] bool KeepFloatVisible(const HistoryItem *item);

@@ -36,6 +36,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/audio/media_audio.h"
 #include "media/player/media_player_float.h"
 #include "media/player/media_player_instance.h"
+#include "media/streaming/media_streaming_instance.h"
 #include "base/event_filter.h"
 #include <crl/crl_on_main.h>
 #include "settings/settings_builder.h"
@@ -69,6 +70,7 @@ constexpr auto kVideoMessageScalePref = "purple-video-message-scale"_cs;
 constexpr auto kLegacyFloatKeepPref = "purple-video-message-float-keep"_cs;
 constexpr auto kFloatingRoundStep = 10;
 constexpr auto kFloatingRoundInitialCustom = 200;
+constexpr auto kPlaybackLoaderPriority = 3; // above viewers, PiP and Purple downloads
 
 enum class FloatingRoundSizeChoice { Chat, Custom };
 
@@ -640,6 +642,10 @@ bool RestartOnDoubleClick(
 				: MediaRules::Restart::Replay, player);
 		});
 	return true;
+}
+
+void PrioritizePlayback(not_null<Media::Streaming::Instance*> instance) {
+	instance->setPriority(kPlaybackLoaderPriority);
 }
 
 } // namespace Purple

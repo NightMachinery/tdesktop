@@ -242,6 +242,9 @@ PRIVATE
     purple/purple_last_seen_ui.h
     purple/purple_list_menu.cpp
     purple/purple_list_menu.h
+    purple/purple_downloads.cpp
+    purple/purple_downloads.h
+    purple/hooks/downloads.h
     purple/purple_media_playback.cpp
     purple/purple_media_playback.h
     purple/hooks/music_listening.h

@@ -17,6 +17,10 @@ namespace MTP {
 class Error;
 } // namespace MTP
 
+namespace Purple {
+class DownloadScheduler;
+} // namespace Purple
+
 namespace Storage {
 
 // Different part sizes are not supported for now :(
@@ -65,7 +69,9 @@ public:
 	}
 
 private:
+	friend class Purple::DownloadScheduler;
 	class Queue final {
+		friend class Purple::DownloadScheduler;
 	public:
 		void enqueue(not_null<Task*> task, int priority);
 		void remove(not_null<Task*> task);

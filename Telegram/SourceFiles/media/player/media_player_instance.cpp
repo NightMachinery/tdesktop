@@ -1064,6 +1064,7 @@ void Instance::playStreamed(
 		audioId,
 		std::move(shared));
 	data->streamed->instance.lockPlayer();
+	Purple::PrioritizePlayback(&data->streamed->instance);
 	if (!current()) return;
 
 	const auto source = Purple::NewPlaylistPlayerStreamGuard(audioId.type());

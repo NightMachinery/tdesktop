@@ -115,6 +115,7 @@ void PlaylistManagedCacheTransfer::start() {
 	});
 	_reader = std::make_shared<Media::Streaming::Reader>(std::move(_source), _cache);
 	PlaylistCacheBridge::Adopt(_reader.get());
+	_reader->setLoaderPriority(0);
 	_reader->startStreaming();
 	wake();
 }

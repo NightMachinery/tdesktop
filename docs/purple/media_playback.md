@@ -220,6 +220,30 @@ just finished is still on screen and you have not scrolled in the last
 second, and the floating round shows the new message whenever it is off
 screen. So Purple changes nothing there.
 
+## Download priority and stuck downloads
+
+The file you are playing (a song, a voice message or a round video) downloads
+ahead of everything else in its account: media viewer and picture-in-picture
+streams, Purple playlist caching, pinned music, cover art and autoload. When
+playback moves to another file, the previous one drops back to its normal
+priority. Playlist cache readers run at the background priority, so anything
+you open yourself goes first.
+
+The stock download queue serves only its top priority while parts are in
+flight, and within one priority the newest request first. That could keep
+older requests waiting for as long as newer ones arrive. Purple keeps that
+order for three parts in four and gives every fourth part to the ready
+request that has waited longest (at least two seconds), so older downloads
+still finish.
+
+A watchdog checks each download data center every ten seconds. When the
+network is up and a data center has parts in flight or ready requests but
+has sent nothing for 30 seconds, it writes one `Purple Downloads:` line to
+`log.txt` (parts in flight per session, queued requests by priority, ready
+count, stream and file counts and the longest wait; never file names or chat
+titles), restarts that data center's download connections so in-flight parts
+are sent again, and resumes sending. No app restart is needed.
+
 ## Upstream hooks
 
 Every hook is listed in [upstream_hooks.md](upstream_hooks.md), section
@@ -234,6 +258,10 @@ fails when a merge drops one of them.
 - `history/view/media/history_view_gif.cpp`, `Gif::countThumbSize` and
   `Gif::bubbleWidthLimit`: one early return each, through
   `Purple::VideoMessageThumbSize` and `Purple::VideoMessageBubbleWidthLimit`.
+- `media/player/media_player_instance.cpp`, `Instance::playStreamed`: one
+  call to `Purple::PrioritizePlayback` after `lockPlayer`. The download queue
+  hooks are listed in upstream_hooks.md under "Download priority and stuck
+  downloads".
 - `media/player/media_player_instance.cpp`, `Instance::moveInPlaylist`: one
   guarded early return through `Purple::ConfinedVoiceNext`, right after
   `useIndex` is computed. It plays the chosen message through upstream's own

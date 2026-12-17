@@ -2152,3 +2152,18 @@ worker's pending database transactions. The existing playlist menu hook in
 topic's creation request fails, clear its queued send IDs and deliver the
 error through the normal send failure callbacks. This covers the stock and
 Purple entry points to the provisional composer.
+
+### Download priority and stuck downloads
+
+- `media/player/media_player_instance.cpp`: `Instance::playStreamed` calls
+  `Purple::PrioritizePlayback` right after `lockPlayer`, so the playing song,
+  voice message or round video streams ahead of every other download.
+- `storage/download_manager_mtproto.h`: forward-declares
+  `Purple::DownloadScheduler` and makes it a friend of the manager and of its
+  `Queue`, so Purple can read the queues and session balance without copying
+  them.
+- `storage/download_manager_mtproto.cpp`: includes `purple/hooks/downloads.h`;
+  `trySendNextPart` asks `Purple::NextDownloadTask` instead of
+  `queue.nextTask`. Purple keeps the stock order, gives every fourth part to
+  the longest-waiting ready task, and runs the stuck-download watchdog. See
+  [media_playback.md](media_playback.md).

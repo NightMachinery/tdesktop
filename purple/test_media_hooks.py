@@ -19,6 +19,7 @@ HOOKS = [
     ('media/player/media_player_float.cpp', 'void Float::paintEvent(', 'Purple::KeepFloatVisible('),
     ('media/player/media_player_float.cpp', 'void FloatController::toggle(', 'Purple::KeepFloatVisible('),
     ('media/player/media_player_instance.cpp', 'bool Instance::moveInPlaylist(', 'Purple::ConfinedVoiceNext('),
+    ('media/player/media_player_instance.cpp', 'void Instance::playStreamed(', 'Purple::PrioritizePlayback(&data->streamed->instance);'),
 ]
 RECORDING_FACADE = '#include "purple/hooks/media_recording.h"'
 RECORDING_HOOKS = [
@@ -126,6 +127,29 @@ def main():
             or 'player->updatedNotifier() | rpl::to_empty' not in restart
             or 'RestartCurrentVoice(SeekableCurrentVoice(player)' not in restart):
         failures.append('history restart must queue with player completion and late seekability')
+    manager = (sources / 'storage/download_manager_mtproto.cpp').read_text()
+    manager_h = (sources / 'storage/download_manager_mtproto.h').read_text()
+    downloads = (sources / 'purple/purple_downloads.cpp').read_text()
+    playback = (sources / 'purple/purple_media_playback.cpp').read_text()
+    cache = (sources / 'purple/purple_playlist_managed_cache.cpp').read_text()
+    for ok, message in (
+            (manager.count('#include "purple/hooks/downloads.h"') == 1, 'download hook include'),
+            (body(manager, 'bool DownloadManagerMtproto::trySendNextPart(').count(
+                'Purple::NextDownloadTask(this, dcId, onlyHighestPriority)') == 1, 'download scheduler hook'),
+            ('queue.nextTask(' not in body(manager, 'bool DownloadManagerMtproto::trySendNextPart('), 'stock pick bypassed'),
+            (manager_h.count('friend class Purple::DownloadScheduler;') == 2, 'scheduler friends'),
+            ('kPlaybackLoaderPriority = 3;' in playback and 'instance->setPriority(kPlaybackLoaderPriority);' in playback,
+                'playing file outranks viewer streams'),
+            ('if (++dc.sends % kFairShare == 0)' in downloads and 'queue.nextTask(onlyHighestPriority)' in downloads,
+                'fair share keeps stock order otherwise'),
+            ('instance.dcstate() == MTP::ConnectedState' in downloads
+                and 'LOG(("Purple Downloads: %1")' in downloads
+                and 'instance.restart(MTP::downloadDcId(dcId, i));' in downloads
+                and 'manager->checkSendNext(dcId, queue);' in downloads, 'stuck watchdog logs and recovers'),
+            ('_reader->setLoaderPriority(0);\n\t_reader->startStreaming();' in cache, 'playlist cache is background')):
+        checks += 1
+        if not ok:
+            failures.append(message)
     for failure in failures:
         print('FAIL ' + failure)
     print(f'{checks - len(failures)}/{checks} media hook checks passed')

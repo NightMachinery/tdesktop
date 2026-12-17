@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/facade.h"
 #include "mtproto/mtproto_auth_key.h"
 #include "mtproto/mtproto_response.h"
+#include "purple/hooks/downloads.h"
 
 namespace Storage {
 namespace {
@@ -197,7 +198,7 @@ bool DownloadManagerMtproto::trySendNextPart(MTP::DcId dcId, Queue &queue) {
 		return false;
 	}
 	const auto onlyHighestPriority = (balanceData.totalRequested > 0);
-	if (const auto task = queue.nextTask(onlyHighestPriority)) {
+	if (const auto task = Purple::NextDownloadTask(this, dcId, onlyHighestPriority)) {
 		task->loadPart(bestIndex);
 		return true;
 	}
