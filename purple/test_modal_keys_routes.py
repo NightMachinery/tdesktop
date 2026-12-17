@@ -1186,4 +1186,11 @@ edn = (ROOT / "Telegram/Resources/purple/default-keys.edn").read_text()
 assert '"x" :music-exclude-chat' in edn and '"X" :music-excluded-chats' in edn
 ordered(keys, "if (MusicAction(action)) {", "target.musicDialog && (action == Action::MusicExcludeChat")
 
+song_list = read("purple/purple_playlist_song_list.cpp")
+assert "sourceWidth" not in song_list
+ordered(song_list, "void PlaylistSongList::Rows::paintMusicItem(", "(_tiles || row.source.isEmpty())",
+        'row.performer + u" · "_q + row.source', "PaintMusicText(p, sub, subtitle, 1, alignment);")
+ordered(music, "const auto showSource = std::ranges::any_of(_rows,", "track.peer != _rows.front().peer",
+        ".source = peer ? peer->name() : QString(),")
+
 print("Modal key, status line, which-key, cheatsheet, M-x, localleader, hints and background routes passed")

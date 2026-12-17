@@ -82,8 +82,10 @@ or `h` and `l` move horizontally. Both views use document thumbnails when
 available and draw a cover from the track and artist names while art loads.
 A track can show the cursor border, mark, and playback badge at the same
 time. In List, marks have a separate column and titles and artists sit
-beside the cover in the interface's direction. The text keeps its own
-reading order. Tiles keep the text direction and inset the title and cover
+beside the cover in the interface's direction. When the list holds tracks
+from more than one chat, the artist line ends with the source chat's name
+("Artist · Chat"); with a single source chat it shows the artist only. The
+text keeps its own reading order. Tiles keep the text direction and inset the title and cover
 inside the focused card. In the chat dialog, both views leave room for the
 scrollbar. Moving the cursor into a partially visible tile scrolls its caption
 into view with the cover.

@@ -671,12 +671,9 @@ void PlaylistSongList::Rows::paintMusicItem(Painter &p, int index) const {
 	const auto textLeft = (rtl() ? width() - art.left() : art.right() + 1) + gap;
 	const auto durationWidth = st::normalFont->width(row.duration) + gap;
 	const auto contentWidth = musicContentWidth(width());
-	const auto sourceWidth = contentWidth >= 4 * st::purpleMusicTileMin && !row.source.isEmpty()
-		? st::purpleMusicTileMin : 0;
 	const auto nameTop = item.y() + (item.height()
 		- st::semiboldFont->height - st::normalFont->height) / 2;
-	const auto textWidth = std::max(0,
-		contentWidth - textLeft - durationWidth - (sourceWidth ? (sourceWidth + gap) : 0));
+	const auto textWidth = std::max(0, contentWidth - textLeft - durationWidth);
 	const auto titleLines = (_tiles && st::semiboldFont->width(row.title) > art.width())
 		? 2 : 1;
 	const auto title = _tiles
@@ -691,18 +688,16 @@ void PlaylistSongList::Rows::paintMusicItem(Painter &p, int index) const {
 	PaintMusicText(p, title, row.title, titleLines, alignment);
 	p.setFont(st::normalFont);
 	p.setPen(MusicReadableColor(st::windowSubTextFg->c, bg, 4.5));
-	PaintMusicText(p, sub, row.performer, 1, alignment);
+	const auto subtitle = (_tiles || row.source.isEmpty())
+		? row.performer
+		: row.performer.isEmpty()
+		? row.source
+		: (row.performer + u" · "_q + row.source);
+	PaintMusicText(p, sub, subtitle, 1, alignment);
 	if (!_tiles) {
 		const auto duration = style::rtlrect(contentWidth - durationWidth, item.top(),
 			durationWidth - st::purpleMusicTrackInset, item.height(), width());
 		p.drawText(duration, trailing | Qt::AlignVCenter | Qt::TextForceLeftToRight, row.duration);
-		if (sourceWidth) {
-			const auto source = style::rtlrect(contentWidth - durationWidth - sourceWidth,
-				item.top(), sourceWidth - gap, item.height(), width());
-			p.drawText(source,
-				leading | Qt::AlignVCenter,
-				st::normalFont->elided(row.source, source.width()));
-		}
 	}
 	if (cursor) {
 		const auto line = _tiles ? st::purpleMusicTileCursor : st::lineWidth;

@@ -680,9 +680,14 @@ void MusicSection::render() {
 	const auto top = restore ? _unfilteredTop : _list->scrollTop();
 	_more->toggle(current() && _moreAvailable, anim::type::instant);
 	auto rows = std::vector<PlaylistSongListRow>();
+	const auto showSource = std::ranges::any_of(_rows, [&](const MusicIndexEntry &track) {
+		return track.peer != _rows.front().peer;
+	});
 	for (const auto &track : _rows) {
 		if (!current() || !inRoster(track.peer)) continue;
-		const auto peer = session().data().peerLoaded(PeerId(uint64(track.peer)));
+		const auto peer = showSource
+			? session().data().peerLoaded(PeerId(uint64(track.peer)))
+			: nullptr;
 		rows.push_back({
 			.documentId = track.document,
 			.title = track.title,
