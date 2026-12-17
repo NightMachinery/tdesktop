@@ -318,6 +318,15 @@ MusicSection::MusicSection(
 		Fn<void(std::vector<uint64_t>)>(), PlaylistSongList::Mode::Library),
 		st::purpleMusicListMargin);
 	_list->setArtworkSession(&session());
+	const auto refreshLiked = [=] {
+		ReadAccountPlaylists(&session(), crl::guard(this, [=](PlaylistAccountResult result) {
+			if (result) _list->setLikedSongs(LikedSongs(result.snapshot));
+		}));
+	};
+	AccountPlaylistEdits() | rpl::filter([=](not_null<Main::Session*> edited) {
+		return edited == &session();
+	}) | rpl::on_next(refreshLiked, lifetime());
+	refreshLiked();
 	MusicTilesValue() | rpl::on_next([=](bool tiles) {
 		_list->setTiles(tiles);
 	}, lifetime());
@@ -1000,6 +1009,8 @@ void MusicSection::fillTrackActions(not_null<Ui::PopupMenu*> menu, uint64_t key)
 	menu->addAction(tr::lng_context_to_msg(tr::now), [=] { act(MusicTrackAction::GoTo, key); });
 	menu->addAction(tr::lng_purple_playlists_add(tr::now),
 		[=] { act(MusicTrackAction::AddToPlaylist, key); });
+	menu->addAction(tr::lng_purple_liked_toggle(tr::now),
+		[=] { act(MusicTrackAction::ToggleLiked, key); });
 	menu->addAction(tr::lng_context_copy_link(tr::now),
 		[=] { act(MusicTrackAction::CopyMessageLink, key); });
 	if (const auto row = std::ranges::find(_rows, key, &MusicIndexEntry::document)
@@ -1040,7 +1051,15 @@ void MusicSection::act(MusicTrackAction action, uint64_t key) {
 		ShowMusicExcludedChats(controller());
 		return;
 	}
+	if (action == MusicTrackAction::ToggleLiked && !_selection.empty()) {
+		// Marks win over the cursor; with neither, like the playing song.
+		key = _selection.front().document;
+	}
 	if (!key) key = _list->selectedDocument();
+	if (!key && action == MusicTrackAction::ToggleLiked) {
+		ToggleLikedNowPlaying(controller());
+		return;
+	}
 	if (action == MusicTrackAction::ExcludeChat) {
 		const auto row = std::ranges::find(_rows, key, &MusicIndexEntry::document);
 		if (row != _rows.end()) ConfirmMusicChatExclusion(controller(), row->peer);
@@ -1054,7 +1073,8 @@ void MusicSection::act(MusicTrackAction action, uint64_t key) {
 		return;
 	}
 	const auto group = (action == MusicTrackAction::Forward
-		|| action == MusicTrackAction::Queue || action == MusicTrackAction::AddToPlaylist)
+		|| action == MusicTrackAction::Queue || action == MusicTrackAction::AddToPlaylist
+		|| action == MusicTrackAction::ToggleLiked)
 		&& std::ranges::find(_selection, key, &MusicIndexEntry::document) != _selection.end();
 	auto entries = std::vector<MusicIndexEntry>();
 	for (const auto &row : _rows) {
@@ -1100,6 +1120,9 @@ void MusicSection::performTrackAction(
 	switch (action) {
 	case MusicTrackAction::AddToPlaylist:
 		ShowPlaylistPicker(controller(), messages);
+		return;
+	case MusicTrackAction::ToggleLiked:
+		ToggleLikedTracks(controller(), messages);
 		return;
 	case MusicTrackAction::Queue:
 		_transientNotice = AppendAccountMusicQueue(&session(), messages)

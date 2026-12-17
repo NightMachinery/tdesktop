@@ -180,6 +180,10 @@ private:
 
 };
 
+[[nodiscard]] QString PlaylistTitle(const QString &id, const QString &title) {
+	return (id == LikedPlaylistId()) ? tr::lng_purple_liked(tr::now) : title;
+}
+
 [[nodiscard]] uint64_t Now() {
 	return uint64_t(QDateTime::currentMSecsSinceEpoch());
 }
@@ -471,7 +475,7 @@ void PlaylistView::render() {
 				if (const auto self = weak.get()) self->name(false);
 			});
 		}
-		if (!_deleted && folders) {
+		if (!_deleted && folders && _messages.empty()) {
 			if (_folder.isEmpty()) {
 				if (_messages.empty()) {
 					button(tr::lng_filters_new(), [=] {
@@ -527,12 +531,17 @@ void PlaylistView::render() {
 			});
 		}
 		auto entries = ListVisiblePlaylists(library, _snapshot->state->recentUse);
-		if (!_deleted && folders) {
+		const auto liked = LikedPlaylistId();
+		if (!_deleted && folders && _messages.empty()) {
 			std::erase_if(entries, [&](const auto &entry) {
+				if (entry.id == liked) return !_folder.isEmpty();
 				const auto i = folders->placements.find(entry.id);
 				return i == folders->placements.end() ? !_folder.isEmpty() : i->second != _folder;
 			});
 		}
+		std::stable_partition(entries.begin(), entries.end(), [&](const auto &entry) {
+			return entry.id == liked;
+		});
 		if (_deleted) {
 			entries.clear();
 			for (const auto &[id, playlist] : library.playlists) {
@@ -546,7 +555,7 @@ void PlaylistView::render() {
 		if (entries.empty()) label(tr::lng_purple_playlists_empty());
 		for (auto i = _page * kPageSize; i < stop; ++i) {
 			const auto entry = entries[i];
-			auto text = entry.title;
+			auto text = PlaylistTitle(entry.id, entry.title);
 			if (!_deleted) text += u" ("_q + QString::number(qulonglong(entry.visibleSongCount)) + u")"_q;
 			if (!_messages.empty()) {
 				const auto &playlist = library.playlists.at(entry.id);
@@ -577,7 +586,8 @@ void PlaylistView::render() {
 			return;
 		}
 		const auto &playlist = i->second;
-		label(rpl::single(playlist.title->value));
+		const auto builtIn = (_playlistId == LikedPlaylistId());
+		label(rpl::single(PlaylistTitle(_playlistId, playlist.title->value)));
 		const auto songs = PlaylistVisibleSongIds(playlist);
 		button(tr::lng_purple_playlist_downloads(), [weak] {
 			const auto self = weak.get();
@@ -604,10 +614,10 @@ void PlaylistView::render() {
 			}
 		});
 		playbackChanged(_playback);
-		button(tr::lng_purple_playlists_rename(), [=] {
+		if (!builtIn) button(tr::lng_purple_playlists_rename(), [=] {
 			if (const auto self = weak.get()) self->name(true);
 		});
-		if (folders) {
+		if (folders && !builtIn) {
 			button(tr::lng_purple_playlist_move_to_folder(), [=] {
 				if (const auto self = weak.get()) self->movePlaylist();
 			});
@@ -617,7 +627,7 @@ void PlaylistView::render() {
 				self->edit({ .kind = PlaylistAccountEditKind::Copy, .entropy = Entropy(), .source = playlist });
 			}
 		});
-		button(tr::lng_purple_playlists_delete(), [=] {
+		if (!builtIn) button(tr::lng_purple_playlists_delete(), [=] {
 			if (const auto self = weak.get()) {
 				self->edit({ .kind = PlaylistAccountEditKind::Delete, .playlistId = self->_playlistId });
 			}
@@ -1076,6 +1086,83 @@ void ShowPlaylistPicker(
 	})) {
 		Open(controller, std::move(messages));
 	}
+}
+
+void ToggleLikedTracks(
+		not_null<Window::SessionController*> controller,
+		std::vector<PlaylistMessage> messages) {
+	const auto session = &controller->session();
+	const auto ack = [=](QString text, bool problem) {
+		ShowPurpleAck({
+			.session = session,
+			.scope = tr::lng_purple_liked(tr::now),
+			.text = std::move(text),
+			.severity = problem
+				? ModalNotices::NoticeSeverity::Warning
+				: ModalNotices::NoticeSeverity::Info,
+		});
+	};
+	if (messages.empty()) {
+		ack(tr::lng_purple_liked_nothing(tr::now), true);
+		return;
+	}
+	auto songs = std::vector<PlaylistAddSongInput>();
+	songs.reserve(messages.size());
+	for (const auto &message : messages) {
+		const auto input = CapturePlaylistSong(session, message);
+		if (!input) {
+			ack(tr::lng_purple_music_track_unavailable(tr::now), true);
+			return;
+		}
+		songs.push_back(*input);
+	}
+	EditAccountPlaylists(session, {
+		.kind = PlaylistAccountEditKind::ToggleLiked,
+		.songs = std::move(songs),
+		.nowMs = Now(),
+	}, [=](PlaylistAccountResult result) {
+		if (!result) {
+			ack(result.edit && !*result.edit
+				? EditError(result.edit->error)
+				: StoreError(result.write && !*result.write
+					? result.write->status : result.snapshot.status), true);
+		} else if (const auto removed = result.edit->removedCount) {
+			ack(tr::lng_purple_liked_removed(tr::now, lt_count, removed), false);
+		} else if (const auto added = result.edit->addedCount + result.edit->relinkedCount) {
+			ack(tr::lng_purple_liked_added(tr::now, lt_count, added), false);
+		} else {
+			ack(tr::lng_purple_liked_already(tr::now), false);
+		}
+	});
+}
+
+std::optional<PlaylistMessage> NowPlayingSong(
+		not_null<Window::SessionController*> controller) {
+	const auto current = Media::Player::instance()->current(AudioMsgId::Type::Song);
+	const auto document = current.audio();
+	if (!document || &document->session() != &controller->session()
+		|| !current.contextId()) {
+		return std::nullopt;
+	}
+	return PlaylistMessage{ current.contextId(), document->id };
+}
+
+void ToggleLikedNowPlaying(not_null<Window::SessionController*> controller) {
+	const auto song = NowPlayingSong(controller);
+	ToggleLikedTracks(controller, song
+		? std::vector{ *song }
+		: std::vector<PlaylistMessage>());
+}
+
+std::set<uint64_t> LikedSongs(const PlaylistStoreRead &snapshot) {
+	if (!snapshot) return {};
+	const auto i = snapshot.library->playlists.find(LikedPlaylistId());
+	if (i == end(snapshot.library->playlists) || i->second.isPartial()
+		|| i->second.deleted->value) {
+		return {};
+	}
+	const auto ids = PlaylistVisibleSongIds(i->second);
+	return { ids.begin(), ids.end() };
 }
 
 } // namespace Purple

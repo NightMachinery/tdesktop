@@ -1214,4 +1214,38 @@ ordered(song_list, "void PlaylistSongList::Rows::paintMusicItem(", "(_tiles || r
 ordered(music, "const auto showSource = std::ranges::any_of(_rows,", "track.peer != _rows.front().peer",
         ".source = peer ? peer->name() : QString(),")
 
+# Liked: `, m` toggles marks, else the cursor, else the playing song; rows show a heart.
+assert '"m" :music-toggle-liked' in edn and '"a" :music-add-to-playlist' in edn
+ordered(keys, "case Action::MusicToggleLiked: return MusicTrackAction::ToggleLiked;")
+ordered(keys, "bool Available(Action action, const Target &target)",
+        "action == Action::MusicToggleLiked && target.contextMap != MapKind::Music",
+        "NowPlayingSong(target.controller)", "if (MusicAction(action))")
+ordered(keys, "case Action::MusicToggleLiked:", "ToggleLikedNowPlaying(current);")
+ordered(music, "void MusicSection::act(", "action == MusicTrackAction::ToggleLiked && !_selection.empty()",
+        "key = _selection.front().document;", "if (!key) key = _list->selectedDocument();",
+        "ToggleLikedNowPlaying(controller());", "action == MusicTrackAction::ToggleLiked)",
+        "performTrackAction(action, messages);")
+ordered(music, "case MusicTrackAction::ToggleLiked:", "ToggleLikedTracks(controller(), messages);")
+ordered(music, "_list->setArtworkSession(&session());", "LikedSongs(result.snapshot)",
+        "AccountPlaylistEdits()", "edited == &session()", "refreshLiked();")
+ordered(read("purple/purple_chat_music.cpp"), "case MusicTrackAction::ToggleLiked: toggleLiked(track);",
+        "void ChatMusicBox::toggleLiked(", "ToggleLikedNowPlaying(", "ToggleLikedTracks(")
+playlists_box = read("purple/purple_playlists_box.cpp")
+ordered(playlists_box, "const auto liked = LikedPlaylistId();", "if (!_deleted && folders && _messages.empty())",
+        "if (entry.id == liked) return !_folder.isEmpty();", "std::stable_partition(", "entry.id == liked")
+ordered(playlists_box, "const auto builtIn = (_playlistId == LikedPlaylistId());",
+        "if (!builtIn) button(tr::lng_purple_playlists_rename()", "if (folders && !builtIn)",
+        "if (!builtIn) button(tr::lng_purple_playlists_delete()")
+ordered(playlists_box, "void ToggleLikedTracks(", "CapturePlaylistSong(session, message)",
+        "PlaylistAccountEditKind::ToggleLiked", "removedCount", "lng_purple_liked_removed",
+        "lng_purple_liked_added", "lng_purple_liked_already")
+ordered(playlists_box, "std::optional<PlaylistMessage> NowPlayingSong(",
+        "&document->session() != &controller->session()")
+ordered(read("purple/purple_playlists_worker.cpp"), "case PlaylistAccountEditKind::ToggleLiked:",
+        "ToggleLikedSongs(library, request.songs, now, _selfUserId)")
+ordered(read("purple/purple_playlists_service.cpp"), "void EditAccountPlaylists(",
+        "result && result.edit && result.edit->changed", "done(std::move(result));", "PlaylistEdits.fire_copy(session);")
+ordered(song_list, "void PlaylistSongList::Rows::paintMusicItem(", "const auto liked = _liked.contains(row.documentId);",
+        "if (liked && _tiles)", "PaintLikedHeart(", "if (liked) {", "PaintLikedHeart(")
+
 print("Modal key, status line, which-key, cheatsheet, M-x, localleader, hints and background routes passed")

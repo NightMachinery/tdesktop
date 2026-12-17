@@ -16,6 +16,7 @@ enum class MusicTrackAction {
 	Menu,
 	ExcludeChat,
 	ExcludedChats,
+	ToggleLiked,
 };
 
 void AddMusicMenuRow(

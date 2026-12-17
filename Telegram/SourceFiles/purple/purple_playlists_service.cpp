@@ -64,6 +64,8 @@ AccountService *For(not_null<Main::Session*> session) {
 	return i->second.get();
 }
 
+rpl::event_stream<not_null<Main::Session*>> PlaylistEdits;
+
 void Request(
 		not_null<Main::Session*> session,
 		std::optional<PlaylistAccountEdit> request,
@@ -114,7 +116,20 @@ void EditAccountPlaylists(
 		not_null<Main::Session*> session,
 		PlaylistAccountEdit request,
 		PlaylistAccountDone done) {
-	Request(session, std::move(request), std::nullopt, std::nullopt, std::move(done));
+	Request(session, std::move(request), std::nullopt, std::nullopt, [
+		session,
+		done = std::move(done)
+	](PlaylistAccountResult result) {
+		const auto changed = result && result.edit && result.edit->changed;
+		done(std::move(result));
+		if (changed) {
+			PlaylistEdits.fire_copy(session);
+		}
+	});
+}
+
+rpl::producer<not_null<Main::Session*>> AccountPlaylistEdits() {
+	return PlaylistEdits.events();
 }
 
 void RecordAccountPlaylistUse(

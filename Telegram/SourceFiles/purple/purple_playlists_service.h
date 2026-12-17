@@ -23,6 +23,7 @@ void RequestAccountPlaylistDownloads(
 	not_null<Main::Session*> session,
 	PlaylistAccountDownloadRequest request,
 	PlaylistAccountDone done);
+[[nodiscard]] rpl::producer<not_null<Main::Session*>> AccountPlaylistEdits();
 void InvalidatePlaylistServices();
 void StopAccountPlaylists(Main::Account &account);
 

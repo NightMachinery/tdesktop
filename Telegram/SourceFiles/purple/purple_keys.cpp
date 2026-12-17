@@ -511,6 +511,7 @@ enum class Action {
 	MusicTrackMenu,
 	MusicExcludeChat,
 	MusicExcludedChats,
+	MusicToggleLiked,
 	OpenPlaylists,
 	OpenChatInfo,
 	OpenChatMedia,
@@ -772,6 +773,9 @@ const Command kCommands[] = {
 	{ Action::MusicExcludedChats, "music-excluded-chats", "playback", "Needs Music",
 		"include restore hidden skipped source chats",
 		[] { return tr::lng_purple_music_excluded_title(tr::now); } },
+	{ Action::MusicToggleLiked, "music-toggle-liked", "playback", "Needs a playing or selected track",
+		"like unlike heart favorite love song",
+		[] { return tr::lng_purple_liked_toggle(tr::now); } },
 	{ Action::MusicTrackMenu, "music-track-menu", "playback", "Needs Music",
 		"context options song",
 		[] { return u"Track actions"_q; } },
@@ -2002,6 +2006,7 @@ std::optional<MusicTrackAction> MusicAction(Action action) {
 	case Action::MusicTrackMenu: return MusicTrackAction::Menu;
 	case Action::MusicExcludeChat: return MusicTrackAction::ExcludeChat;
 	case Action::MusicExcludedChats: return MusicTrackAction::ExcludedChats;
+	case Action::MusicToggleLiked: return MusicTrackAction::ToggleLiked;
 	default: return std::nullopt;
 	}
 }
@@ -2091,6 +2096,10 @@ bool Available(Action action, const Target &target) {
 		return target.controller != nullptr;
 	} else if (action == Action::KillWordBackward) {
 		return KillTarget(target.focus.data()) != nullptr;
+	}
+	if (action == Action::MusicToggleLiked && target.contextMap != MapKind::Music) {
+		// Outside Music, M-x likes the song playing in this account.
+		return target.controller && NowPlayingSong(target.controller);
 	}
 	if (MusicAction(action)) {
 		return target.contextMap == MapKind::Music
@@ -5125,6 +5134,9 @@ void Keys::dispatch(Action action, const Target &target, int count, ScrollPress 
 	case Action::MusicTrackMenu:
 	case Action::MusicExcludeChat:
 	case Action::MusicExcludedChats:
+		break;
+	case Action::MusicToggleLiked:
+		ToggleLikedNowPlaying(current);
 		break;
 	case Action::MusicToggleTiles:
 		ToggleMusicTiles();

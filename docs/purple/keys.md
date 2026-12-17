@@ -137,8 +137,11 @@ with at most four strokes per chord:
   - In the chat list (`:chats`): `, p` preview, `, m` chat menu, `, a` archive,
     `, f` / `, F` next/previous folder.
   - In Music (`:music`): `, p` play/pause, `, s` stop, `, n` / `, N` next/prev
-    track, `, f` / `, b` seek forward/back, `, l` playlists, `, x` exclude
-    the track's chat, `, X` excluded chats. In the library
+    track, `, f` / `, b` seek forward/back, `, l` playlists, `, a` add to
+    a playlist, `, m` like or unlike (marked tracks, else the selected one,
+    else the playing song), `, x` exclude the track's chat, `, X` excluded
+    chats. Outside Music, `M-x` **Like or unlike** acts on the playing song.
+    In the library
     List, Left/Right seek five seconds. Tiles use them for navigation.
     The library and
     the chat Music dialog both apply the current `:normal`, `:music` and

@@ -224,6 +224,7 @@
   "F" :music-forward-tracks
   "g" :music-go-to-message
   "a" :music-add-to-playlist
+  "m" :music-toggle-liked
   "q" :music-queue-tracks
   "y" :music-copy-message-link
   "x" :music-exclude-chat

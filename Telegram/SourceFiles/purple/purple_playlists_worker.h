@@ -23,6 +23,7 @@ enum class PlaylistAccountEditKind {
 	SetFolderName,
 	RemoveFolder,
 	MoveToFolder,
+	ToggleLiked,
 };
 
 struct PlaylistAccountEdit {

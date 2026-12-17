@@ -65,6 +65,14 @@ copies. **Excluded chats** in the Music menu (`, X`) lists them; **Include**
 brings a chat back and indexes it again. The list is stored per account next
 to the source folder (`purple.music.excluded-chats`, local preferences).
 
+Press `, m` to like the marked tracks, or the selected track when nothing is
+marked. When every one of them is already liked, the same key unlikes them; a
+mixed set only adds the missing ones. With an empty list it likes the song that
+is playing in this account. Likes go to the built-in **Liked** playlist, which
+is created on first use and listed first in Playlists. Liked tracks show a heart
+before their duration in List and on the cover in Tiles. The status line
+reports the result.
+
 Click a track to play it, or click the checkbox to mark it. Command-click on
 macOS and Ctrl-click on other platforms also mark tracks. Playing, paused,
 and loading cues follow the player. The row tint and checkmark show marks,

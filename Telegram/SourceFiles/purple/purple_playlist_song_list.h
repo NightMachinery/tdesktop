@@ -121,6 +121,7 @@ public:
 		Fn<void(std::vector<uint64_t>)> mark = {});
 	void setCopyOrgLinkAction(Fn<void(uint64_t)> copy);
 	void setChosenSongs(std::set<uint64_t> songs);
+	void setLikedSongs(std::set<uint64_t> songs);
 
 protected:
 	int resizeGetHeight(int width) override;

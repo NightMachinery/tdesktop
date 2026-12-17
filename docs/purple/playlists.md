@@ -128,6 +128,15 @@ to resolve. Display order comes from the shared core, not the song map's order.
 Drag reorder and the virtual list are production-compiled; native interaction
 and rendering checks remain pending.
 
+**Liked** is an ordinary playlist with the fixed id `pl-purplelikedsongs` from
+purple-core (`LikedPlaylistId`), so it lives in the same store and would sync
+like any other playlist. The `ToggleLiked` worker edit runs core
+`ToggleLikedSongs`, which creates or restores Liked on first use. The library
+and the Add to playlist picker list Liked first, show it as **Liked** whatever
+its stored title, and offer no rename, move or delete for it. The picker lists
+playlists from every folder by recent use. A successful edit fires
+`AccountPlaylistEdits`, which the Music screen uses to refresh its hearts.
+
 `RecordAccountPlaylistUse` is a separate typed worker request. Open, play and add
 update local recent-use order without changing sync bookkeeping. Its guarded
 `writeLocalState` path preserves library and backup bytes and absence exactly,

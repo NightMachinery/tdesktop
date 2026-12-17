@@ -824,6 +824,14 @@ docs/purple/upstream_hooks.md.
 "lng_purple_music_play_selected#one" = "Play {count} selected track";
 "lng_purple_music_play_selected#other" = "Play {count} selected tracks";
 "lng_purple_playlists_add" = "Add to playlist…";
+"lng_purple_liked" = "Liked";
+"lng_purple_liked_toggle" = "Like or unlike";
+"lng_purple_liked_added#one" = "Added {count} track to Liked.";
+"lng_purple_liked_added#other" = "Added {count} tracks to Liked.";
+"lng_purple_liked_removed#one" = "Removed {count} track from Liked.";
+"lng_purple_liked_removed#other" = "Removed {count} tracks from Liked.";
+"lng_purple_liked_already" = "Already in Liked.";
+"lng_purple_liked_nothing" = "Select or play a track to like it.";
 "lng_purple_playlists_new" = "New playlist";
 "lng_purple_playlists_refresh" = "Refresh";
 "lng_purple_playlists_loading" = "Loading playlists…";

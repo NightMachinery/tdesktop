@@ -106,6 +106,7 @@ private:
 	void forward(uint64_t key);
 	void goTo(uint64_t key);
 	void addToPlaylist(uint64_t key);
+	void toggleLiked(uint64_t key);
 	void copyLink(uint64_t key);
 	void fillActions(not_null<Ui::PopupMenu*> menu, uint64_t key);
 	void mark(uint64_t key);
@@ -453,6 +454,7 @@ void ChatMusicBox::act(MusicTrackAction action) {
 	case MusicTrackAction::Queue: queue(track); break;
 	case MusicTrackAction::CopyMessageLink: copyLink(track); break;
 	case MusicTrackAction::Menu: _view.tracks->showActions(); break;
+	case MusicTrackAction::ToggleLiked: toggleLiked(track); break;
 	case MusicTrackAction::ExcludeChat:
 	case MusicTrackAction::ExcludedChats: break;
 	}
@@ -571,6 +573,15 @@ void ChatMusicBox::addToPlaylist(uint64_t key) {
 		return;
 	}
 	ShowPlaylistPicker(_controller.get(), std::move(messages));
+}
+
+void ChatMusicBox::toggleLiked(uint64_t key) {
+	auto messages = selectedMessages(key);
+	if (messages.empty()) {
+		ToggleLikedNowPlaying(_controller.get());
+		return;
+	}
+	ToggleLikedTracks(_controller.get(), std::move(messages));
 }
 
 void ChatMusicBox::copyLink(uint64_t key) {

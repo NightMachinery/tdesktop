@@ -1,8 +1,10 @@
 #pragma once
 
 #include "purple/purple_playlists_menu.h"
+#include "purple/purple_playlists_store.h"
 
 #include <optional>
+#include <set>
 
 namespace Ui { class VerticalLayout; }
 
@@ -22,5 +24,13 @@ void ShowPlaylistPicker(
 void ShowPlaylistPicker(
 	not_null<Window::SessionController*> controller,
 	std::vector<PlaylistMessage> messages);
+
+void ToggleLikedTracks(
+	not_null<Window::SessionController*> controller,
+	std::vector<PlaylistMessage> messages);
+[[nodiscard]] std::optional<PlaylistMessage> NowPlayingSong(
+	not_null<Window::SessionController*> controller);
+void ToggleLikedNowPlaying(not_null<Window::SessionController*> controller);
+[[nodiscard]] std::set<uint64_t> LikedSongs(const PlaylistStoreRead &snapshot);
 
 } // namespace Purple

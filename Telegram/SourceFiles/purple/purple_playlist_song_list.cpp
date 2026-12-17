@@ -26,6 +26,7 @@
 #include <QtGui/QContextMenuEvent>
 #include <QtGui/QCursor>
 #include <QtGui/QKeySequence>
+#include <QtGui/QPainterPath>
 #include <QtGui/QWindow>
 #include <QtCore/QTextBoundaryFinder>
 #include <QtWidgets/QApplication>
@@ -47,6 +48,20 @@
 
 namespace Purple {
 namespace {
+
+void PaintLikedHeart(QPainter &p, QRectF r, QColor color) {
+	const auto at = [&](double x, double y) {
+		return QPointF(r.x() + x * r.width(), r.y() + y * r.height());
+	};
+	auto path = QPainterPath(at(.5, .92));
+	path.cubicTo(at(.1, .62), at(0, .38), at(.18, .17));
+	path.cubicTo(at(.34, 0), at(.5, .12), at(.5, .26));
+	path.cubicTo(at(.5, .12), at(.66, 0), at(.82, .17));
+	path.cubicTo(at(1, .38), at(.9, .62), at(.5, .92));
+	p.setPen(Qt::NoPen);
+	p.setBrush(color);
+	p.drawPath(path);
+}
 
 constexpr auto kMusicTilesPref = "purple.music.tiles";
 constexpr auto kMusicBadgeFrame = crl::time(150);
@@ -220,6 +235,7 @@ public:
 		Fn<void(std::vector<uint64_t>)> mark);
 	void setCopyOrgLinkAction(Fn<void(uint64_t)> copy);
 	void setChosenSongs(std::set<uint64_t> songs);
+	void setLikedSongs(std::set<uint64_t> songs);
 	[[nodiscard]] int rowHeight() const;
 	QAccessible::Role accessibilityRole() override;
 	Qt::FocusPolicy accessibilityFocusPolicy() override;
@@ -293,6 +309,7 @@ private:
 	Fn<void(not_null<Ui::PopupMenu*>, uint64_t)> _contextActions;
 	base::unique_qptr<Ui::PopupMenu> _contextMenu;
 	std::set<uint64_t> _chosen;
+	std::set<uint64_t> _liked;
 	std::map<uint64_t, Cover> _cover;
 	base::weak_ptr<Main::Session> _artworkSession;
 	Mode _mode = Mode::Playlist;
@@ -619,6 +636,7 @@ void PlaylistSongList::Rows::paintMusicItem(Painter &p, int index) const {
 		&& index >= std::min(_rangeAnchor, _selected)
 		&& index <= std::max(_rangeAnchor, _selected);
 	const auto chosen = _chosen.contains(row.documentId) || preview;
+	const auto liked = _liked.contains(row.documentId);
 	const auto cursor = index == _selected && (hasFocus() || _filterFocused);
 	const auto accent = st::windowActiveTextFg->c;
 	const auto bg = chosen ? st::windowBgRipple->c
@@ -653,6 +671,18 @@ void PlaylistSongList::Rows::paintMusicItem(Painter &p, int index) const {
 			}
 		}
 	}
+	if (liked && _tiles) {
+		const auto inset = std::min(st::purpleMusicShortcutGap, (art.width() - 1) / 2);
+		const auto side = std::min(st::purpleMusicBadgeSize, art.width() - 2 * inset);
+		const auto badge = QRect(rtl() ? art.right() - side + 1 - inset : art.left() + inset,
+			art.top() + inset, side, side);
+		p.setPen(Qt::NoPen);
+		p.setBrush(QColor(20, 20, 26, 204));
+		p.drawEllipse(badge);
+		const auto margin = side / 4.;
+		PaintLikedHeart(p, QRectF(badge).adjusted(margin, margin * 1.1, -margin, -margin * .9),
+			QColor(255, 92, 110));
+	}
 	if (chosen || index == _hovered || cursor) {
 		const auto mark = markRect(item);
 		p.setBrush(chosen ? MusicReadableColor(accent, Qt::white, 3.) : QColor(20, 20, 26, 232));
@@ -669,7 +699,9 @@ void PlaylistSongList::Rows::paintMusicItem(Painter &p, int index) const {
 	const auto trailing = rtl() ? Qt::AlignLeft : Qt::AlignRight;
 	const auto gap = st::purpleMusicTrackGap;
 	const auto textLeft = (rtl() ? width() - art.left() : art.right() + 1) + gap;
-	const auto durationWidth = st::normalFont->width(row.duration) + gap;
+	const auto heart = st::normalFont->height * 3 / 4;
+	const auto durationWidth = st::normalFont->width(row.duration) + gap
+		+ ((liked && !_tiles) ? (heart + gap / 2) : 0);
 	const auto contentWidth = musicContentWidth(width());
 	const auto nameTop = item.y() + (item.height()
 		- st::semiboldFont->height - st::normalFont->height) / 2;
@@ -698,6 +730,11 @@ void PlaylistSongList::Rows::paintMusicItem(Painter &p, int index) const {
 		const auto duration = style::rtlrect(contentWidth - durationWidth, item.top(),
 			durationWidth - st::purpleMusicTrackInset, item.height(), width());
 		p.drawText(duration, trailing | Qt::AlignVCenter | Qt::TextForceLeftToRight, row.duration);
+		if (liked) {
+			const auto left = contentWidth - durationWidth;
+			PaintLikedHeart(p, style::rtlrect(left, item.top() + (item.height() - heart) / 2,
+				heart, heart, width()), MusicReadableColor(st::attentionButtonFg->c, bg, 3.));
+		}
 	}
 	if (cursor) {
 		const auto line = _tiles ? st::purpleMusicTileCursor : st::lineWidth;
@@ -1257,6 +1294,15 @@ void PlaylistSongList::Rows::setCopyOrgLinkAction(Fn<void(uint64_t)> copy) {
 	_copyOrgLink = std::move(copy);
 }
 
+void PlaylistSongList::Rows::setLikedSongs(std::set<uint64_t> songs) {
+	if (_liked == songs) return;
+	_liked = std::move(songs);
+	for (auto index = 0; index != int(_data.size()); ++index) {
+		accessibilityChildNameChanged(index);
+	}
+	update();
+}
+
 void PlaylistSongList::Rows::setChosenSongs(std::set<uint64_t> songs) {
 	if (_chosen == songs) return;
 	const auto previous = std::exchange(_chosen, std::move(songs));
@@ -1305,6 +1351,9 @@ QString PlaylistSongList::Rows::accessibilityChildName(int index) const {
 	if (index < 0 || index >= int(_data.size())) return {};
 	const auto &row = _data[index];
 	auto label = row.title + u", "_q + row.performer + u", "_q + row.duration;
+	if (_liked.contains(row.documentId)) {
+		label += u", "_q + tr::lng_purple_liked(tr::now);
+	}
 	if (_mode == Mode::Library) {
 		const auto playback = PlaybackLabel(musicPlayback(row.documentId));
 		return playback.isEmpty() ? label : label + u", "_q + playback;
@@ -1551,6 +1600,10 @@ void PlaylistSongList::setSelectionActions(
 
 void PlaylistSongList::setCopyOrgLinkAction(Fn<void(uint64_t)> copy) {
 	_rows->setCopyOrgLinkAction(std::move(copy));
+}
+
+void PlaylistSongList::setLikedSongs(std::set<uint64_t> songs) {
+	_rows->setLikedSongs(std::move(songs));
 }
 
 void PlaylistSongList::setChosenSongs(std::set<uint64_t> songs) {

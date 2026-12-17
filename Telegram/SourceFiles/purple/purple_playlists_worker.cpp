@@ -104,6 +104,7 @@ PlaylistAccountResult PlaylistAccountWorker::edit(
 		state, PlaylistStoreWriteKind::LocalEdit);
 	result.snapshot = read().snapshot;
 	const auto dropsReferences = request.kind == PlaylistAccountEditKind::RemoveSongs
+		|| (request.kind == PlaylistAccountEditKind::ToggleLiked && result.edit->removedCount)
 		|| request.kind == PlaylistAccountEditKind::DeleteForever
 		|| request.kind == PlaylistAccountEditKind::Undo;
 	if (result && dropsReferences
@@ -326,6 +327,8 @@ PlaylistEditResult PlaylistAccountWorker::apply(
 		return ReorderPlaylistSongs(library, id, request.documentIds, now, _selfUserId);
 	case PlaylistAccountEditKind::Undo:
 		return UndoPlaylistOperation(library, request.undo, now, _selfUserId);
+	case PlaylistAccountEditKind::ToggleLiked:
+		return ToggleLikedSongs(library, request.songs, now, _selfUserId);
 	case PlaylistAccountEditKind::CreateHyper:
 	case PlaylistAccountEditKind::SetFolderName:
 	case PlaylistAccountEditKind::RemoveFolder:
