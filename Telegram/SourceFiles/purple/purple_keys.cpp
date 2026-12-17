@@ -2633,6 +2633,7 @@ Keys::Keys(not_null<MainWindow*> window)
 	_statusBar = Ui::CreateChild<ModalUi::ModalStatusBar>(_window->bodyWidget());
 	_whichKey = Ui::CreateChild<ModalUi::WhichKeyOverlay>(_window->bodyWidget());
 	_whichKey->hide();
+	_hints.setChanged([=] { refreshStatusBar(); });
 
 	_whichKeyTimer.setSingleShot(true);
 	QObject::connect(&_whichKeyTimer, &QTimer::timeout, this, [=] { showWhichKey(); });
@@ -3003,10 +3004,12 @@ bool Keys::eventFilter(QObject *watched, QEvent *event) {
 			hydra->closeLayer();
 		}
 		if (_hints.windowActive() && (type == QEvent::Wheel || type == QEvent::TouchBegin
-			|| type == QEvent::MouseButtonPress || (WindowHintGeometryEvent(type)
-				&& _hints.affectedBy(static_cast<QWidget*>(watched))))) {
+				|| type == QEvent::MouseButtonPress)) {
 			_hints.clear();
 			refreshStatusBar();
+		} else if (_hints.windowActive() && WindowHintGeometryEvent(type)
+			&& _hints.affectedBy(static_cast<QWidget*>(watched))) {
+			_hints.geometryChanged();
 		}
 		if (_chatCursor.row) {
 			const auto list = _chatCursor.list.data();

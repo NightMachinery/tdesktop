@@ -1,6 +1,7 @@
 #include "purple/purple_message_hints.h"
 #include "purple/purple_hint_labels.h"
 #include "purple/purple_hint_capture.h"
+#include "purple/purple_config.h"
 #include "purple/purple_hint_paint.h"
 #include "purple/purple_message_hint_placement.h"
 
@@ -41,6 +42,7 @@
 #include <QtGui/QContextMenuEvent>
 #include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
+#include <QtGui/QPaintEngine>
 #include <QtGui/QPainter>
 #include <QtWidgets/QApplication>
 
@@ -48,6 +50,8 @@
 
 namespace Purple {
 namespace {
+
+constexpr auto kRevalidateDelay = crl::time(100);
 
 class MessageHintMenuEvent final : public QContextMenuEvent {
 public:
@@ -229,16 +233,26 @@ public:
 	Overlay(not_null<Ui::RpWidget*> parent, const MessageHints &hints)
 	: Ui::RpWidget(parent)
 	, _hints(hints) {
-		for (const auto &run : hints._textRuns) {
-			_text |= run.marginsAdded(QMargins(st::lineWidth, 0, st::lineWidth, 0));
-		}
+		refresh();
 		setFocusPolicy(Qt::NoFocus);
 		setAttribute(Qt::WA_TransparentForMouseEvents);
+	}
+
+	void refresh() {
+		_text = QRegion();
+		for (const auto &run : _hints._textRuns) {
+			_text |= run.marginsAdded(QMargins(st::lineWidth, 0, st::lineWidth, 0));
+		}
+		update();
 	}
 
 protected:
 	void paintEvent(QPaintEvent *) override {
 		auto p = QPainter(this);
+		if (p.paintEngine()->type() == QPaintEngine::User) {
+			// A recheck captures the window under the badges, not the badges.
+			return;
+		}
 		p.setFont(st::defaultToast.style.font);
 		p.translate(-geometry().topLeft());
 		p.setRenderHint(QPainter::Antialiasing);
@@ -282,7 +296,10 @@ private:
 	QRegion _text;
 };
 
-MessageHints::MessageHints() = default;
+MessageHints::MessageHints()
+: _revalidate([=] { revalidateWindow(); })
+, _idle([=] { drop(); }) {
+}
 
 MessageHints::~MessageHints() {
 	clear();
@@ -546,13 +563,18 @@ std::vector<MessageHints::Entry> MessageHints::snapshot() const {
 	return entries;
 }
 
-void MessageHints::layout(std::vector<Entry> &entries, QRect viewport) const {
+void MessageHints::layout(
+		std::vector<Entry> &entries,
+		QRect viewport,
+		bool keepLabels) const {
 	auto regions = std::vector<HintGeometry>();
 	regions.reserve(entries.size());
-	const auto labels = HintLabels(entries.size());
+	const auto labels = HintLabels(keepLabels ? 0 : entries.size());
 	for (auto i = size_t(0); i != entries.size(); ++i) {
 		auto &entry = entries[i];
-		entry.label = QString::fromStdString(labels[i]);
+		if (!keepLabels) {
+			entry.label = QString::fromStdString(labels[i]);
+		}
 		auto size = LabelSize(entry.label.toUpper());
 		size.rwidth() += _palette.inset(entry.role);
 		const auto compactWidth = size.width() - st::msgServicePadding.left()
@@ -588,6 +610,7 @@ bool MessageHints::start(Target view, Action action) {
 	_overlay->show();
 	_overlay->raise();
 	watch();
+	armIdle();
 	return active();
 }
 
@@ -603,9 +626,52 @@ bool MessageHints::startWindow(
 	_windowRoot = root;
 	_windowMenus = menus;
 	_session = base::make_weak(session);
+	_focusCenter = focus ? focus->mapToGlobal(focus->rect().center())
+		: root->mapToGlobal(root->rect().center());
+	_palette = CurrentHintPalette();
+	auto capture = captureWindow(root, session);
+	layout(capture.entries, capture.viewport);
+	auto kept = size_t(0);
+	for (auto i = size_t(0); i != capture.entries.size(); ++i) {
+		if (capture.entries[i].placement.badge.isEmpty()) continue;
+		if (kept != i) {
+			capture.entries[kept] = std::move(capture.entries[i]);
+			capture.targets[kept] = std::move(capture.targets[i]);
+		}
+		++kept;
+	}
+	capture.entries.resize(kept);
+	capture.targets.resize(kept);
+	if (capture.entries.empty()) {
+		clear();
+		return false;
+	}
+	_entries = std::move(capture.entries);
+	_windowEntries = std::move(capture.targets);
+	_textRuns = std::move(capture.textRuns);
+	_globalClip = WindowHintClip(root);
+	_overlay = new Overlay(root, *this);
+	_overlay->setGeometry(root->rect());
+	_overlay->show();
+	_overlay->raise();
+	const auto &data = session->data();
+	rpl::merge(
+		data.newItemAdded() | rpl::to_empty,
+		data.itemRemoved() | rpl::to_empty,
+		data.itemDataChanges() | rpl::to_empty,
+		data.viewLayoutChanged() | rpl::to_empty
+	) | rpl::on_next([this] { geometryChanged(); }, _watch);
+	armIdle();
+	return true;
+}
+
+MessageHints::WindowCapture MessageHints::captureWindow(
+		Ui::RpWidget *root,
+		Main::Session *session) const {
+	auto result = WindowCapture();
 	const auto origin = root->mapToGlobal(QPoint());
-	const auto viewport = WindowHintClip(root).translated(-origin);
-	auto capture = CaptureHintGeometry(root, viewport);
+	result.viewport = WindowHintClip(root).translated(-origin);
+	auto capture = CaptureHintGeometry(root, result.viewport);
 	auto panes = std::vector<QRect>();
 	auto targets = CollectWindowHintTargets(root);
 	for (const auto widget : root->findChildren<QWidget*>()) {
@@ -613,24 +679,21 @@ bool MessageHints::startWindow(
 		const auto section = dynamic_cast<HistoryView::ListWidget*>(widget);
 		if ((main || section) && !WindowHintClip(widget).isEmpty()) {
 			panes.push_back(WindowHintClip(widget).translated(-origin));
-			appendWindowMessages({ .main = main, .section = section }, session, menus,
-				capture, origin, targets);
+			appendWindowMessages({ .main = main, .section = section }, session,
+				_windowMenus, capture, origin, targets);
 		}
 	}
-	const auto focusCenter = focus ? focus->mapToGlobal(focus->rect().center())
-		: root->mapToGlobal(root->rect().center());
 	const auto rank = [&](const WindowHintTarget &entry) {
-		return std::pair(!entry.mainList, (entry.bounds.center() - focusCenter).manhattanLength());
+		return std::pair(!entry.mainList, (entry.bounds.center() - _focusCenter).manhattanLength());
 	};
 	std::stable_sort(begin(targets), end(targets), [&](const auto &a, const auto &b) {
 		return rank(a) < rank(b);
 	});
-	_textRuns = std::move(capture.text);
-	_palette = CurrentHintPalette();
+	result.textRuns = std::move(capture.text);
 	for (auto &entry : targets) {
 		if (!WindowHintExposed(entry.widget, entry.bounds.center())) continue;
 		const auto rect = entry.bounds.translated(-origin);
-		auto area = viewport;
+		auto area = result.viewport;
 		const auto row = entry.mainList || entry.kind == WindowHintTarget::Kind::Folder;
 		if (row) {
 			area &= rect;
@@ -648,44 +711,124 @@ bool MessageHints::startWindow(
 				area.setRight(std::min(area.right(), pane.right()));
 			}
 		}
-		_entries.push_back({
+		result.entries.push_back({
 			.rect = rect,
 			.bubbleRect = entry.bubble.isEmpty() ? QRect() : entry.bubble.translated(-origin),
-			.role = menus ? HintRole::Menu : entry.role,
+			.role = _windowMenus ? HintRole::Menu : entry.role,
 			.row = row,
 			.viewport = area,
 		});
-		_windowEntries.push_back(std::move(entry));
+		result.targets.push_back(std::move(entry));
 	}
-	layout(_entries, viewport);
+	return result;
+}
+
+void MessageHints::geometryChanged() {
+	if (windowActive() && !_revalidate.isActive()) {
+		_revalidate.callOnce(kRevalidateDelay);
+	}
+}
+
+void MessageHints::setChanged(Fn<void()> callback) {
+	_changed = std::move(callback);
+}
+
+void MessageHints::revalidateWindow() {
+	_revalidate.cancel();
+	if (!windowActive()) {
+		return;
+	}
+	const auto root = _windowRoot.data();
+	const auto session = _session.get();
+	if (!session || session->frozen() || WindowHintClip(root).isEmpty()) {
+		drop();
+		return;
+	}
+	auto fresh = captureWindow(root, session);
+	auto used = std::vector<bool>(fresh.targets.size());
+	auto entries = std::vector<Entry>();
+	auto targets = std::vector<WindowHintTarget>();
+	auto changed = (WindowHintClip(root) != _globalClip);
+	for (auto i = size_t(0); i != _windowEntries.size(); ++i) {
+		const auto &was = _windowEntries[i];
+		// The same widget, kind and messages; the nearest one if several match.
+		auto best = -1;
+		auto distance = 0;
+		for (auto j = size_t(0); j != fresh.targets.size(); ++j) {
+			const auto &now = fresh.targets[j];
+			if (used[j] || !was.widget || now.widget != was.widget
+				|| now.kind != was.kind || now.name != was.name
+				|| now.messages != was.messages) {
+				continue;
+			}
+			const auto d = (now.bounds.center() - was.bounds.center()).manhattanLength();
+			if (best < 0 || d < distance) {
+				best = int(j);
+				distance = d;
+			}
+		}
+		if (best < 0) {
+			changed = true;
+			continue;
+		}
+		used[best] = true;
+		auto entry = std::move(fresh.entries[best]);
+		changed |= (entry.rect != _entries[i].rect)
+			|| (entry.viewport != _entries[i].viewport);
+		entry.label = _entries[i].label;
+		entries.push_back(std::move(entry));
+		targets.push_back(std::move(fresh.targets[best]));
+	}
+	if (!changed) {
+		return;
+	}
+	layout(entries, fresh.viewport, true);
 	auto kept = size_t(0);
-	for (auto i = size_t(0); i != _entries.size(); ++i) {
-		if (_entries[i].placement.badge.isEmpty()) continue;
+	for (auto i = size_t(0); i != entries.size(); ++i) {
+		if (entries[i].placement.badge.isEmpty()) continue;
 		if (kept != i) {
-			_entries[kept] = std::move(_entries[i]);
-			_windowEntries[kept] = std::move(_windowEntries[i]);
+			entries[kept] = std::move(entries[i]);
+			targets[kept] = std::move(targets[i]);
 		}
 		++kept;
 	}
-	_entries.resize(kept);
-	_windowEntries.resize(kept);
-	if (_entries.empty()) {
-		clear();
-		return false;
+	entries.resize(kept);
+	targets.resize(kept);
+	const auto reachable = ranges::any_of(entries, [&](const Entry &entry) {
+		return entry.label.startsWith(_prefix);
+	});
+	if (!reachable) {
+		drop();
+		return;
 	}
+	_entries = std::move(entries);
+	_windowEntries = std::move(targets);
+	_textRuns = std::move(fresh.textRuns);
 	_globalClip = WindowHintClip(root);
-	_overlay = new Overlay(root, *this);
 	_overlay->setGeometry(root->rect());
-	_overlay->show();
-	_overlay->raise();
-	const auto &data = session->data();
-	rpl::merge(
-		data.newItemAdded() | rpl::to_empty,
-		data.itemRemoved() | rpl::to_empty,
-		data.itemDataChanges() | rpl::to_empty,
-		data.viewLayoutChanged() | rpl::to_empty
-	) | rpl::on_next([this] { clear(); }, _watch);
-	return true;
+	_overlay->refresh();
+	if (_changed) {
+		_changed();
+	}
+}
+
+void MessageHints::armIdle() {
+	const auto seconds = ActiveSettings().hints.timeoutSeconds;
+	if (seconds > 0 && active()) {
+		_idle.callOnce(crl::time(seconds) * 1000);
+	} else {
+		_idle.cancel();
+	}
+}
+
+void MessageHints::drop() {
+	if (!active()) {
+		return;
+	}
+	clear();
+	if (_changed) {
+		_changed();
+	}
 }
 
 void MessageHints::appendWindowMessages(
@@ -897,11 +1040,15 @@ MessageHints::Input MessageHints::typeWindow(
 		Ui::RpWidget *root,
 		Main::Session *session,
 		Fn<void(WindowHintTarget)> showMenu) {
-	if (!windowActive() || root != _windowRoot || session != _session.get()
-		|| WindowHintClip(root) != _globalClip) {
+	if (!windowActive() || root != _windowRoot || session != _session.get()) {
 		clear();
 		return Input::Finished;
 	}
+	revalidateWindow();
+	if (!windowActive()) {
+		return Input::Finished;
+	}
+	armIdle();
 	if (key == Qt::Key_Backspace || key == Qt::Key_Delete) {
 		_prefix.chop(1);
 		_overlay->update();
@@ -1002,6 +1149,7 @@ MessageHints::Input MessageHints::type(int key, Target view) {
 		clear();
 		return Input::Finished;
 	}
+	armIdle();
 	if (key == Qt::Key_Backspace || key == Qt::Key_Delete) {
 		_prefix.chop(1);
 		_overlay->update();
@@ -1166,6 +1314,8 @@ MessageHints::Input MessageHints::apply(
 }
 
 void MessageHints::clear() {
+	_revalidate.cancel();
+	_idle.cancel();
 	_watch.destroy();
 	_windowRoot = nullptr;
 	_windowMenus = false;

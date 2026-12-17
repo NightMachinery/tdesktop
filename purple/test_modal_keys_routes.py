@@ -451,14 +451,35 @@ ordered(keys, "Ui::RpWidget *Keys::hintRoot()", "if (!owner())", "stack->topShow
 ordered(keys, "bool Keys::handleWindowHints", "receiver == _preeditInput", "_hints.windowActive()",
         "EffectiveBindings(true, target.contextMap)", "Action::WindowHint || binding.action == Action::WindowHintMenu",
         "event->isAutoRepeat()", "startWindowHints(menus)", "_hints.typeWindow(key, hintRoot(), &current->session(),")
-ordered(keys, "bool Keys::eventFilter", "_hints.windowActive()", "WindowHintGeometryEvent(type)",
-        "_hints.affectedBy(", "_hints.clear()")
+# User input cancels window hints at once; layout changes only schedule a recheck.
+ordered(keys, "bool Keys::eventFilter", "_hints.windowActive()", "type == QEvent::MouseButtonPress",
+        "_hints.clear()", "WindowHintGeometryEvent(type)", "_hints.affectedBy(", "_hints.geometryChanged()")
+ordered(keys, "Keys::Keys(not_null<MainWindow*> window)", "_hints.setChanged(", "refreshStatusBar()")
+ordered(keys, "QEvent::WindowDeactivate", "receiver == _window", "clearPrefix()")
 ordered(keys, "void Keys::refreshStatusBar", "visibleLayer()", "&& !_hints.windowActive()",
         "else if (_hints.active())", 'u"HINTS"_q')
-ordered(universal, "bool MessageHints::startWindow", "CollectWindowHintTargets(root)",
-        "appendWindowMessages", "WindowHintExposed", "layout(_entries, viewport)", "_entries.resize(kept)")
-ordered(universal, "void MessageHints::layout", "HintLabels(entries.size())", "LayoutHintBadges", ".placement = placed[i]")
+ordered(universal, "bool MessageHints::startWindow", "captureWindow(root, session)",
+        "layout(capture.entries, capture.viewport)", "capture.entries.resize(kept)",
+        "data.newItemAdded()", "geometryChanged(); }, _watch)", "armIdle()")
+start_window = between(universal, "bool MessageHints::startWindow", "MessageHints::WindowCapture MessageHints::captureWindow")
+assert "[this] { clear(); }" not in start_window, "busy chats must not cancel window hints"
+ordered(universal, "MessageHints::WindowCapture MessageHints::captureWindow", "CollectWindowHintTargets(root)",
+        "appendWindowMessages", "WindowHintExposed", "result.targets.push_back")
+# A recheck keeps labels, re-places moved targets, drops gone ones and ends only when nothing is typeable.
+ordered(universal, "void MessageHints::geometryChanged", "!_revalidate.isActive()", "_revalidate.callOnce(kRevalidateDelay)")
+ordered(universal, "void MessageHints::revalidateWindow", "captureWindow(root, session)",
+        "now.widget != was.widget", "now.messages != was.messages", "changed = true",
+        "entry.label = _entries[i].label", "if (!changed)", "layout(entries, fresh.viewport, true)",
+        "entry.label.startsWith(_prefix)", "drop()", "_overlay->refresh()", "_changed()")
+ordered(universal, "void MessageHints::armIdle", "hints.timeoutSeconds", "seconds > 0", "_idle.callOnce", "_idle.cancel()")
+ordered(universal, "MessageHints::MessageHints()", "revalidateWindow()", "_idle([=] { drop(); })")
+ordered(universal, "void MessageHints::clear()", "_revalidate.cancel()", "_idle.cancel()")
+ordered(universal, "void paintEvent", "QPaintEngine::User", "return;")
+ordered(universal, "MessageHints::Input MessageHints::type(int key", "snapshot() != _entries", "armIdle()", "Qt::Key_Backspace")
+ordered(universal, "void MessageHints::layout", "keepLabels", "HintLabels(keepLabels ? 0 : entries.size())",
+        "if (!keepLabels)", "LayoutHintBadges", ".placement = placed[i]")
 ordered(universal, "MessageHints::Input MessageHints::typeWindow", "session != _session.get()",
+        "revalidateWindow()", "if (!windowActive())", "armIdle()",
         "Qt::Key_Backspace", "_prefix.chop(1)", "auto entry = std::move", "clear()",
         "entry.current()", "WindowHintExposed", "entry.activate()")
 ordered(universal, "void MessageHints::appendWindowMessages", "purpleHiddenFromView()", "fullId()",

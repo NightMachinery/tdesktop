@@ -155,8 +155,12 @@ with at most four strokes per chord:
   use blue navigation hints. Audio play and download controls use teal hints.
   The topmost Purple or Telegram layer owns the hints
   when a box is open. Type the label, use `DEL` to undo a letter, or press
-  `Esc` / `C-g` to cancel. The composer and search fields retain normal typing
-  in Insert mode. Window hints are unavailable while locked or covered.
+  `Esc` / `C-g` to cancel. A click, a scroll or leaving the window also
+  cancels. Layout changes elsewhere do not: labels follow targets that move,
+  and the hints close only when no typeable target is left or after
+  `[hints] timeout_seconds` (default 180) without a key press. The composer
+  and search fields retain normal typing in Insert mode. Window hints are
+  unavailable while locked or covered.
 - **Hint actions (`F`):** choose a label to see the target's actions. Press
   the displayed key or use `j` / `k` and `RET`. `RET` runs the default action
   where one is available. `DEL` goes back from a submenu, `?` explains the

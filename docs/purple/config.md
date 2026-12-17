@@ -177,12 +177,21 @@ message hints and their action menus. The next capture uses the new settings.
 [hints]
 badge_opacity_percent = 80
 symbols_p = true
+timeout_seconds = 180
 ```
 
 Choose an integer from 60 to 100 for the fill opacity. Text and outlines stay
 opaque. An invalid opacity retains the last valid value, or 80 on first load.
 Set `symbols_p = false` for color and shape alone. Reversible Close has a
 rounded red border. Destructive actions have clipped red corners.
+
+`timeout_seconds` closes hints after that many seconds without a key press
+(0 to 3600; `0` never closes them on its own). Each key press restarts the
+count. A click, a scroll, `Esc`, `C-g` or leaving the window still cancels at
+once. Window hints survive layout changes elsewhere in the window, such as a
+progress line appearing or a new message in a busy chat: labels follow targets
+that move and disappear with targets that go away, and the hints close only
+when no target you could still type is left.
 
 ## The third file, which is nobody's
 

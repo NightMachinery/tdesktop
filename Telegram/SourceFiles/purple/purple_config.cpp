@@ -293,6 +293,9 @@ send_after_save_p = false
 # The fill can show the content behind it. Keys and outlines stay opaque.
 badge_opacity_percent = 80
 symbols_p = true
+# Hints close after this many seconds without a key press. 0 keeps them
+# until you pick one or cancel with Esc, C-g, a click or a scroll.
+timeout_seconds = 180
 
 [peek]
 # Close a conversation only when the restored preset hides it.

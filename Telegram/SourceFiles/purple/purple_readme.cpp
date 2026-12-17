@@ -60,7 +60,8 @@ you are editing by hand.
 
 In `[hints]`, `badge_opacity_percent = 80` sets the fill opacity (60 to 100).
 Set `symbols_p = false` to omit category marks. Shapes and colors stay visible.
-The next hint capture picks up either change.
+`timeout_seconds = 180` closes hints after that many idle seconds; `0` keeps
+them until you pick one or cancel. The next hint capture picks up any change.
 
 ## What the app writes for you
 

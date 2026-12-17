@@ -1,5 +1,6 @@
 #pragma once
 
+#include "base/timer.h"
 #include "base/weak_ptr.h"
 #include "data/data_msg_id.h"
 #include "purple/purple_hint_targets.h"
@@ -65,6 +66,8 @@ public:
 	[[nodiscard]] bool active() const;
 	[[nodiscard]] bool windowActive() const;
 	[[nodiscard]] bool affectedBy(QWidget *widget) const;
+	void geometryChanged();
+	void setChanged(Fn<void()> callback);
 	[[nodiscard]] Input type(int key, Target view);
 	[[nodiscard]] Input typeWindow(
 		int key,
@@ -101,10 +104,26 @@ private:
 		friend bool operator==(const Entry &, const Entry &) = default;
 	};
 
+	struct WindowCapture {
+		std::vector<Entry> entries;
+		std::vector<WindowHintTarget> targets;
+		std::vector<QRect> textRuns;
+		QRect viewport;
+	};
+
 	[[nodiscard]] Target target() const;
+	[[nodiscard]] WindowCapture captureWindow(
+		Ui::RpWidget *root,
+		Main::Session *session) const;
+	void revalidateWindow();
+	void armIdle();
+	void drop();
 	[[nodiscard]] QRect clip() const;
 	[[nodiscard]] std::vector<Entry> snapshot() const;
-	void layout(std::vector<Entry> &entries, QRect viewport) const;
+	void layout(
+		std::vector<Entry> &entries,
+		QRect viewport,
+		bool keepLabels = false) const;
 	[[nodiscard]] bool eligible(
 		not_null<HistoryView::Element*> view,
 		std::vector<FullMsgId> &groupIds) const;
@@ -152,6 +171,10 @@ private:
 	std::vector<QRect> _textRuns;
 	QString _prefix;
 	QRect _globalClip;
+	QPoint _focusCenter;
+	base::Timer _revalidate;
+	base::Timer _idle;
+	Fn<void()> _changed;
 	rpl::lifetime _watch;
 
 };
