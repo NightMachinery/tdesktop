@@ -119,8 +119,21 @@ when opened, and reject stale source messages and late callbacks.
 Purple-owned boxes reuse stock settings buttons, single-line inputs, labels and
 box spacing. The UI calls the global `::Settings` helpers and uses the stock
 `lng_settings_save` phrase and `window.style` main-menu button.
-The library and recently deleted view use pages of at most 25 entries. Song
-detail uses the virtual list described below.
+The library is one keyboard list (`PlaylistKeyList`): `j`/`k` or arrows move,
+`gg`/`G` jump to the ends, Enter or `l` opens, `/` or `i` focuses the filter,
+`a` creates a playlist (named after the filter text when there is one), `o`
+creates a folder, `r` renames, `m` moves, `d` deletes after a confirmation,
+`h` goes back, `u` undoes and `q` or Esc closes. Each row has artwork (the
+sleeve, a Liked heart or a folder glyph) and a count; Hyper and folders are
+distinct rows, and keycap hints at the bottom list the keys for the current
+view. With no playlists of your own, the list shows an empty state that says
+how to make one. In Recently deleted, Enter restores and `d` deletes forever.
+A playlist's detail view lists its actions as rows with keys (`p` play, `s`
+shuffle, `w` downloads, `r` rename, `m` move, `c` copy, `x` remove the
+selected track, `v` check its download, `d` delete) above the track list.
+The Add to playlist picker uses the same list, with the filter and a pinned
+"New playlist" row, and closes after a successful add.
+Song detail uses the virtual list described below.
 Create, rename, copy, delete, restore, remove, reorder and structured Undo submit
 typed account-worker edits and display the confirmed reloaded snapshot.
 Songs retain saved title, performer and duration without requiring their source
@@ -367,7 +380,7 @@ Song detail replaces pagination with one painted content widget under the stock 
 row range and retains metadata rather than a widget per song. The row uses
 mediaPlayerFileLayout padding, thumbnail/play glyph, normal and semibold fonts,
 stock window colours and the menu reorder glyph. The extra source-state line
-uses those font metrics. Library pagination remains unchanged.
+uses those font metrics.
 
 Handle drag previews an in-memory insertion, with edge autoscroll. Escape,
 focus/window loss, hiding, disabled/pending state and mouse-grab loss cancel
@@ -375,8 +388,8 @@ without a write. Both autoscroll and mouse release check ownership of the grab
 because Qt can release it without sending an ungrab event.
 Arrow/Home/End/Page keys select, Enter/Space plays, and
 Alt+Up/Down reorders while the editable track list has focus. These keys keep
-their chat-navigation binding elsewhere. The Move buttons also submit a reorder.
-Remove acts on the selected row. The screen-reader list exposes stable row
+their chat-navigation binding elsewhere. `j`/`k` and `gg`/`G` also move in the
+playlist box. `x` removes the selected row. The screen-reader list exposes stable row
 identities, selection, rectangles, names and guarded main-thread focus and
 activation actions.
 

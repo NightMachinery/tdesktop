@@ -279,6 +279,8 @@ PRIVATE
     purple/purple_playlists_service.h
     purple/purple_playlists_box.cpp
     purple/purple_playlists_box.h
+    purple/purple_playlists_list.cpp
+    purple/purple_playlists_list.h
     purple/purple_playlist_song_list.cpp
     purple/purple_playlist_song_list.h
     purple/purple_playlist_folders.cpp

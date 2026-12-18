@@ -1,5 +1,6 @@
 #include "purple/purple_playlists_box.h"
 
+#include "base/event_filter.h"
 #include "base/random.h"
 #include "base/weak_ptr.h"
 #include "core/application.h"
@@ -19,6 +20,7 @@
 #include "purple/purple_playlist_player.h"
 #include "purple/purple_playlist_song_list.h"
 #include "purple/purple_playlist_folders.h"
+#include "purple/purple_playlists_list.h"
 #include "purple/purple_playlists_service.h"
 #include "settings/settings_common.h"
 #include "ui/layers/generic_box.h"
@@ -39,6 +41,7 @@
 #include <QtCore/QPointer>
 #include <QtGui/QKeyEvent>
 #include <QtGui/QPainter>
+#include <QtWidgets/QTextEdit>
 
 #include <algorithm>
 #include <set>
@@ -51,72 +54,6 @@
 
 namespace Purple {
 namespace {
-
-constexpr auto kPageSize = size_t(25);
-
-class PlaylistActionButton final : public Ui::SettingsButton {
-public:
-	PlaylistActionButton(
-			not_null<QWidget*> parent,
-			not_null<Ui::GenericBox*> box,
-			rpl::producer<QString> text)
-	: SettingsButton(parent, std::move(text), st::settingsButtonNoIcon)
-	, _box(box) {
-		setFocusPolicy(Qt::TabFocus);
-	}
-
-protected:
-	void keyPressEvent(QKeyEvent *event) override {
-		if (!activationKey(event)) {
-			Ui::SettingsButton::keyPressEvent(event);
-			return;
-		}
-		if (event->modifiers() & ~Qt::KeypadModifier) {
-			event->ignore();
-			return;
-		}
-		event->accept();
-		if (!event->isAutoRepeat() && isEnabled() && !isDisabled()) {
-			clicked(Qt::NoModifier, Qt::LeftButton);
-		}
-	}
-	void keyReleaseEvent(QKeyEvent *event) override {
-		if (!activationKey(event)) {
-			Ui::SettingsButton::keyReleaseEvent(event);
-			return;
-		}
-		event->setAccepted(!(event->modifiers() & ~Qt::KeypadModifier));
-	}
-	void focusInEvent(QFocusEvent *event) override {
-		Ui::SettingsButton::focusInEvent(event);
-		_box->scrollToWidget(this);
-		update();
-	}
-	void focusOutEvent(QFocusEvent *event) override {
-		Ui::SettingsButton::focusOutEvent(event);
-		update();
-	}
-	void paintEvent(QPaintEvent *event) override {
-		Ui::SettingsButton::paintEvent(event);
-		if (!hasFocus()) {
-			return;
-		}
-		auto painter = QPainter(this);
-		const auto inset = st::lineWidth / 2.;
-		painter.setPen(QPen(st::activeButtonBg->c, st::lineWidth));
-		painter.drawRect(QRectF(rect()).adjusted(inset, inset, -inset, -inset));
-	}
-
-private:
-	[[nodiscard]] static bool activationKey(not_null<QKeyEvent*> event) {
-		const auto key = event->key();
-		return (key == Qt::Key_Return)
-			|| (key == Qt::Key_Enter)
-			|| (key == Qt::Key_Space);
-	}
-
-	const not_null<Ui::GenericBox*> _box;
-};
 
 class PlaylistView final : public base::has_weak_ptr {
 public:
@@ -133,12 +70,29 @@ private:
 	void load(bool recordUse = false);
 	void receive(PlaylistAccountResult result, bool consumingUndo = false);
 	void render();
+	void renderLibrary();
+	void renderDetail();
+	[[nodiscard]] std::vector<PlaylistKeyRow> libraryRows() const;
+	[[nodiscard]] std::vector<PlaylistKeyRow> detailActions() const;
+	[[nodiscard]] std::vector<PlaylistKeyHint> libraryHints() const;
+	void activate(const PlaylistKeyRow &row);
+	void runAction(const QString &id);
+	[[nodiscard]] bool libraryKey(not_null<QKeyEvent*> e);
+	[[nodiscard]] bool detailKey(not_null<QKeyEvent*> e);
+	void addHints(std::vector<PlaylistKeyHint> hints);
+	void watchCursor(not_null<PlaylistKeyList*> list);
+	void focusView();
+	bool back();
+	void confirmDelete(const QString &id, bool forever);
+	void createNamed(const QString &title);
+	void createLiked();
+	void updateTitle();
 	void showLibrary(bool deleted);
 	void showFolder(QString folder);
 	void nameFolder(QString folder);
-	void movePlaylist();
+	void movePlaylist(QString id = {});
 	void showDetail(const QString &id);
-	void name(bool rename);
+	void name(bool rename, QString id = {});
 	void edit(PlaylistAccountEdit request);
 	void add(const QString &id);
 	void play(std::optional<uint64_t> documentId = std::nullopt);
@@ -147,8 +101,6 @@ private:
 	void reorder(std::vector<uint64_t> documentIds);
 	void verifySelectedDownload();
 	void label(rpl::producer<QString> text);
-	Ui::SettingsButton *button(rpl::producer<QString> text, Fn<void()> callback);
-	void pages(size_t count);
 
 	not_null<Ui::GenericBox*> _box;
 	base::weak_ptr<Window::SessionController> _window;
@@ -159,8 +111,12 @@ private:
 	std::optional<PlaylistStoreRead> _snapshot;
 	std::optional<PlaylistUndoRecord> _undo;
 	PlaylistPlaybackStatus _playback;
-	QPointer<Ui::SettingsButton> _retry;
 	QPointer<PlaylistSongList> _songList;
+	QPointer<PlaylistKeyList> _list;
+	QPointer<PlaylistKeyList> _actions;
+	QPointer<Ui::InputField> _filterField;
+	QString _filterText;
+	QString _cursorId;
 	QString _playlistId;
 	QString _folder;
 	not_null<Ui::FlatLabel*> _status;
@@ -169,7 +125,6 @@ private:
 	uint64_t _generation = 0;
 	uint64_t _downloadGeneration = 0;
 	std::set<uint64_t> _verifiedDownloads;
-	size_t _page = 0;
 	uint64_t _selectedSong = 0;
 	uint64_t _currentSong = 0;
 	int _songScrollTop = 0;
@@ -305,10 +260,12 @@ bool PlaylistView::current() const {
 }
 
 void PlaylistView::start() {
-	_box->setTitle(!_messages.empty()
-		? tr::lng_purple_playlists_add() : tr::lng_purple_playlists_title());
+	updateTitle();
 	_box->setWidth(st::boxWideWidth);
 	const auto weak = base::make_weak(this);
+	_box->setFocusCallback([=] {
+		if (const auto self = weak.get()) self->focusView();
+	});
 	_box->boxClosing() | rpl::on_next([=] {
 		if (const auto self = weak.get()) {
 			self->_closed = true;
@@ -317,9 +274,6 @@ void PlaylistView::start() {
 		}
 	}, _box->lifetime());
 	_box->addButton(tr::lng_close(), [box = _box] { box->closeBox(); });
-	_box->addButton(tr::lng_purple_playlists_refresh(), [=] {
-		if (const auto self = weak.get()) self->load();
-	});
 	if (!current()) {
 		_status->setText(tr::lng_purple_playlists_changed(tr::now));
 		return;
@@ -419,290 +373,700 @@ void PlaylistView::label(rpl::producer<QString> text) {
 	_rows->add(object_ptr<Ui::FlatLabel>(_rows, std::move(text), st::boxLabel), st::boxRowPadding);
 }
 
-Ui::SettingsButton *PlaylistView::button(
-		rpl::producer<QString> text,
-		Fn<void()> callback) {
-	const auto result = _rows->add(object_ptr<PlaylistActionButton>(
-		_rows, _box, std::move(text)));
-	result->setClickedCallback(std::move(callback));
-	return result;
-}
-
-void PlaylistView::pages(size_t count) {
-	const auto weak = base::make_weak(this);
-	if (_page > 0) {
-		button(tr::lng_purple_playlists_previous_page(), [=] {
-			if (const auto self = weak.get()) {
-				--self->_page;
-				self->load();
-			}
-		});
-	}
-	if ((_page + 1) * kPageSize < count) {
-		button(tr::lng_purple_playlists_next_page(), [=] {
-			if (const auto self = weak.get()) {
-				++self->_page;
-				self->load();
-			}
-		});
-	}
-}
-
 void PlaylistView::render() {
 	if (_songList) {
 		_selectedSong = _songList->selectedDocument();
 		_songScrollTop = _songList->scrollTop();
 		_songList->cancelInteraction();
 	}
+	if (_list && _list->current()) _cursorId = _list->current()->id;
+	const auto filterFocused = _filterField && _filterField->hasFocus();
 	_songList = nullptr;
-	_retry = nullptr;
+	_list = nullptr;
+	_actions = nullptr;
+	_filterField = nullptr;
 	_rows->clear();
 	playbackChanged(_playback);
 	_rows->setEnabled(true);
+	updateTitle();
 	if (!_snapshot) {
 		return;
 	}
+	if (_playlistId.isEmpty()) {
+		renderLibrary();
+	} else {
+		renderDetail();
+	}
 	const auto weak = base::make_weak(this);
+	crl::on_main(_box, [=] {
+		const auto self = weak.get();
+		if (!self || !self->current()) return;
+		if (filterFocused && self->_filterField) {
+			self->_filterField->setFocusFast();
+		} else {
+			self->focusView();
+		}
+	});
+}
+
+void PlaylistView::updateTitle() {
+	if (!_messages.empty()) {
+		_box->setTitle(tr::lng_purple_playlists_add());
+		return;
+	}
+	if (_deleted) {
+		_box->setTitle(tr::lng_purple_playlists_deleted());
+		return;
+	}
+	if (_snapshot && !_playlistId.isEmpty()) {
+		const auto &library = *_snapshot->library;
+		const auto i = library.playlists.find(_playlistId);
+		if (i != end(library.playlists) && !i->second.isPartial()) {
+			_box->setTitle(rpl::single(PlaylistTitle(_playlistId, i->second.title->value)));
+			return;
+		}
+	}
+	if (_snapshot && !_folder.isEmpty()) {
+		const auto folders = ReadPlaylistFolders(*_snapshot->state);
+		if (_folder == HyperFolderId()) {
+			_box->setTitle(rpl::single(u"Hyper"_q));
+			return;
+		} else if (folders && folders->names.contains(_folder)) {
+			_box->setTitle(rpl::single(folders->names.at(_folder)));
+			return;
+		}
+	}
+	_box->setTitle(tr::lng_purple_playlists_title());
+}
+
+void PlaylistView::focusView() {
+	if (_list) {
+		_list->setFocus();
+	} else if (_actions) {
+		_actions->setFocus();
+	}
+}
+
+void PlaylistView::watchCursor(not_null<PlaylistKeyList*> list) {
+	const auto weak = base::make_weak(this);
+	list->cursorMoves() | rpl::on_next([=](QRect rect) {
+		const auto self = weak.get();
+		if (!self || !list->hasFocus()) return;
+		const auto top = list->mapTo(self->_box->verticalLayout(), rect.topLeft()).y();
+		self->_box->scrollToY(top, top + rect.height());
+	}, list->lifetime());
+}
+
+void PlaylistView::addHints(std::vector<PlaylistKeyHint> hints) {
+	const auto widget = _rows->add(object_ptr<PlaylistKeyHints>(_rows), style::margins());
+	widget->setHints(std::move(hints));
+}
+
+std::vector<PlaylistKeyRow> PlaylistView::libraryRows() const {
+	auto result = std::vector<PlaylistKeyRow>();
+	if (!_snapshot) return result;
+	using Icon = PlaylistKeyRow::Icon;
 	const auto &library = *_snapshot->library;
 	const auto folders = ReadPlaylistFolders(*_snapshot->state);
 	const auto hyper = HyperFolderId();
-	if (!folders || (_folder != hyper && !folders->names.contains(_folder))) {
-		_folder.clear();
+	const auto picker = !_messages.empty();
+	const auto liked = LikedPlaylistId();
+	const auto tracks = [](size_t count) {
+		return tr::lng_purple_playlists_tracks(tr::now, lt_count, count);
+	};
+	const auto contains = [&](const Playlist &playlist) {
+		return picker && std::ranges::all_of(_messages, [&](const PlaylistMessage &message) {
+			const auto song = playlist.songs->find(message.documentId);
+			return song != end(*playlist.songs) && bool(song->second.value.source);
+		});
+	};
+	if (_deleted) {
+		for (const auto &[id, playlist] : library.playlists) {
+			if (!playlist.isPartial() && playlist.deleted->value) {
+				result.push_back({
+					.id = id,
+					.title = PlaylistTitle(id, playlist.title->value),
+					.detail = tr::lng_purple_playlists_restore(tr::now),
+				});
+			}
+		}
+		return result;
 	}
-	if (_playlistId.isEmpty()) {
-		if (_folder != hyper) {
-			button(tr::lng_purple_playlists_new(), [=] {
-				if (const auto self = weak.get()) self->name(false);
-			});
-		}
-		if (!_deleted && folders && _messages.empty()) {
-			if (_folder.isEmpty()) {
-				if (_messages.empty()) {
-					button(tr::lng_filters_new(), [=] {
-						if (const auto self = weak.get()) self->nameFolder({});
-					});
-				}
-				auto ordered = std::vector<std::pair<QString, QString>>();
-				for (const auto &[id, title] : folders->names) ordered.emplace_back(title, id);
-				std::sort(ordered.begin(), ordered.end(), [](const auto &a, const auto &b) {
-					return a.first.localeAwareCompare(b.first) < 0;
-				});
-				for (const auto &[title, id] : ordered) {
-					button(rpl::single(title), [=] {
-						if (const auto self = weak.get()) self->showFolder(id);
-					});
-				}
-				button(rpl::single(u"Hyper"_q), [=] {
-					if (const auto self = weak.get()) self->showFolder(hyper);
-				});
-			} else {
-				const auto folder = _folder;
-				button(tr::lng_purple_playlists_back(), [=] {
-					if (const auto self = weak.get()) self->showFolder({});
-				});
-				label(rpl::single(folder == hyper ? u"Hyper"_q : folders->names.at(folder)));
-				if (_messages.empty() && folder != hyper) {
-					button(tr::lng_filters_context_edit(), [=] {
-						if (const auto self = weak.get()) self->nameFolder(folder);
-					});
-					button(tr::lng_purple_playlist_remove_folder(), [=] {
-						const auto self = weak.get();
-						if (!self || !self->current() || self->_busy) return;
-						self->_window.get()->show(Ui::MakeConfirmBox({
-							.text = tr::lng_purple_playlist_remove_folder_confirm(tr::now),
-							.confirmed = [=](Fn<void()> close) {
-								close();
-								if (const auto live = weak.get()) {
-									live->edit({
-										.kind = PlaylistAccountEditKind::RemoveFolder,
-										.folderId = folder,
-									});
-								}
-							},
-							.confirmText = tr::lng_purple_playlist_remove_folder(),
-						}));
-					});
-				}
-			}
-		}
-		if (_messages.empty()) {
-			button(_deleted ? tr::lng_purple_playlists_title() : tr::lng_purple_playlists_deleted(), [=] {
-				if (const auto self = weak.get()) self->showLibrary(!self->_deleted);
-			});
-		}
-		auto entries = ListVisiblePlaylists(library, _snapshot->state->recentUse);
-		const auto liked = LikedPlaylistId();
-		if (!_deleted && folders && _messages.empty()) {
-			std::erase_if(entries, [&](const auto &entry) {
-				if (entry.id == liked) return !_folder.isEmpty();
-				const auto i = folders->placements.find(entry.id);
-				return i == folders->placements.end() ? !_folder.isEmpty() : i->second != _folder;
-			});
-		}
-		std::stable_partition(entries.begin(), entries.end(), [&](const auto &entry) {
-			return entry.id == liked;
+	const auto entries = ListVisiblePlaylists(library, _snapshot->state->recentUse);
+	const auto placement = [&](const QString &id) {
+		if (!folders) return QString();
+		const auto i = folders->placements.find(id);
+		return (i == folders->placements.end()) ? QString() : i->second;
+	};
+	if (_folder.isEmpty() || picker) {
+		const auto i = std::ranges::find(entries, liked, &PlaylistListEntry::id);
+		result.push_back({
+			.id = liked,
+			.title = tr::lng_purple_liked(tr::now),
+			.detail = (i != entries.end())
+				? tracks(i->visibleSongCount)
+				: tr::lng_purple_playlists_tracks(tr::now, lt_count, 0),
+			.icon = Icon::Liked,
+			.checked = (i != entries.end()) && contains(library.playlists.at(liked)),
 		});
-		if (_deleted) {
-			entries.clear();
-			for (const auto &[id, playlist] : library.playlists) {
-				if (!playlist.isPartial() && playlist.deleted->value) {
-					entries.push_back({ id, playlist.title->value });
-				}
-			}
-		}
-		_page = std::min(_page, entries.empty() ? size_t(0) : (entries.size() - 1) / kPageSize);
-		const auto stop = std::min(entries.size(), (_page + 1) * kPageSize);
-		if (entries.empty()) label(tr::lng_purple_playlists_empty());
-		for (auto i = _page * kPageSize; i < stop; ++i) {
-			const auto entry = entries[i];
-			auto text = PlaylistTitle(entry.id, entry.title);
-			if (!_deleted) text += u" ("_q + QString::number(qulonglong(entry.visibleSongCount)) + u")"_q;
-			if (!_messages.empty()) {
-				const auto &playlist = library.playlists.at(entry.id);
-				const auto contains = std::ranges::all_of(_messages, [&](const PlaylistMessage &message) {
-					const auto song = playlist.songs->find(message.documentId);
-					return song != end(*playlist.songs) && bool(song->second.value.source);
-				});
-				if (contains) {
-					text = tr::lng_purple_playlists_contains(tr::now, lt_name, text);
-				}
-			}
-			button(rpl::single(text), [=] {
-				const auto self = weak.get();
-				if (!self) return;
-				if (!self->_messages.empty()) self->add(entry.id);
-				else if (self->_deleted) self->edit({ .kind = PlaylistAccountEditKind::Restore, .playlistId = entry.id });
-				else self->showDetail(entry.id);
+	}
+	for (const auto &entry : entries) {
+		if (entry.id == liked || (!picker && placement(entry.id) != _folder)) continue;
+		result.push_back({
+			.id = entry.id,
+			.title = entry.title,
+			.detail = tracks(entry.visibleSongCount),
+			.checked = contains(library.playlists.at(entry.id)),
+		});
+	}
+	if (!picker && folders && _folder.isEmpty()) {
+		auto ordered = std::vector<std::pair<QString, QString>>();
+		for (const auto &[id, title] : folders->names) ordered.emplace_back(title, id);
+		std::sort(ordered.begin(), ordered.end(), [](const auto &a, const auto &b) {
+			return a.first.localeAwareCompare(b.first) < 0;
+		});
+		const auto inside = [&](const QString &folder) {
+			return std::ranges::count_if(entries, [&](const PlaylistListEntry &entry) {
+				return entry.id != liked && placement(entry.id) == folder;
+			});
+		};
+		for (const auto &[title, id] : ordered) {
+			result.push_back({
+				.id = u"folder:"_q + id,
+				.title = title,
+				.detail = tr::lng_purple_playlists_folder_count(tr::now, lt_count, inside(id)),
+				.icon = Icon::Folder,
 			});
 		}
-		pages(entries.size());
-	} else {
-		button(tr::lng_purple_playlists_back(), [=] {
-			if (const auto self = weak.get()) self->showLibrary(false);
+		result.push_back({
+			.id = u"folder:"_q + hyper,
+			.title = u"Hyper"_q,
+			.detail = tr::lng_purple_playlists_folder_count(tr::now, lt_count, inside(hyper)),
+			.icon = Icon::Hyper,
 		});
-		const auto i = library.playlists.find(_playlistId);
-		if (i == end(library.playlists) || i->second.isPartial() || i->second.deleted->value) {
-			label(tr::lng_purple_playlists_not_found());
-			return;
+	}
+	if (!picker && _folder.isEmpty()) {
+		result.push_back({
+			.id = u"deleted"_q,
+			.title = tr::lng_purple_playlists_deleted(tr::now),
+			.icon = Icon::Deleted,
+		});
+	}
+	if (picker || _folder != hyper) {
+		const auto name = _filterText.trimmed();
+		result.push_back({
+			.id = u"new"_q,
+			.title = name.isEmpty()
+				? tr::lng_purple_playlists_new(tr::now)
+				: tr::lng_purple_playlists_new_named(tr::now, lt_name, name),
+			.key = u"a"_q,
+			.icon = Icon::Add,
+			.pinned = true,
+		});
+	}
+	if (!picker && folders && _folder.isEmpty()) {
+		result.push_back({
+			.id = u"new-folder"_q,
+			.title = tr::lng_purple_playlists_new_folder(tr::now),
+			.key = u"o"_q,
+			.icon = Icon::AddFolder,
+			.pinned = true,
+		});
+	}
+	return result;
+}
+
+std::vector<PlaylistKeyHint> PlaylistView::libraryHints() const {
+	const auto picker = !_messages.empty();
+	auto result = std::vector<PlaylistKeyHint>{
+		{ { u"j"_q, u"k"_q }, tr::lng_purple_playlists_key_move(tr::now) },
+		{ { u"gg"_q, u"G"_q }, tr::lng_purple_playlists_key_ends(tr::now) },
+		{ { u"RET"_q }, picker
+			? tr::lng_purple_playlists_key_add(tr::now)
+			: _deleted
+			? tr::lng_purple_playlists_restore(tr::now)
+			: tr::lng_purple_playlists_key_open(tr::now) },
+		{ { u"/"_q }, tr::lng_purple_playlists_key_filter(tr::now) },
+	};
+	if (!_deleted) {
+		result.push_back({ { u"a"_q }, tr::lng_purple_playlists_new(tr::now) });
+	}
+	if (!picker && !_deleted) {
+		if (_folder.isEmpty()) {
+			result.push_back({ { u"o"_q }, tr::lng_purple_playlists_new_folder(tr::now) });
 		}
-		const auto &playlist = i->second;
-		const auto builtIn = (_playlistId == LikedPlaylistId());
-		label(rpl::single(PlaylistTitle(_playlistId, playlist.title->value)));
-		const auto songs = PlaylistVisibleSongIds(playlist);
-		button(tr::lng_purple_playlist_downloads(), [weak] {
-			const auto self = weak.get();
-			if (!self || !self->current() || self->_busy) return;
-			ShowPlaylistDownloadsBox(self->_window.get(), self->_playlistId, [weak] {
-				if (const auto self = weak.get()) self->load();
-			});
-		});
-		button(tr::lng_purple_playlists_play(), [=] {
-			if (const auto self = weak.get()) self->play();
-		})->setDisabled(songs.empty());
-		button(tr::lng_audio_player_shuffle(), [=] {
-			const auto self = weak.get();
-			if (!self || !self->current() || self->_busy) return;
-			Core::App().settings().setPlayerOrderMode(Media::OrderMode::Shuffle);
-			if (const auto live = weak.get()) live->play();
-		})->setDisabled(songs.empty());
-		_retry = button(tr::lng_purple_playlists_retry(), [=] {
-			const auto self = weak.get();
-			if (self && self->current()
-				&& self->_playback.playlistId == self->_playlistId
-				&& self->_playback.phase == PlaylistPlaybackPhase::RetryRequired) {
-				RetryAccountPlaylistPlayback(self->_session.get());
-			}
-		});
-		playbackChanged(_playback);
-		if (!builtIn) button(tr::lng_purple_playlists_rename(), [=] {
-			if (const auto self = weak.get()) self->name(true);
-		});
-		if (folders && !builtIn) {
-			button(tr::lng_purple_playlist_move_to_folder(), [=] {
-				if (const auto self = weak.get()) self->movePlaylist();
-			});
-		}
-		button(tr::lng_purple_playlists_copy(), [=] {
-			if (const auto self = weak.get()) {
-				self->edit({ .kind = PlaylistAccountEditKind::Copy, .entropy = Entropy(), .source = playlist });
-			}
-		});
-		if (!builtIn) button(tr::lng_purple_playlists_delete(), [=] {
-			if (const auto self = weak.get()) {
-				self->edit({ .kind = PlaylistAccountEditKind::Delete, .playlistId = self->_playlistId });
-			}
-		});
-		if (songs.empty()) {
-			label(tr::lng_purple_playlists_empty_songs());
-		} else {
-			auto rows = std::vector<PlaylistSongListRow>();
-			rows.reserve(songs.size());
-			for (const auto id : songs) {
-				const auto &meta = playlist.songs->at(id).value.source->meta;
-				rows.push_back({
-					.documentId = id,
-					.title = meta.title.isEmpty() ? tr::lng_purple_playlists_untitled(tr::now) : meta.title,
-					.performer = meta.performer,
-					.duration = Ui::FormatDurationText(meta.duration),
-				});
-			}
-			label(tr::lng_purple_playlists_list_help());
-			_songList = _rows->add(object_ptr<PlaylistSongList>(
-				_rows,
-				std::move(rows),
-				_selectedSong,
-				_songScrollTop,
-				[weak](uint64_t id) {
-					if (const auto self = weak.get()) self->play(id);
-				},
-				[weak](std::vector<uint64_t> order) {
-					if (const auto self = weak.get()) self->reorder(std::move(order));
-				}), style::margins());
-			button(tr::lng_link_move_up(), [weak] {
-				if (const auto self = weak.get()) {
-					if (self->current() && !self->_busy && self->_songList) self->_songList->moveSelected(-1);
-				}
-			});
-			button(tr::lng_link_move_down(), [weak] {
-				if (const auto self = weak.get()) {
-					if (self->current() && !self->_busy && self->_songList) self->_songList->moveSelected(1);
-				}
-			});
-			button(tr::lng_purple_playlists_remove(), [weak] {
-				const auto self = weak.get();
-				if (!self || !self->current() || self->_busy || !self->_songList) return;
-				const auto id = self->_songList->selectedDocument();
-				if (id) self->edit({
-					.kind = PlaylistAccountEditKind::RemoveSongs,
-					.playlistId = self->_playlistId,
-					.documentIds = { id },
-				});
-			});
-			_songList->setVerifiedDownloads(_verifiedDownloads);
-			button(tr::lng_purple_playlist_check_download(), [weak] {
-				if (const auto self = weak.get()) self->verifySelectedDownload();
-			});
-			updateSongPlayback();
-			if (_revealDocument && std::find(songs.begin(), songs.end(), *_revealDocument) != songs.end()) {
-				const auto list = _songList.data();
-				_revealDocument.reset();
-				crl::on_main(list, [=] {
-					const auto self = weak.get();
-					if (!self || !self->current() || self->_songList != list) return;
-					self->_box->scrollToWidget(list);
-					list->focusSelected();
-				});
-			}
-			_revealDocument.reset();
-		}
+		result.push_back({ { u"r"_q }, tr::lng_purple_playlists_key_rename(tr::now) });
+		result.push_back({ { u"m"_q }, tr::lng_purple_playlist_move_to_folder(tr::now) });
+	}
+	if (!picker) {
+		result.push_back({ { u"d"_q }, _deleted
+			? tr::lng_purple_playlists_delete_forever(tr::now)
+			: tr::lng_purple_playlists_key_delete(tr::now) });
+	}
+	if (_deleted || !_folder.isEmpty()) {
+		result.push_back({ { u"h"_q }, tr::lng_purple_playlists_key_back(tr::now) });
 	}
 	if (_undo && _undo->hasUndo()) {
-		button(tr::lng_purple_playlists_undo(), [=] {
-			if (const auto self = weak.get()) {
-				self->edit({ .kind = PlaylistAccountEditKind::Undo, .undo = *self->_undo });
-			}
-		});
+		result.push_back({ { u"u"_q }, tr::lng_purple_playlists_undo(tr::now) });
 	}
+	result.push_back({ { u"q"_q }, tr::lng_purple_playlists_key_close(tr::now) });
+	return result;
+}
+
+void PlaylistView::renderLibrary() {
+	const auto weak = base::make_weak(this);
+	const auto field = _rows->add(object_ptr<Ui::InputField>(
+		_rows,
+		st::defaultInputField,
+		Ui::InputField::Mode::SingleLine,
+		tr::lng_purple_playlists_filter()), st::boxRowPadding);
+	_filterField = field;
+	field->setText(_filterText);
+	const auto list = _rows->add(object_ptr<PlaylistKeyList>(_rows), style::margins());
+	_list = list;
+	list->setEmptyState(_deleted
+		? tr::lng_purple_playlists_deleted_empty(tr::now)
+		: tr::lng_purple_playlists_empty_title(tr::now),
+		_deleted ? QString() : tr::lng_purple_playlists_empty_hint(tr::now));
+	list->setFilter(_filterText);
+	list->setRows(libraryRows(), _cursorId);
+	list->setActivated([=](PlaylistKeyRow row) {
+		if (const auto self = weak.get()) self->activate(row);
+	});
+	list->setKeyHandler([=](not_null<QKeyEvent*> e) {
+		const auto self = weak.get();
+		return self && self->libraryKey(e);
+	});
+	watchCursor(list);
+	field->changes() | rpl::on_next([=] {
+		const auto self = weak.get();
+		if (!self || self->_list != list) return;
+		self->_filterText = field->getLastText();
+		list->setFilter(self->_filterText);
+		list->setRows(self->libraryRows());
+	}, field->lifetime());
+	field->submits() | rpl::on_next([=] {
+		list->setFocus();
+		list->activateCurrent();
+	}, field->lifetime());
+	base::install_event_filter(field->rawTextEdit(), [=](not_null<QEvent*> event) {
+		if (event->type() != QEvent::KeyPress) return base::EventFilterResult::Continue;
+		const auto key = static_cast<QKeyEvent*>(event.get())->key();
+		if (key == Qt::Key_Escape) {
+			if (field->getLastText().isEmpty()) {
+				list->setFocus();
+			} else {
+				field->setText(QString());
+			}
+			return base::EventFilterResult::Cancel;
+		} else if (key == Qt::Key_Down || key == Qt::Key_Up) {
+			list->setFocus();
+			list->move(key == Qt::Key_Down ? 1 : -1);
+			return base::EventFilterResult::Cancel;
+		}
+		return base::EventFilterResult::Continue;
+	});
+	const auto userPlaylists = std::ranges::count_if(libraryRows(), [](const PlaylistKeyRow &row) {
+		return row.icon == PlaylistKeyRow::Icon::Playlist;
+	});
+	if (!_deleted && _messages.empty() && _folder.isEmpty() && !userPlaylists) {
+		_rows->add(object_ptr<Ui::FlatLabel>(
+			_rows,
+			tr::lng_purple_playlists_empty_hint(),
+			st::boxDividerLabel), st::boxRowPadding);
+	}
+	addHints(libraryHints());
+}
+
+void PlaylistView::activate(const PlaylistKeyRow &row) {
+	if (!current() || _busy || !_snapshot) return;
+	const auto &library = *_snapshot->library;
+	if (row.id == u"new"_q) {
+		const auto title = _filterText.trimmed();
+		if (title.isEmpty()) {
+			name(false);
+		} else {
+			createNamed(title);
+		}
+	} else if (row.id == u"new-folder"_q) {
+		nameFolder({});
+	} else if (row.id == u"deleted"_q) {
+		showLibrary(true);
+	} else if (row.id.startsWith(u"folder:"_q)) {
+		_filterText.clear();
+		showFolder(row.id.mid(7));
+	} else if (_deleted) {
+		edit({ .kind = PlaylistAccountEditKind::Restore, .playlistId = row.id });
+	} else if (row.id == LikedPlaylistId() && !library.playlists.contains(row.id)) {
+		createLiked();
+	} else if (!_messages.empty()) {
+		add(row.id);
+	} else {
+		_filterText.clear();
+		showDetail(row.id);
+	}
+}
+
+bool PlaylistView::libraryKey(not_null<QKeyEvent*> e) {
+	const auto mods = e->modifiers() & ~(Qt::KeypadModifier | Qt::ShiftModifier);
+	if (mods) return false;
+	const auto row = _list ? _list->current() : nullptr;
+	const auto picker = !_messages.empty();
+	const auto liked = row && row->id == LikedPlaylistId();
+	const auto playlist = row && !row->id.contains(':') && !liked
+		&& row->id != u"new"_q && row->id != u"new-folder"_q && row->id != u"deleted"_q;
+	const auto folder = row && row->id.startsWith(u"folder:"_q)
+		&& row->id.mid(7) != HyperFolderId();
+	switch (e->key()) {
+	case Qt::Key_Slash:
+	case Qt::Key_I:
+		if (_filterField) _filterField->setFocusFast();
+		return true;
+	case Qt::Key_A:
+	case Qt::Key_N:
+		if (!_deleted && _folder != HyperFolderId()) name(false);
+		return true;
+	case Qt::Key_O:
+		if (!picker && !_deleted && _folder.isEmpty()) nameFolder({});
+		return true;
+	case Qt::Key_R:
+		if (e->modifiers() & Qt::ShiftModifier) {
+			load();
+		} else if (!picker && !_deleted && playlist) {
+			name(true, row->id);
+		} else if (!picker && folder) {
+			nameFolder(row->id.mid(7));
+		}
+		return true;
+	case Qt::Key_M:
+		if (!picker && !_deleted && playlist) movePlaylist(row->id);
+		return true;
+	case Qt::Key_D:
+	case Qt::Key_Delete:
+		if (picker) return true;
+		if (playlist) {
+			confirmDelete(row->id, _deleted);
+		} else if (folder) {
+			const auto id = row->id.mid(7);
+			const auto weak = base::make_weak(this);
+			_window.get()->show(Ui::MakeConfirmBox({
+				.text = tr::lng_purple_playlist_remove_folder_confirm(tr::now),
+				.confirmed = [=](Fn<void()> close) {
+					close();
+					if (const auto live = weak.get()) {
+						live->edit({
+							.kind = PlaylistAccountEditKind::RemoveFolder,
+							.folderId = id,
+						});
+					}
+				},
+				.confirmText = tr::lng_purple_playlist_remove_folder(),
+				.confirmStyle = &st::attentionBoxButton,
+			}));
+		}
+		return true;
+	case Qt::Key_U:
+		if (_undo && _undo->hasUndo()) {
+			edit({ .kind = PlaylistAccountEditKind::Undo, .undo = *_undo });
+		}
+		return true;
+	case Qt::Key_H:
+	case Qt::Key_Backspace:
+	case Qt::Key_Left:
+		return back();
+	case Qt::Key_Q:
+		_box->closeBox();
+		return true;
+	}
+	return false;
+}
+
+bool PlaylistView::back() {
+	if (!_playlistId.isEmpty()) {
+		showLibrary(false);
+		return true;
+	} else if (_deleted) {
+		showLibrary(false);
+		return true;
+	} else if (!_folder.isEmpty()) {
+		const auto folder = _folder;
+		_cursorId = u"folder:"_q + folder;
+		showFolder({});
+		return true;
+	}
+	return false;
+}
+
+void PlaylistView::confirmDelete(const QString &id, bool forever) {
+	if (!current() || _busy || !_snapshot || id == LikedPlaylistId()) return;
+	const auto &library = *_snapshot->library;
+	const auto i = library.playlists.find(id);
+	if (i == end(library.playlists) || i->second.isPartial()) return;
+	const auto title = i->second.title->value;
+	const auto weak = base::make_weak(this);
+	_window.get()->show(Ui::MakeConfirmBox({
+		.text = forever
+			? tr::lng_purple_playlists_delete_forever_confirm(tr::now, lt_name, title)
+			: tr::lng_purple_playlists_delete_confirm(tr::now, lt_name, title),
+		.confirmed = [=](Fn<void()> close) {
+			close();
+			if (const auto live = weak.get()) {
+				live->edit({
+					.kind = forever
+						? PlaylistAccountEditKind::DeleteForever
+						: PlaylistAccountEditKind::Delete,
+					.playlistId = id,
+				});
+			}
+		},
+		.confirmText = forever
+			? tr::lng_purple_playlists_delete_forever()
+			: tr::lng_purple_playlists_key_delete(),
+		.confirmStyle = &st::attentionBoxButton,
+	}));
+}
+
+void PlaylistView::createNamed(const QString &title) {
+	const auto valid = CreatePlaylist(
+		{},
+		title,
+		QByteArray(kPlaylistIdEntropyBytes, char(0)),
+		Now(),
+		_account.userId);
+	if (!valid) {
+		_status->setText(tr::lng_purple_playlists_bad_name(tr::now));
+		return;
+	}
+	_filterText.clear();
+	edit({
+		.kind = PlaylistAccountEditKind::Create,
+		.title = title,
+		.folderId = (_messages.empty() && _folder != HyperFolderId()) ? _folder : QString(),
+		.entropy = Entropy(),
+	});
+}
+
+void PlaylistView::createLiked() {
+	edit({
+		.kind = PlaylistAccountEditKind::Create,
+		.title = QString::fromLatin1(kLikedPlaylistTitle),
+		.entropy = LikedPlaylistEntropy(),
+	});
+}
+
+std::vector<PlaylistKeyRow> PlaylistView::detailActions() const {
+	auto result = std::vector<PlaylistKeyRow>();
+	if (!_snapshot) return result;
+	const auto &library = *_snapshot->library;
+	const auto i = library.playlists.find(_playlistId);
+	if (i == end(library.playlists) || i->second.isPartial() || i->second.deleted->value) {
+		return result;
+	}
+	using Icon = PlaylistKeyRow::Icon;
+	const auto builtIn = (_playlistId == LikedPlaylistId());
+	const auto songs = !PlaylistVisibleSongIds(i->second).empty();
+	const auto folders = ReadPlaylistFolders(*_snapshot->state);
+	const auto action = [&](QString id, QString title, QString key, const style::icon *glyph) {
+		result.push_back({
+			.id = std::move(id),
+			.title = std::move(title),
+			.key = std::move(key),
+			.icon = Icon::Action,
+			.glyph = glyph,
+		});
+	};
+	if (songs) {
+		action(u"play"_q, tr::lng_purple_playlists_play(tr::now), u"p"_q, &st::menuIconSoundOn);
+		action(u"shuffle"_q, tr::lng_audio_player_shuffle(tr::now), u"s"_q, &st::menuIconChangeOrder);
+	}
+	if (_playback.playlistId == _playlistId
+		&& _playback.phase == PlaylistPlaybackPhase::RetryRequired) {
+		action(u"retry"_q, tr::lng_purple_playlists_retry(tr::now), u"t"_q, &st::menuIconRestore);
+	}
+	action(u"downloads"_q, tr::lng_purple_playlist_downloads(tr::now), u"w"_q, &st::menuIconDownload);
+	if (!builtIn) {
+		action(u"rename"_q, tr::lng_purple_playlists_rename(tr::now), u"r"_q, &st::menuIconEdit);
+		if (folders) {
+			action(u"move"_q, tr::lng_purple_playlist_move_to_folder(tr::now), u"m"_q, &st::menuIconAddToFolder);
+		}
+	}
+	action(u"copy"_q, tr::lng_purple_playlists_copy(tr::now), u"c"_q, &st::menuIconCopy);
+	if (songs) {
+		action(u"remove"_q, tr::lng_purple_playlists_remove(tr::now), u"x"_q, &st::menuIconRemove);
+		action(u"check"_q, tr::lng_purple_playlist_check_download(tr::now), u"v"_q, &st::menuIconInfo);
+	}
+	if (_undo && _undo->hasUndo()) {
+		action(u"undo"_q, tr::lng_purple_playlists_undo(tr::now), u"u"_q, &st::menuIconRestore);
+	}
+	if (!builtIn) {
+		action(u"delete"_q, tr::lng_purple_playlists_delete(tr::now), u"d"_q, &st::menuIconDelete);
+		result.back().danger = true;
+	}
+	return result;
+}
+
+void PlaylistView::runAction(const QString &id) {
+	if (!current() || _busy || !_snapshot) return;
+	const auto &library = *_snapshot->library;
+	const auto i = library.playlists.find(_playlistId);
+	if (i == end(library.playlists)) return;
+	if (id == u"play"_q) {
+		play();
+	} else if (id == u"shuffle"_q) {
+		Core::App().settings().setPlayerOrderMode(Media::OrderMode::Shuffle);
+		play();
+	} else if (id == u"retry"_q) {
+		if (_playback.playlistId == _playlistId
+			&& _playback.phase == PlaylistPlaybackPhase::RetryRequired) {
+			RetryAccountPlaylistPlayback(_session.get());
+		}
+	} else if (id == u"downloads"_q) {
+		const auto weak = base::make_weak(this);
+		ShowPlaylistDownloadsBox(_window.get(), _playlistId, [weak] {
+			if (const auto self = weak.get()) self->load();
+		});
+	} else if (id == u"rename"_q) {
+		name(true);
+	} else if (id == u"move"_q) {
+		movePlaylist();
+	} else if (id == u"copy"_q) {
+		edit({ .kind = PlaylistAccountEditKind::Copy, .entropy = Entropy(), .source = i->second });
+	} else if (id == u"remove"_q) {
+		const auto song = _songList ? _songList->selectedDocument() : 0;
+		if (song) edit({
+			.kind = PlaylistAccountEditKind::RemoveSongs,
+			.playlistId = _playlistId,
+			.documentIds = { song },
+		});
+	} else if (id == u"check"_q) {
+		verifySelectedDownload();
+	} else if (id == u"undo"_q) {
+		if (_undo && _undo->hasUndo()) {
+			edit({ .kind = PlaylistAccountEditKind::Undo, .undo = *_undo });
+		}
+	} else if (id == u"delete"_q) {
+		confirmDelete(_playlistId, false);
+	}
+}
+
+bool PlaylistView::detailKey(not_null<QKeyEvent*> e) {
+	const auto mods = e->modifiers() & ~(Qt::KeypadModifier | Qt::ShiftModifier);
+	if (mods) return false;
+	const auto key = e->key();
+	if (key == Qt::Key_H || key == Qt::Key_Backspace) {
+		return back();
+	} else if (key == Qt::Key_Q) {
+		_box->closeBox();
+		return true;
+	}
+	const auto text = e->text().toLower();
+	if (text.isEmpty()) return false;
+	for (const auto &row : detailActions()) {
+		if (row.key == text) {
+			runAction(row.id);
+			return true;
+		}
+	}
+	return false;
+}
+
+void PlaylistView::renderDetail() {
+	const auto weak = base::make_weak(this);
+	const auto &library = *_snapshot->library;
+	const auto i = library.playlists.find(_playlistId);
+	if (i == end(library.playlists) || i->second.isPartial() || i->second.deleted->value) {
+		label(tr::lng_purple_playlists_not_found());
+		addHints({ { { u"h"_q }, tr::lng_purple_playlists_key_back(tr::now) } });
+		return;
+	}
+	const auto &playlist = i->second;
+	const auto songs = PlaylistVisibleSongIds(playlist);
+	label(rpl::single(tr::lng_purple_playlists_tracks(tr::now, lt_count, songs.size())));
+	const auto actions = _rows->add(object_ptr<PlaylistKeyList>(_rows), style::margins());
+	_actions = actions;
+	actions->setRows(detailActions(), _cursorId);
+	actions->setActivated([=](PlaylistKeyRow row) {
+		if (const auto self = weak.get()) self->runAction(row.id);
+	});
+	actions->setKeyHandler([=](not_null<QKeyEvent*> e) {
+		const auto self = weak.get();
+		return self && self->detailKey(e);
+	});
+	watchCursor(actions);
+	if (songs.empty()) {
+		label(tr::lng_purple_playlists_empty_songs());
+	} else {
+		auto rows = std::vector<PlaylistSongListRow>();
+		rows.reserve(songs.size());
+		for (const auto id : songs) {
+			const auto &meta = playlist.songs->at(id).value.source->meta;
+			rows.push_back({
+				.documentId = id,
+				.title = meta.title.isEmpty() ? tr::lng_purple_playlists_untitled(tr::now) : meta.title,
+				.performer = meta.performer,
+				.duration = Ui::FormatDurationText(meta.duration),
+			});
+		}
+		_songList = _rows->add(object_ptr<PlaylistSongList>(
+			_rows,
+			std::move(rows),
+			_selectedSong,
+			_songScrollTop,
+			[weak](uint64_t id) {
+				if (const auto self = weak.get()) self->play(id);
+			},
+			[weak](std::vector<uint64_t> order) {
+				if (const auto self = weak.get()) self->reorder(std::move(order));
+			}), style::margins());
+		const auto songList = _songList.data();
+		const auto pendingG = std::make_shared<bool>(false);
+		_songList->setKeyHandler([=](QKeyEvent *e) {
+			const auto self = weak.get();
+			if (!self) return false;
+			const auto plain = !(e->modifiers() & ~(Qt::KeypadModifier | Qt::ShiftModifier));
+			const auto shift = (e->modifiers() & Qt::ShiftModifier) != 0;
+			const auto g = std::exchange(*pendingG, false);
+			if (!plain) return self->detailKey(e);
+			switch (e->key()) {
+			case Qt::Key_J: songList->navigate(TrackListAction::Down); return true;
+			case Qt::Key_K: songList->navigate(TrackListAction::Up); return true;
+			case Qt::Key_G:
+				if (shift) {
+					songList->navigate(TrackListAction::Last);
+				} else if (g) {
+					songList->navigate(TrackListAction::First);
+				} else {
+					*pendingG = true;
+				}
+				return true;
+			}
+			return self->detailKey(e);
+		});
+		_songList->setVerifiedDownloads(_verifiedDownloads);
+		updateSongPlayback();
+		if (_revealDocument && std::find(songs.begin(), songs.end(), *_revealDocument) != songs.end()) {
+			const auto list = _songList.data();
+			_revealDocument.reset();
+			crl::on_main(list, [=] {
+				const auto self = weak.get();
+				if (!self || !self->current() || self->_songList != list) return;
+				self->_box->scrollToWidget(list);
+				list->focusSelected();
+			});
+		}
+		_revealDocument.reset();
+	}
+	auto hints = std::vector<PlaylistKeyHint>{
+		{ { u"j"_q, u"k"_q }, tr::lng_purple_playlists_key_move(tr::now) },
+	};
+	if (!songs.empty()) {
+		hints.push_back({ { u"RET"_q }, tr::lng_purple_playlists_play(tr::now) });
+		hints.push_back({ { u"TAB"_q }, tr::lng_purple_playlists_key_songs(tr::now) });
+		hints.push_back({ { u"M-↑"_q, u"M-↓"_q }, tr::lng_purple_playlists_key_reorder(tr::now) });
+	}
+	hints.push_back({ { u"h"_q }, tr::lng_purple_playlists_key_back(tr::now) });
+	hints.push_back({ { u"q"_q }, tr::lng_purple_playlists_key_close(tr::now) });
+	addHints(std::move(hints));
 }
 
 void PlaylistView::verifySelectedDownload() {
@@ -748,7 +1112,6 @@ void PlaylistView::showLibrary(bool deleted) {
 	_revealDocument.reset();
 	_playlistId.clear();
 	_deleted = deleted;
-	_page = 0;
 	_playbackLabel->setText(QString());
 	load();
 }
@@ -768,9 +1131,11 @@ void PlaylistView::nameFolder(QString folder) {
 	const auto id = folder.isEmpty() ? FormatPlaylistId(Entropy()).value_or(QString()) : folder;
 	if (id.isEmpty()) return;
 	_window.get()->show(Box<Ui::GenericBox>([=](not_null<Ui::GenericBox*> box) {
-		box->setTitle(folder.isEmpty() ? tr::lng_filters_new() : tr::lng_filters_edit());
+		box->setTitle(folder.isEmpty()
+			? tr::lng_purple_playlists_new_folder()
+			: tr::lng_purple_playlists_rename_folder());
 		const auto field = box->addRow(object_ptr<Ui::InputField>(box,
-			st::defaultInputField, Ui::InputField::Mode::SingleLine, tr::lng_filters_new_name()));
+			st::defaultInputField, Ui::InputField::Mode::SingleLine, tr::lng_purple_playlists_folder_name()));
 		field->setText(title);
 		box->setFocusCallback([=] { field->setFocusFast(); });
 		const auto submit = [=] {
@@ -794,13 +1159,14 @@ void PlaylistView::nameFolder(QString folder) {
 	}));
 }
 
-void PlaylistView::movePlaylist() {
-	if (!current() || _busy || !_snapshot || _playlistId.isEmpty()) return;
+void PlaylistView::movePlaylist(QString playlistId) {
+	if (playlistId.isEmpty()) playlistId = _playlistId;
+	if (!current() || _busy || !_snapshot || playlistId.isEmpty()
+		|| playlistId == LikedPlaylistId()) return;
 	const auto folders = ReadPlaylistFolders(*_snapshot->state);
 	if (!folders) return;
 	auto ids = std::vector<QString>{ QString() };
 	auto labels = std::vector<QString>{ tr::lng_purple_playlist_top_level(tr::now) };
-	const auto playlistId = _playlistId;
 	const auto current = folders->placements.find(playlistId);
 	auto index = 0;
 	for (const auto &[id, name] : folders->names) {
@@ -820,7 +1186,7 @@ void PlaylistView::movePlaylist() {
 			.options = labels,
 			.initialSelection = index,
 			.callback = [=](int chosen) {
-				if (const auto self = weak.get(); self && self->_playlistId == playlistId
+				if (const auto self = weak.get(); self
 					&& chosen >= 0 && chosen < int(ids.size())) {
 					self->edit({ .kind = PlaylistAccountEditKind::MoveToFolder,
 						.playlistId = playlistId, .folderId = ids[chosen] });
@@ -839,15 +1205,15 @@ void PlaylistView::showDetail(const QString &id) {
 	_songScrollTop = 0;
 	_revealDocument.reset();
 	_playlistId = id;
-	_page = 0;
 	playbackChanged(_playback);
 	load(true);
 }
 
-void PlaylistView::name(bool rename) {
+void PlaylistView::name(bool rename, QString id) {
 	if (!current() || _busy || !_snapshot) return;
 	const auto weak = base::make_weak(this);
-	const auto id = _playlistId;
+	if (id.isEmpty()) id = _playlistId;
+	if (rename && (id.isEmpty() || id == LikedPlaylistId())) return;
 	const auto title = rename ? _snapshot->library->playlists.at(id).title->value : QString();
 	_window.get()->show(Box<Ui::GenericBox>([=](not_null<Ui::GenericBox*> box) {
 		box->setTitle(rename ? tr::lng_purple_playlists_rename() : tr::lng_purple_playlists_new());
@@ -903,7 +1269,6 @@ void PlaylistView::edit(PlaylistAccountEdit request) {
 		const auto relinked = result.edit ? result.edit->relinkedCount : size_t(0);
 		if (ok && (kind == PlaylistAccountEditKind::Delete || kind == PlaylistAccountEditKind::Restore)) {
 			self->_playlistId.clear();
-			self->_page = 0;
 		}
 		if (ok && kind == PlaylistAccountEditKind::Create && self->_messages.empty()) self->_playlistId = id;
 		self->receive(std::move(result), kind == PlaylistAccountEditKind::Undo);
@@ -923,6 +1288,7 @@ void PlaylistView::edit(PlaylistAccountEdit request) {
 				.severity = ModalNotices::NoticeSeverity::Info,
 				.fallbackToast = [=] { if (boxShow && boxShow->valid()) { boxShow->showToast(msg); } },
 			});
+			if (!afterRender->_messages.empty()) afterRender->_box->closeBox();
 		}
 	});
 }
@@ -973,9 +1339,8 @@ void PlaylistView::play(std::optional<uint64_t> documentId) {
 
 void PlaylistView::playbackChanged(PlaylistPlaybackStatus status) {
 	_playback = std::move(status);
-	if (_retry) {
-		_retry->setDisabled(_playback.playlistId != _playlistId
-			|| _playback.phase != PlaylistPlaybackPhase::RetryRequired);
+	if (_actions) {
+		_actions->setRows(detailActions());
 	}
 	_playbackLabel->setText(_playback.playlistId == _playlistId
 		? PlaybackText(_playback) : QString());

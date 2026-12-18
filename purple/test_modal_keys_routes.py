@@ -1231,11 +1231,19 @@ ordered(music, "_list->setArtworkSession(&session());", "LikedSongs(result.snaps
 ordered(read("purple/purple_chat_music.cpp"), "case MusicTrackAction::ToggleLiked: toggleLiked(track);",
         "void ChatMusicBox::toggleLiked(", "ToggleLikedNowPlaying(", "ToggleLikedTracks(")
 playlists_box = read("purple/purple_playlists_box.cpp")
-ordered(playlists_box, "const auto liked = LikedPlaylistId();", "if (!_deleted && folders && _messages.empty())",
-        "if (entry.id == liked) return !_folder.isEmpty();", "std::stable_partition(", "entry.id == liked")
-ordered(playlists_box, "const auto builtIn = (_playlistId == LikedPlaylistId());",
-        "if (!builtIn) button(tr::lng_purple_playlists_rename()", "if (folders && !builtIn)",
-        "if (!builtIn) button(tr::lng_purple_playlists_delete()")
+ordered(playlists_box, "std::vector<PlaylistKeyRow> PlaylistView::libraryRows() const {",
+        "const auto liked = LikedPlaylistId();", "if (_folder.isEmpty() || picker) {", ".icon = Icon::Liked,",
+        "if (entry.id == liked || (!picker && placement(entry.id) != _folder)) continue;")
+ordered(playlists_box, "std::vector<PlaylistKeyRow> PlaylistView::detailActions() const {",
+        "const auto builtIn = (_playlistId == LikedPlaylistId());", "if (!builtIn) {", "u\"rename\"_q",
+        "u\"move\"_q", "if (!builtIn) {", "u\"delete\"_q")
+ordered(playlists_box, "bool PlaylistView::libraryKey(", "case Qt::Key_Slash:", "case Qt::Key_A:",
+        "case Qt::Key_O:", "case Qt::Key_R:", "case Qt::Key_M:", "case Qt::Key_D:", "confirmDelete(",
+        "case Qt::Key_Q:")
+ordered(playlists_box, "void PlaylistView::confirmDelete(", "id == LikedPlaylistId()", "Ui::MakeConfirmBox(",
+        "PlaylistAccountEditKind::DeleteForever", "PlaylistAccountEditKind::Delete")
+ordered(read("purple/purple_playlists_list.cpp"), "void PlaylistKeyList::keyPressEvent(", "moveToEdge(false);",
+        "_keyHandler(e)", "Qt::Key_J", "Qt::Key_K", "activateCurrent();")
 ordered(playlists_box, "void ToggleLikedTracks(", "CapturePlaylistSong(session, message)",
         "PlaylistAccountEditKind::ToggleLiked", "removedCount", "lng_purple_liked_removed",
         "lng_purple_liked_added", "lng_purple_liked_already")
