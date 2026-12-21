@@ -62,6 +62,23 @@ enum class DeliveryRoute {
 	StatusLinePersistent,
 };
 
+// One member of a list value: a bare number (a chat id) or a quoted string.
+struct NoticeListEntry {
+	QString key; // Normalized: digits without '_' or '+', or the unquoted string.
+	uint64_t rawId = 0; // Nonzero for a numeric member.
+	uint64_t peerId = 0; // The resolved chat, filled when the notice opens.
+	QString label; // What to show; the raw text until resolved.
+};
+
+// What changed between two list values, for showing members instead of the
+// whole "[...] -> [...]" text.
+struct NoticeListDiff {
+	std::vector<NoticeListEntry> added;
+	std::vector<NoticeListEntry> removed;
+	int unchanged = 0;
+	bool reordered = false;
+};
+
 struct NoticeRow {
 	QString label;
 	QString before;
@@ -71,7 +88,141 @@ struct NoticeRow {
 	bool isWarning = false;
 	bool isInactive = false;
 	bool hasConfigPeerIds = false;
+	std::optional<NoticeListDiff> listDiff;
 };
+
+// Splits a flat TOML-like array ("[1, 2_000, 'x', \"y\"]") into its members.
+// Returns nullopt for anything else: scalars, nested arrays, inline tables,
+// comments, so the caller falls back to the raw text.
+[[nodiscard]] inline std::optional<std::vector<NoticeListEntry>> ParseConfigListValue(
+		const QString &raw) {
+	const auto text = raw.trimmed();
+	if (text.size() < 2 || text.front() != u'[' || text.back() != u']') {
+		return std::nullopt;
+	}
+	auto result = std::vector<NoticeListEntry>();
+	auto token = QString();
+	auto quoted = std::optional<QString>();
+	const auto flush = [&](bool last) -> bool {
+		const auto bare = token.trimmed();
+		token.clear();
+		if (quoted) {
+			if (!bare.isEmpty()) {
+				return false;
+			}
+			result.push_back({ .key = *quoted, .label = *quoted });
+			quoted.reset();
+			return true;
+		}
+		if (bare.isEmpty()) {
+			return last; // "[]" and a trailing comma only.
+		}
+		auto digits = bare;
+		digits.remove(u'_');
+		if (digits.startsWith(u'+')) {
+			digits.remove(0, 1);
+		}
+		auto ok = false;
+		const auto id = digits.toULongLong(&ok);
+		if (!ok || digits.isEmpty() || !digits.front().isDigit()) {
+			return false;
+		}
+		const auto key = QString::number(id);
+		result.push_back({ .key = key, .rawId = id, .label = bare });
+		return true;
+	};
+	const auto body = QStringView(text).mid(1, text.size() - 2);
+	for (auto i = qsizetype(0); i < body.size(); ++i) {
+		const auto ch = body[i];
+		if (ch == u'"' || ch == u'\'') {
+			if (quoted || !token.trimmed().isEmpty()) {
+				return std::nullopt;
+			}
+			auto value = QString();
+			auto closed = false;
+			for (++i; i < body.size(); ++i) {
+				const auto c = body[i];
+				if (c == ch) {
+					closed = true;
+					break;
+				} else if (c == u'\\' && ch == u'"' && i + 1 < body.size()) {
+					value.append(body[++i]);
+				} else {
+					value.append(c);
+				}
+			}
+			if (!closed) {
+				return std::nullopt;
+			}
+			quoted = value;
+			token.clear();
+		} else if (ch == u',') {
+			if (!flush(false)) {
+				return std::nullopt;
+			}
+		} else if (ch == u'[' || ch == u']' || ch == u'{' || ch == u'}' || ch == u'#'
+				|| ch == u'=') {
+			return std::nullopt;
+		} else {
+			token.append(ch);
+		}
+	}
+	if (!flush(true)) {
+		return std::nullopt;
+	}
+	return result;
+}
+
+// Members added and removed, counting duplicates; nullopt unless both values
+// are lists. A missing value counts as an empty list.
+[[nodiscard]] inline std::optional<NoticeListDiff> DiffConfigLists(
+		const std::optional<QString> &before,
+		const std::optional<QString> &after) {
+	if (!before && !after) {
+		return std::nullopt;
+	}
+	const auto parsedBefore = before
+		? ParseConfigListValue(*before)
+		: std::make_optional(std::vector<NoticeListEntry>());
+	const auto parsedAfter = after
+		? ParseConfigListValue(*after)
+		: std::make_optional(std::vector<NoticeListEntry>());
+	if (!parsedBefore || !parsedAfter) {
+		return std::nullopt;
+	}
+	auto result = NoticeListDiff();
+	auto available = std::map<QString, int>();
+	for (const auto &entry : *parsedAfter) {
+		++available[entry.key];
+	}
+	auto kept = QStringList();
+	for (const auto &entry : *parsedBefore) {
+		auto &count = available[entry.key];
+		if (count > 0) {
+			--count;
+			++result.unchanged;
+			kept.push_back(entry.key);
+		} else {
+			result.removed.push_back(entry);
+		}
+	}
+	auto previous = std::map<QString, int>();
+	for (const auto &entry : *parsedBefore) {
+		++previous[entry.key];
+	}
+	auto keptAfter = QStringList();
+	for (const auto &entry : *parsedAfter) {
+		auto &count = previous[entry.key];
+		if (count > 0) {
+			--count;
+			keptAfter.push_back(entry.key);
+		} else {
+			result.added.push_back(entry);
+		}
+	}
+	result.reordered = (kept != keptAfter);
+	return result;
+}
 
 struct NoticeRecord {
 	uint64_t id = 0;

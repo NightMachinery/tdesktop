@@ -800,8 +800,9 @@ ordered(wait_cpp, "void PendingWait::report", ".session = session", ".background
 notices_cpp = read("purple/purple_notices.cpp")
 ordered(notices_cpp, "sessionDataAboutToBeCleared", "clearAccount",
         "WindowMatchesAccount", "CanExposeNoticeInWindow",
-        "ResolveNoticePeerLabel", "peerFromUser(bare)", "peerFromChat(bare)",
-        "peerFromChannel(bare)", "PickerVisible", "ResolvePeerIdsInConfigValue",
+        "PeerData *ResolveNoticePeer(", "peerFromUser(bare)", "peerFromChat(bare)",
+        "peerFromChannel(bare)", "PickerVisible", "ResolveNoticePeerLabel",
+        "ResolvePeerIdsInConfigValue", "entry.peerId = peer->id.value",
         "void SubmitNotice", "Actions().erase(id)", "ShowPurpleNotice",
         "ShowPurpleAck", "MaybeFlushPendingNotices", "OpenPurpleNoticeHistory",
         "clearHistoryAndPending")

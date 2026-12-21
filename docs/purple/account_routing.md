@@ -389,6 +389,16 @@ app-wide list, and warn when a retained definition loses all members. Open in th
 notice retains the account and source snapshot. Observers seed on account/source
 changes, suppress repeated notices and never rename or delete account members.
 
+A changed list value (`lists.*.members`, `presets.*.pinned`, or any flat array)
+shows as a member diff instead of the whole old and new text: a count line ("+2
+added · −1 removed · 27 unchanged", plus "order changed" when only the order
+moved), then one row per removed and added member with the chat's userpic and
+name. Ids resolve only through the notice's own account and only for chats Work
+Mode shows; others read "Unknown chat <id>". Copy logs keeps the raw values.
+`DiffConfigLists` in `purple_notice_state.h` does the parsing and counting
+(host case `notice-list-diff`); values it cannot parse keep the old
+`before → after` line.
+
 Sync choice and History previews capture the opening account's mode and name
 changed own members as unused here under Follow. Sync choice Apply also retains
 that opening own-file target and weak session, so changing mode or app-wide source

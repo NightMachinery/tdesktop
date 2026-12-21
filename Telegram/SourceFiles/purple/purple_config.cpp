@@ -1960,6 +1960,7 @@ void ShowAccountListReloadNotices() {
 						.tag = std::move(tag),
 						.isInactive = !usedHere,
 						.hasConfigPeerIds = ModalNotices::IsPeerIdConfigKey(key.table, key.key),
+						.listDiff = ModalNotices::DiffConfigLists(key.beforeValue, key.afterValue),
 					});
 				} else {
 					hasWarning = true;

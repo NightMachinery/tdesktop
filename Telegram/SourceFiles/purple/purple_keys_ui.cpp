@@ -3588,9 +3588,18 @@ private:
 
 class NoticeBodyWidget final : public Ui::RpWidget {
 public:
-	NoticeBodyWidget(not_null<QWidget*> parent, ModalNotices::NoticeRecord record)
+	NoticeBodyWidget(
+		not_null<QWidget*> parent,
+		ModalNotices::NoticeRecord record,
+		Main::Session *session)
 	: RpWidget(parent)
 	, _record(std::move(record)) {
+		if (session) {
+			_session = base::make_weak(session);
+			session->downloaderTaskFinished() | rpl::on_next([this] {
+				update();
+			}, lifetime());
+		}
 	}
 
 	void relayout(int w) {
@@ -3677,8 +3686,10 @@ protected:
 				innerY += 22;
 			}
 
-			if (!row.before.isEmpty() || !row.after.isEmpty()) {
-				const auto valText = row.before + u"  ->  "_q + row.after;
+			if (row.listDiff) {
+				innerY += listDiffSection(&p, *row.listDiff, row.isInactive, innerX, innerY, innerW);
+			} else if (!row.before.isEmpty() || !row.after.isEmpty()) {
+				const auto valText = valueChangeText(row, rtl);
 				const auto fm = QFontMetrics(mono);
 				const auto br = fm.boundingRect(QRect(0, 0, innerW, 4000), hAlign | Qt::TextWordWrap, valText);
 				p.setFont(mono);
@@ -3714,8 +3725,11 @@ private:
 		} else if (tagW > 0) {
 			h += 22;
 		}
-		if (!row.before.isEmpty() || !row.after.isEmpty()) {
-			const auto valText = row.before + u"  ->  "_q + row.after;
+		if (row.listDiff) {
+			h += const_cast<NoticeBodyWidget*>(this)->listDiffSection(
+				nullptr, *row.listDiff, row.isInactive, 0, 0, innerW);
+		} else if (!row.before.isEmpty() || !row.after.isEmpty()) {
+			const auto valText = valueChangeText(row, false);
 			const auto br = QFontMetrics(mono).boundingRect(
 				QRect(0, 0, innerW, 4000), Qt::AlignLeft | Qt::TextWordWrap, valText);
 			h += br.height() + 4;
@@ -3743,7 +3757,151 @@ private:
 		return y + 8;
 	}
 
+	[[nodiscard]] static QString valueChangeText(
+			const ModalNotices::NoticeRow &row,
+			bool rtl) {
+		return row.before + (rtl ? u"  \u2190  "_q : u"  \u2192  "_q) + row.after;
+	}
+
+	// The members a list value gained and lost, one row each with the chat's
+	// userpic, under a one-line count. Measures only when p is null.
+	int listDiffSection(
+			Painter *p,
+			const ModalNotices::NoticeListDiff &diff,
+			bool inactive,
+			int x,
+			int y,
+			int w) {
+		constexpr auto kSummaryH = 24;
+		constexpr auto kEntryH = 32;
+		constexpr auto kSignSize = 18;
+		constexpr auto kAvatarSize = 26;
+		const auto count = int(diff.removed.size() + diff.added.size());
+		const auto height = kSummaryH + count * kEntryH + (count ? 4 : 0);
+		if (!p) {
+			return height;
+		}
+		const auto rtl = IsRtl(this);
+		const auto good = inactive ? st::windowSubTextFg->c : st::boxTextFgGood->c;
+		const auto bad = inactive ? st::windowSubTextFg->c : st::boxTextFgError->c;
+		const auto sub = st::windowSubTextFg->c;
+
+		// Summary: "+2 added · −1 removed · 27 unchanged".
+		auto parts = std::vector<std::pair<QString, QColor>>();
+		if (!diff.added.empty()) {
+			parts.push_back({ u"+%1 added"_q.arg(diff.added.size()), good });
+		}
+		if (!diff.removed.empty()) {
+			parts.push_back({ u"\u2212%1 removed"_q.arg(diff.removed.size()), bad });
+		}
+		if (diff.unchanged > 0) {
+			parts.push_back({ u"%1 unchanged"_q.arg(diff.unchanged), sub });
+		}
+		if (diff.reordered) {
+			parts.push_back({ u"order changed"_q, sub });
+		}
+		if (parts.empty()) {
+			parts.push_back({ u"no member changes"_q, sub });
+		}
+		const auto &font = st::semiboldFont;
+		const auto separator = u"  \u00B7  "_q;
+		p->setFont(font);
+		auto cursor = rtl ? (x + w) : x;
+		const auto baseline = y + (kSummaryH - font->height) / 2 + font->ascent;
+		const auto drawPiece = [&](const QString &text, const QColor &color) {
+			const auto tw = font->width(text);
+			const auto px = rtl ? (cursor - tw) : cursor;
+			p->setPen(color);
+			p->drawText(px, baseline, text);
+			cursor = rtl ? px : (cursor + tw);
+		};
+		for (auto i = 0; i != int(parts.size()); ++i) {
+			if (i) {
+				drawPiece(separator, sub);
+			}
+			drawPiece(parts[i].first, parts[i].second);
+		}
+
+		auto rowY = y + kSummaryH + 2;
+		const auto paintEntry = [&](const ModalNotices::NoticeListEntry &entry, bool added) {
+			const auto color = added ? good : bad;
+			const auto midY = rowY + kEntryH / 2;
+			const auto signX = rtl ? (x + w - kSignSize) : x;
+			auto signFill = color;
+			signFill.setAlpha(36);
+			p->setPen(Qt::NoPen);
+			p->setBrush(signFill);
+			p->drawEllipse(QRect(signX, midY - kSignSize / 2, kSignSize, kSignSize));
+			p->setFont(st::semiboldFont);
+			p->setPen(color);
+			p->drawText(
+				QRect(signX, midY - kSignSize / 2, kSignSize, kSignSize),
+				Qt::AlignCenter,
+				added ? u"+"_q : u"\u2212"_q);
+
+			const auto avatarX = rtl
+				? (signX - 10 - kAvatarSize)
+				: (signX + kSignSize + 10);
+			const auto avatarY = midY - kAvatarSize / 2;
+			const auto session = _session.get();
+			const auto peer = (session && entry.peerId)
+				? session->data().peerLoaded(PeerId(entry.peerId))
+				: nullptr;
+			if (peer) {
+				peer->loadUserpic();
+				auto &view = _avatars[entry.peerId];
+				if (!added) {
+					p->setOpacity(inactive ? 0.45 : 0.6);
+				} else if (inactive) {
+					p->setOpacity(0.6);
+				}
+				peer->paintUserpic(*p, view, avatarX, avatarY, kAvatarSize, true);
+				p->setOpacity(1.);
+			} else {
+				// A chat this account cannot show, or a quoted string member.
+				p->setPen(Qt::NoPen);
+				p->setBrush(st::windowBgOver);
+				p->drawEllipse(QRect(avatarX, avatarY, kAvatarSize, kAvatarSize));
+				p->setFont(st::semiboldFont);
+				p->setPen(st::windowSubTextFg);
+				const auto glyph = entry.rawId
+					? u"?"_q
+					: entry.label.left(1).toUpper();
+				p->drawText(
+					QRect(avatarX, avatarY, kAvatarSize, kAvatarSize),
+					Qt::AlignCenter,
+					glyph);
+			}
+
+			const auto nameX = rtl ? x : (avatarX + kAvatarSize + 10);
+			const auto nameW = std::max(
+				40,
+				rtl ? (avatarX - 10 - x) : (x + w - nameX));
+			const auto name = (entry.rawId && !entry.peerId)
+				? (u"Unknown chat "_q + entry.label)
+				: entry.label;
+			auto nameFont = QFont(st::normalFont->f);
+			nameFont.setStrikeOut(!added);
+			p->setFont(nameFont);
+			p->setPen((added && !inactive && entry.peerId) ? st::windowFg : st::windowSubTextFg);
+			p->drawText(
+				QRect(nameX, rowY, nameW, kEntryH),
+				(rtl ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter,
+				ElideText(nameFont, name, nameW));
+			rowY += kEntryH;
+		};
+		for (const auto &entry : diff.removed) {
+			paintEntry(entry, false);
+		}
+		for (const auto &entry : diff.added) {
+			paintEntry(entry, true);
+		}
+		return height;
+	}
+
 	ModalNotices::NoticeRecord _record;
+	base::weak_ptr<Main::Session> _session;
+	std::map<uint64_t, Ui::PeerUserpicView> _avatars;
 	bool _laidOut = false;
 };
 
@@ -3767,7 +3925,7 @@ public:
 		_focusedButton = int(_buttons.size()) - 1;
 		_openedAtMs = crl::now();
 
-		auto body = object_ptr<NoticeBodyWidget>(_scroll, _config.record);
+		auto body = object_ptr<NoticeBodyWidget>(_scroll, _config.record, _config.session);
 		_body = body.data();
 		_scroll->setOwnedWidget(std::move(body));
 	}

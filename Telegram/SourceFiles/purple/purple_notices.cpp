@@ -188,11 +188,11 @@ void EnsureLogoutHook(Main::Session *session, const QString &accountKey) {
 	return ModalKeysEnabled() && CanPresentNotice(window, accountKey);
 }
 
-[[nodiscard]] std::optional<QString> ResolveNoticePeerLabel(
+[[nodiscard]] PeerData *ResolveNoticePeer(
 		not_null<Main::Session*> session,
 		uint64_t rawId) {
 	if (rawId > PeerId::kChatTypeMask) {
-		return std::nullopt;
+		return nullptr;
 	}
 	const auto bare = BareId(rawId);
 	const auto &data = session->data();
@@ -205,15 +205,19 @@ void EnsureLogoutHook(Main::Session *session, const QString &accountKey) {
 	for (const auto candidate : candidates) {
 		if (candidate) {
 			if (peer) {
-				return std::nullopt;
+				return nullptr;
 			}
 			peer = candidate;
 		}
 	}
-	if (!peer || !PickerVisible(peer)) {
-		return std::nullopt;
-	}
-	const auto name = peer->name().trimmed();
+	return (peer && PickerVisible(peer)) ? peer : nullptr;
+}
+
+[[nodiscard]] std::optional<QString> ResolveNoticePeerLabel(
+		not_null<Main::Session*> session,
+		uint64_t rawId) {
+	const auto peer = ResolveNoticePeer(session, rawId);
+	const auto name = peer ? peer->name().trimmed() : QString();
 	return name.isEmpty() ? std::nullopt : std::make_optional(name);
 }
 
@@ -230,6 +234,21 @@ void EnsureLogoutHook(Main::Session *session, const QString &accountKey) {
 		if (row.hasConfigPeerIds) {
 			row.before = ModalNotices::ResolvePeerIdsInConfigValue(row.before, lookup);
 			row.after = ModalNotices::ResolvePeerIdsInConfigValue(row.after, lookup);
+			if (row.listDiff) {
+				for (auto *list : { &row.listDiff->added, &row.listDiff->removed }) {
+					for (auto &entry : *list) {
+						if (!entry.rawId) {
+							continue;
+						}
+						const auto peer = ResolveNoticePeer(session, entry.rawId);
+						const auto name = peer ? peer->name().trimmed() : QString();
+						if (!name.isEmpty()) {
+							entry.peerId = peer->id.value;
+							entry.label = name;
+						}
+					}
+				}
+			}
 		}
 	}
 	return rec;
@@ -275,6 +294,9 @@ void OpenNoticeLayerForRecord(
 	}
 	auto layer = ModalUi::CreateNoticeLayer({
 		.record = ResolveNoticeLabels(window.get(), rec),
+		.session = (rec.accountKey == kAppKey)
+			? nullptr
+			: window->controller().maybeSession(),
 		.primaryActionLabel = guardedAction ? rec.primaryActionLabel : QString(),
 		.onPrimaryAction = std::move(guardedAction),
 		.onCopy = [weakWin, current] {

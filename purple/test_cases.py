@@ -34,6 +34,11 @@ CASES = {
         'frameworks': ['QtCore', 'QtGui'],
         'build_libraries': ['libswscale.a'],
     },
+    'notice-list-diff': {
+        'program': 'notice_list_diff_cases.cpp',
+        'units': [],
+        'frameworks': ['QtCore'],
+    },
     'chat-palette': {
         'program': 'chat_palette_cases.cpp',
         'units': [],

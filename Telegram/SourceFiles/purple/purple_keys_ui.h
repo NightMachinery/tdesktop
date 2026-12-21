@@ -227,6 +227,8 @@ struct TopicPickerConfig {
 
 struct NoticeLayerConfig {
 	ModalNotices::NoticeRecord record;
+	// For userpics of the chats in a list diff; their ids come resolved.
+	Main::Session *session = nullptr;
 	QString primaryActionLabel;
 	Fn<void()> onPrimaryAction;
 	Fn<bool()> onCopy;
