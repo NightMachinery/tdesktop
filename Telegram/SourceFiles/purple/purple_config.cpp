@@ -1935,7 +1935,19 @@ void ShowAccountListReloadNotices() {
 				const auto name = (finding.label.isEmpty() || finding.label == address)
 					? address
 					: (finding.label + u" ("_q + address + u")"_q);
-				if (finding.kind == ConfigImpactKind::ValueChanged) {
+				if (finding.kind == ConfigImpactKind::ValueChanged
+					&& key.addressKind == ConfigChangeAddressKind::ListDefinition) {
+					// Key rows already show the table, and a removal gets the ListLoss warning.
+					if (key.afterValue && !key.beforeValue) {
+						const auto usedHere = ConfigImpactFindingUsedHere(finding);
+						rows.push_back({
+							.label = name,
+							.tag = usedHere ? u"Used here"_q : u"Not used here"_q,
+							.detail = u"New list."_q,
+							.isInactive = !usedHere,
+						});
+					}
+				} else if (finding.kind == ConfigImpactKind::ValueChanged) {
 					const auto beforeRaw = key.beforeValue.value_or(tr::lng_purple_transfer_absent(tr::now));
 					const auto afterRaw = key.afterValue.value_or(tr::lng_purple_transfer_absent(tr::now));
 					const auto usedHere = ConfigImpactFindingUsedHere(finding);
