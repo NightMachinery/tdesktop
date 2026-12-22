@@ -21,6 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_app_config.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
+#include "purple/hooks/transcripts.h"
 #include "settings/sections/settings_dictation.h"
 #include "speech/speech_settings.h"
 #include "speech/speech_transcriber.h"
@@ -159,7 +160,13 @@ void Transcribes::toggle(not_null<HistoryItem*> item) {
 	const auto id = item->fullId();
 	auto i = _map.find(id);
 	if (i == _map.end()) {
-		if (onDevice(item)) {
+		if (auto saved = Purple::SavedTranscript(item, onDevice(item))) {
+			const auto roundview = saved->roundview;
+			_map.emplace(id, std::move(*saved));
+			if (roundview) {
+				_session->data().requestItemViewRefresh(item);
+			}
+		} else if (onDevice(item)) {
 			transcribeLocally(item);
 		} else {
 			load(item);
@@ -232,6 +239,7 @@ void Transcribes::apply(const MTPDupdateTranscribedAudio &update) {
 	const auto text = qs(update.vtext());
 	j->second.result = text;
 	j->second.pending = update.is_pending();
+	Purple::KeepTranscript(_session, j->first, j->second);
 	if (const auto item = _session->data().message(i->second)) {
 		if (j->second.roundview) {
 			_session->data().requestItemViewRefresh(item);
@@ -283,6 +291,7 @@ void Transcribes::load(not_null<HistoryItem*> item) {
 		entry.result = qs(data.vtext());
 		entry.transcriptionId = data.vtranscription_id().v;
 		_ids.emplace(entry.transcriptionId, id);
+		Purple::KeepTranscript(_session, id, entry);
 		if (const auto item = _session->data().message(id)) {
 			toggleRound(item, entry);
 			_session->data().requestItemResize(item);
@@ -349,6 +358,7 @@ void Transcribes::localFinished(
 	entry.pending = false;
 	if (result == Result::Done) {
 		entry.unrecognized = entry.result.isEmpty();
+		Purple::KeepTranscript(_session, id, entry);
 	} else if (result == Result::TooLong) {
 		entry.failed = true;
 		entry.toolong = true;

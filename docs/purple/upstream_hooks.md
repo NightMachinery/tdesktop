@@ -2167,3 +2167,17 @@ Purple entry points to the provisional composer.
   `queue.nextTask`. Purple keeps the stock order, gives every fourth part to
   the longest-waiting ready task, and runs the stuck-download watchdog. See
   [media_playback.md](media_playback.md).
+
+### Saved voice transcripts
+
+All hooks go through `purple/hooks/transcripts.h`. See
+[voice_transcripts.md](voice_transcripts.md).
+
+- `api/api_transcribes.cpp`: `toggle` opens `Purple::SavedTranscript` before it
+  transcribes; `apply`, the `load` answer and `localFinished` hand each entry to
+  `Purple::KeepTranscript`, which ignores unfinished ones.
+- `history/history_inner_widget.cpp`: `addReplyAction` ends with
+  `Purple::AddCopyTranscriptAction`, so both the bubble menu and the
+  play-button menu get it.
+- `history/view/history_view_context_menu.cpp`: the same call before
+  `Purple::AddMarkdownDocumentCopyAction`, when nothing is selected.

@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "purple/purple_recording_recovery.h"
 #include "purple/purple_recording_round.h"
 #include "purple/purple_recording_round_media.h"
+#include "purple/purple_transcripts.h"
 
 #include "apiwrap.h"
 #include "api/api_common.h"
@@ -582,6 +583,7 @@ void FinishVoice() {
 } // namespace
 
 void ForgetRecordingsAtLogout(Main::Account &account) {
+	ForgetTranscriptsAtLogout(account);
 	auto index = -1;
 	for (const auto &entry : Core::App().domain().accounts()) {
 		if (entry.account.get() == &account) {

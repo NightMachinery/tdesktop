@@ -411,6 +411,9 @@ floating round, by shortcut and from the system media controls, and crash-safe
 recordings with the Recording bin, is documented in
 [media_recording.md](media_recording.md).
 
+Saved voice transcripts and Copy Transcript are documented in
+[voice_transcripts.md](voice_transcripts.md).
+
 The opt-in local control socket and standalone Go command are documented in
 [control_socket.md](control_socket.md).
 

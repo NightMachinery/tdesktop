@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_context_menu.h"
 
+#include "purple/hooks/transcripts.h"
 #include "purple/purple_copy.h"
 #include "purple/purple_hint_role.h"
 #include "purple/purple_archive_v2_boxes.h"
@@ -1853,6 +1854,9 @@ void FillContextMenuItems(
 	}
 
 	AddTopMessageActions(result, request, list);
+	if (!request.overSelection && !hasSelection) {
+		Purple::AddCopyTranscriptAction(result, item);
+	}
 	Purple::AddMarkdownDocumentCopyAction(result, list, item,
 		!request.overSelection && !hasSelection, request.pointState != PointState::GroupPart);
 	if (lnkPhoto && request.selectedItems.empty()) {

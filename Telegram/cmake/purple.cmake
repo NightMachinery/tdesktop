@@ -354,6 +354,11 @@ PRIVATE
     purple/purple_recording_settings.h
     purple/purple_recording_store.cpp
     purple/purple_recording_store.h
+    purple/purple_transcript_book.cpp
+    purple/purple_transcript_book.h
+    purple/purple_transcripts.cpp
+    purple/purple_transcripts.h
+    purple/hooks/transcripts.h
     purple/purple_mute.cpp
     purple/purple_mute.h
     purple/purple_notification_privacy.cpp

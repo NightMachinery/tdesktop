@@ -39,6 +39,11 @@ CASES = {
         'units': [],
         'frameworks': ['QtCore'],
     },
+    'transcript-book': {
+        'program': 'transcript_book_cases.cpp',
+        'units': ['purple/purple_transcript_book.cpp'],
+        'frameworks': ['QtCore'],
+    },
     'chat-palette': {
         'program': 'chat_palette_cases.cpp',
         'units': [],

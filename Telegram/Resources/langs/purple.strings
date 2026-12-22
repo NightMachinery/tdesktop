@@ -89,6 +89,7 @@ docs/purple/upstream_hooks.md.
 "lng_purple_preset_snapshot_lists" = "Warning: '{name}' runs from the last working copy of these lists: {names}. settings.toml no longer defines them. Choose Normal or another preset, or restore a file that defines them.";
 
 "lng_purple_copy_as_markdown" = "Copy as Markdown";
+"lng_purple_copy_transcript" = "Copy Transcript";
 
 "lng_purple_peek_end_on_focus" = "End Peek when Telegram loses focus";
 "lng_purple_peek_end_on_focus_about" = "Only on this device. Ends active Peek after 2 seconds in another app, or immediately on lock. Turning this off waits.";

@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/history_inner_widget.h"
 #include "purple/hooks/media_playback.h"
+#include "purple/hooks/transcripts.h"
 #include "purple/purple_archive_v2_boxes.h"
 #include "purple/purple_hint_role.h"
 #include "purple/purple_copy.h"
@@ -3482,6 +3483,9 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 						});
 				}
 			}
+		}
+		if (!isUponSelected) {
+			Purple::AddCopyTranscriptAction(_menu.get(), item);
 		}
 	};
 

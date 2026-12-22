@@ -12,6 +12,7 @@
 #include "purple/purple_archive_v2_service.h"
 #include "purple/purple_archive_lifecycle_capture.h"
 #include "purple/purple_markdown_current.h"
+#include "purple/purple_transcripts.h"
 #include "ui/text/text_entity.h"
 
 #include <QtCore/QJsonArray>
@@ -152,6 +153,7 @@ void ObserveArchiveShortSent(not_null<Main::Session*> session, not_null<HistoryI
 }
 
 void ObserveArchiveDelete(not_null<Main::Session*> session, PeerId peer, const QVector<MTPint> &ids, int pts) {
+	ForgetDeletedTranscripts(session, peer, ids);
 	const auto token = "delete/" + QByteArray::number(pts);
 	for (const auto &id : ids) {
 		const auto message = MsgId(id.v);
