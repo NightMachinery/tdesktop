@@ -54,6 +54,11 @@ PRIVATE
     purple/purple_control_subscriptions.cpp
     purple/purple_control_server.h
     purple/purple_control_settings.cpp
+    purple/purple_control_posts.cpp
+    purple/purple_control_posts.h
+    purple/purple_control_posts_app.cpp
+    purple/purple_control_posts_ui.cpp
+    purple/purple_control_posts_ui.h
     purple/purple_control_send.cpp
     purple/purple_control_send.h
     purple/purple_control_send_app.cpp

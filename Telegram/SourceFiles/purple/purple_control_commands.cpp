@@ -13,6 +13,7 @@ const auto Commands = std::array{
 	u"window.open-music"_q, u"emoji.render"_q,
 	u"media.toggle"_q, u"media.play"_q, u"media.pause"_q, u"media.now"_q, u"lock"_q, u"subscribe"_q, u"unsubscribe"_q,
 	u"media.music-link"_q, u"media.play-music-link"_q, u"message.send"_q,
+	u"posts.chats"_q, u"posts.list"_q, u"posts.get"_q, u"posts.edit"_q, u"posts.delete"_q,
 };
 
 }
@@ -45,15 +46,16 @@ void ControlConsent::invalidate() {
 
 QString ControlGroupName(int index) {
 	const auto groups = std::array{
-		u"window"_q, u"media.control"_q, u"media.info"_q, u"lock"_q, u"emoji"_q, u"send"_q,
+		u"window"_q, u"media.control"_q, u"media.info"_q, u"lock"_q, u"emoji"_q, u"send"_q, u"posts"_q,
 	};
 	return (index >= 0 && index < groups.size()) ? groups[index] : QString();
 }
 
-QJsonArray ControlCommandNames(bool sendEnabled) {
+QJsonArray ControlCommandNames(bool sendEnabled, bool postsEnabled) {
 	auto result = QJsonArray();
 	for (const auto &name : Commands) {
-		if (name != u"message.send"_q || sendEnabled) {
+		if ((name != u"message.send"_q || sendEnabled)
+			&& (!name.startsWith(u"posts."_q) || postsEnabled)) {
 			result.append(name);
 		}
 	}
@@ -94,6 +96,9 @@ ControlResult AuthorizeControlCommand(const QString &command, const ControlPolic
 			}
 		}
 	}
+	if (command.startsWith(u"posts."_q) && !policy.groups[kControlPostsGroup]) {
+		return ControlError(u"capability-off"_q, u"Enable Read and change posts in Purple Settings."_q);
+	}
 	if (command.startsWith(u"window."_q)) {
 		if (!policy.groups[0]) return ControlError(u"capability-off"_q, u"The window capability is disabled."_q);
 		if ((policy.locked && command == u"window.open-music"_q)
@@ -131,6 +136,29 @@ ControlResult AuthorizeControlCommand(const QString &command, const ControlPolic
 	return {};
 }
 
+ControlResult AuthorizeControlPosts(
+		const QString &command,
+		const ControlPolicy &policy,
+		const ControlPostTarget &target) {
+	auto error = AuthorizeControlCommand(command, policy);
+	if (!error.code.isEmpty()) {
+		return error;
+	}
+	const auto i = policy.postChats.find(target.key);
+	if (i == policy.postChats.end()) {
+		return ControlError(u"not-allowed"_q, u"This chat is not in Chats agents can use in Purple Settings."_q);
+	} else if (policy.locked && i->second.list != ControlPostList::Locked) {
+		return ControlError(u"locked"_q, u"This chat is unavailable while Purple is locked."_q);
+	} else if (target.hidden) {
+		return ControlError(u"hidden"_q, u"Chat hidden by Work Mode."_q);
+	} else if (target.change && !i->second.change) {
+		return ControlError(u"read-only"_q, u"This chat is read-only for agents in Purple Settings."_q);
+	} else if (i->second.list == ControlPostList::Ask && !target.approved) {
+		return ControlError(u"approval-needed"_q, u"This chat needs approval in Purple."_q);
+	}
+	return {};
+}
+
 void DispatchControlRequest(
 		const ControlRequest &request,
 		const ControlPolicy &policy,
@@ -139,7 +167,8 @@ void DispatchControlRequest(
 		ControlReply reply,
 		const ControlEmojiAdapter &emoji,
 		const ControlMediaAdapter &media,
-		const ControlSendAdapter &send) {
+		const ControlOperationAdapter &send,
+		const ControlOperationAdapter &posts) {
 	if (auto error = AuthorizeControlCommand(request.command, policy)
 		; !error.code.isEmpty()) {
 		reply(std::move(error));
@@ -153,7 +182,9 @@ void DispatchControlRequest(
 		reply({ QJsonObject{
 			{ u"version"_q, 1 }, { u"minor"_q, 1 }, { u"build"_q, build.left(256) },
 			{ u"automation"_q, policy.enabled }, { u"groups"_q, groups },
-			{ u"commands"_q, ControlCommandNames(policy.enabled && policy.groups[kControlSendGroup]) },
+			{ u"commands"_q, ControlCommandNames(
+				policy.enabled && policy.groups[kControlSendGroup],
+				policy.enabled && policy.groups[kControlPostsGroup]) },
 		} });
 		return;
 	}
@@ -162,6 +193,14 @@ void DispatchControlRequest(
 			send(request, policy, std::move(reply));
 		} else {
 			reply(ControlError(u"unsupported"_q, u"Send service unavailable."_q));
+		}
+		return;
+	}
+	if (request.command.startsWith(u"posts."_q)) {
+		if (posts) {
+			posts(request, policy, std::move(reply));
+		} else {
+			reply(ControlError(u"unsupported"_q, u"Posts service unavailable."_q));
 		}
 		return;
 	}

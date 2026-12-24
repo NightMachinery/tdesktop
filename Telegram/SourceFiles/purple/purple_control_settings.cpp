@@ -1,6 +1,7 @@
 #include "purple/purple_control.h"
 
 #include "purple/purple_control_commands.h"
+#include "purple/purple_control_posts_ui.h"
 #include "purple/purple_control_send.h"
 #include "core/application.h"
 #include "data/data_peer.h"
@@ -139,7 +140,8 @@ rpl::producer<QString> GroupTitle(int index) {
 	case 2: return tr::lng_purple_control_media_info();
 	case 3: return tr::lng_purple_control_lock();
 	case 4: return tr::lng_purple_control_emoji();
-	default: return tr::lng_purple_control_send();
+	case kControlSendGroup: return tr::lng_purple_control_send();
+	default: return tr::lng_purple_control_posts();
 	}
 }
 
@@ -233,6 +235,30 @@ void BuildControlSettings(::Settings::Builder::SectionBuilder &builder) {
 					}
 				},
 				.keywords = { u"send"_q, u"locked"_q, u"exceptions"_q },
+			});
+		} else if (index == kControlPostsGroup) {
+			builder.addButton({
+				.id = u"advanced/purple_control_posts_chats"_q,
+				.title = tr::lng_purple_control_posts_chats(),
+				.st = &st::settingsButtonNoIcon,
+				.onClick = [=] {
+					if (window) {
+						window->show(Box(ControlPostChatsBox, &window->session()));
+					}
+				},
+				.keywords = { u"agents"_q, u"posts"_q, u"channels"_q },
+			});
+			builder.addButton({
+				.id = u"advanced/purple_control_posts_expiry"_q,
+				.title = tr::lng_purple_control_posts_expiry(),
+				.st = &st::settingsButtonNoIcon,
+				.label = ControlSettingsChanges() | rpl::map(ControlApprovalHoursText),
+				.onClick = [=] {
+					if (window) {
+						window->show(Box(ControlApprovalHoursBox));
+					}
+				},
+				.keywords = { u"agents"_q, u"approval"_q },
 			});
 		} else if (index != 3) {
 			const auto unit = index == 0 ? ControlLockUnit::Window

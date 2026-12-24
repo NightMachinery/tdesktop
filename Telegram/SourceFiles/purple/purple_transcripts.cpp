@@ -375,20 +375,23 @@ void KeepTranscript(
 	}
 }
 
-void AddCopyTranscriptAction(
-		not_null<Ui::PopupMenu*> menu,
-		HistoryItem *item) {
-	if (!item || !KeptDocument(item)) {
-		return;
+QString SavedTranscriptText(not_null<HistoryItem*> item) {
+	if (!KeptDocument(item)) {
+		return {};
 	}
 	const auto &entry = item->history()->session().api().transcribes().entry(
 		item);
 	const auto saved = Find(item);
-	const auto text = Complete(entry)
-		? entry.result
-		: saved
-		? saved->text
-		: QString();
+	return Complete(entry) ? entry.result : saved ? saved->text : QString();
+}
+
+void AddCopyTranscriptAction(
+		not_null<Ui::PopupMenu*> menu,
+		HistoryItem *item) {
+	if (!item) {
+		return;
+	}
+	const auto text = SavedTranscriptText(item);
 	if (text.isEmpty()) {
 		return;
 	}

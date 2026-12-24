@@ -45,6 +45,14 @@ std::optional<ControlDestination> ParseControlDestination(QStringView value) {
 	};
 }
 
+std::optional<ControlParseMode> ParseControlParseMode(const QString &value) {
+	return (value == u"md"_q) ? std::make_optional(ControlParseMode::Markdown)
+		: (value == u"html"_q) ? std::make_optional(ControlParseMode::Html)
+		: (value == u"none"_q) ? std::make_optional(ControlParseMode::Plain)
+		: (value == u"rich"_q) ? std::make_optional(ControlParseMode::Rich)
+		: std::nullopt;
+}
+
 std::optional<ControlSendArgs> ParseControlSend(const ControlRequest &request) {
 	auto result = ControlSendArgs();
 	const auto &arguments = request.arguments;
@@ -75,18 +83,11 @@ std::optional<ControlSendArgs> ParseControlSend(const ControlRequest &request) {
 				result.paths.push_back(path.toString());
 			}
 		} else if (key == u"parse_mode"_q) {
-			const auto mode = value.toString();
-			if (mode == u"md"_q) {
-				result.mode = ControlParseMode::Markdown;
-			} else if (mode == u"html"_q) {
-				result.mode = ControlParseMode::Html;
-			} else if (mode == u"none"_q) {
-				result.mode = ControlParseMode::Plain;
-			} else if (mode == u"rich"_q) {
-				result.mode = ControlParseMode::Rich;
-			} else {
+			const auto mode = ParseControlParseMode(value.toString());
+			if (!mode) {
 				return {};
 			}
+			result.mode = *mode;
 		} else if (key == u"max_parts"_q || key == u"account"_q) {
 			const auto number = ControlIntegerArgument(request, key);
 			if (!number || *number < 0 || *number > std::numeric_limits<int>::max()) {

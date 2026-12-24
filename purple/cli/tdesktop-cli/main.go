@@ -23,7 +23,7 @@ import (
 const lineLimit = 64 * 1024
 const callTimeout = 2 * time.Second
 
-var usage = "usage: tdesktop-cli [--socket PATH] [--json] ping|hello|windows|activate N|cycle|music|emoji render ID [--px N]|media toggle|play|pause [--voice|--music]|media now|media music-link|media play-music-link TOKEN|voice now|lock|watch [media|lock|all]\n" + sendUsage
+var usage = "usage: tdesktop-cli [--socket PATH] [--json] ping|hello|windows|activate N|cycle|music|emoji render ID [--px N]|media toggle|play|pause [--voice|--music]|media now|media music-link|media play-music-link TOKEN|voice now|lock|watch [media|lock|all]\n" + sendUsage + "\n" + postsUsage
 
 type options struct {
 	socket      string
@@ -32,6 +32,7 @@ type options struct {
 	args        map[string]any
 	sendTimeout time.Duration
 	printIDs    bool
+	allPosts    bool
 }
 
 type response struct {
@@ -63,6 +64,11 @@ func parseOptionsWithInput(args []string, input io.Reader) (options, error) {
 				return o, errors.New("emoji and media options are unavailable for send")
 			}
 			return parseSendOptions(o, args[i+1:], input)
+		case a == "posts" && len(positional) == 0:
+			if pixels != "" || mediaType != "" {
+				return o, errors.New("emoji and media options are unavailable for posts")
+			}
+			return parsePostsOptions(o, args[i+1:], input)
 		case a == "--json":
 			o.asJSON = true
 		case a == "--socket":
@@ -352,7 +358,7 @@ func decodeControlReply(line []byte) ([]byte, response, int, error) {
 	}
 	code := 1
 	switch reply.Error.Code {
-	case "automation-disabled", "capability-off", "locked":
+	case "automation-disabled", "capability-off", "locked", "not-allowed", "read-only", "approval-needed", "denied":
 		code = 2
 	case "unsupported":
 		code = 4
@@ -556,6 +562,9 @@ func runContext(ctx context.Context, args []string, getenv func(string) string, 
 	}
 	if o.command == "subscribe" {
 		return watch(ctx, path, o, out, diagnostic)
+	}
+	if strings.HasPrefix(o.command, "posts.") {
+		return runPosts(ctx, path, o, getenv, home, out, diagnostic)
 	}
 	line, reply, code, err := exchangeContext(ctx, path, o)
 	if o.asJSON && line != nil {

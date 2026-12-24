@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+class HistoryItem;
+
 namespace Main {
 class Account;
 class Session;
@@ -20,5 +22,6 @@ void ForgetDeletedTranscripts(
 	PeerId peer,
 	const QVector<MTPint> &ids);
 void ForgetTranscriptsAtLogout(Main::Account &account);
+[[nodiscard]] QString SavedTranscriptText(not_null<HistoryItem*> item);
 
 } // namespace Purple

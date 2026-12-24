@@ -33,6 +33,13 @@ struct ControlSendTarget {
 	QString exceptionKey;
 };
 
+struct ControlPostTarget {
+	QString key;
+	bool change = false;
+	bool hidden = false;
+	bool approved = false;
+};
+
 struct ControlResult {
 	QJsonObject value;
 	QString code;
@@ -56,6 +63,7 @@ using ControlReply = std::function<void(ControlResult)>;
 [[nodiscard]] std::optional<quint64> ControlUnsignedArgument(
 	const ControlRequest &request,
 	const QString &name);
+[[nodiscard]] bool ControlSlowCommand(const QString &command);
 [[nodiscard]] std::optional<qint64> ControlSendTimeout(const ControlRequest &request);
 [[nodiscard]] ControlParseResult ParseControlRequest(const QByteArray &line);
 [[nodiscard]] ControlResult ControlError(QString code, QString message);

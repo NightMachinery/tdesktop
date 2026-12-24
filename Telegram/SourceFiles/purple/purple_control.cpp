@@ -1,10 +1,12 @@
 #include "purple/purple_control.h"
 
+#include "base/unixtime.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "media/audio/media_audio.h"
 #include "media/player/media_player_instance.h"
 #include "platform/platform_specific.h"
+#include "purple/purple_control_posts.h"
 #include "purple/purple_control_server.h"
 #include "purple/purple_control_send.h"
 #include "purple/purple_emoji_export.h"
@@ -28,10 +30,14 @@ namespace {
 
 constexpr auto kEnabledKey = std::string_view("automation.enabled");
 constexpr auto kSendExceptionsKey = std::string_view("automation.send.exceptions");
+constexpr auto kPostChatsKey = std::string_view("automation.posts.chats");
+constexpr auto kApprovalsKey = std::string_view("automation.posts.approvals");
+constexpr auto kApprovalHoursKey = std::string_view("automation.posts.approval-hours");
 constexpr auto kPathKey = std::string_view("automation.socket-path");
 constexpr auto kGroupKeys = std::array<std::string_view, kControlGroupCount>{
 	"automation.window", "automation.media.control", "automation.media.info",
 	"automation.lock", "automation.emoji", "automation.send",
+	"automation.posts",
 };
 rpl::event_stream<> SettingsChanges;
 rpl::variable<QString> SocketPath;
@@ -114,7 +120,8 @@ ControlService::ControlService()
 : QObject(QCoreApplication::instance())
 , _server([this](const ControlRequest &request, const ControlPolicy &policy, ControlReply reply) {
 	const auto includeAccounts = request.command == u"hello"_q
-		&& policy.enabled && policy.groups[kControlSendGroup];
+		&& policy.enabled
+		&& (policy.groups[kControlSendGroup] || policy.groups[kControlPostsGroup]);
 	DispatchControlRequest(request, policy, VersionText(), WindowAdapter(),
 		[=](ControlResult result) {
 			if (includeAccounts) {
@@ -125,6 +132,11 @@ ControlService::ControlService()
 		RequestEmojiRender, AppControlMediaAdapter(),
 		[weak = QPointer(this)](const ControlRequest &request, const ControlPolicy &policy, ControlReply reply) {
 			SendControlMessage(request, policy.generation, [weak] {
+				return weak ? weak->_server.policy() : ControlPolicy();
+			}, std::move(reply));
+		},
+		[weak = QPointer(this)](const ControlRequest &request, const ControlPolicy &policy, ControlReply reply) {
+			RunControlPosts(request, policy.generation, [weak] {
 				return weak ? weak->_server.policy() : ControlPolicy();
 			}, std::move(reply));
 		});
@@ -140,7 +152,8 @@ ControlService::ControlService()
 }) {
 	ActiveChanges() | rpl::on_next([=] {
 		_server.notify(ControlTopic::Media);
-		if (ControlAutomationEnabled() && ControlGroupEnabled(kControlSendGroup)) {
+		if (ControlAutomationEnabled()
+			&& (ControlGroupEnabled(kControlSendGroup) || ControlGroupEnabled(kControlPostsGroup))) {
 			refreshPolicy();
 		}
 	}, _lifetime);
@@ -248,6 +261,7 @@ ControlPolicy CurrentControlPolicy() {
 	policy.enabled = ControlAutomationEnabled();
 	policy.locked = Core::App().passcodeLocked();
 	policy.sendExceptions = ControlSendExceptions();
+	policy.postChats = ControlPostChats();
 	for (auto i = 0; i < kControlGroupCount; ++i) policy.groups[i] = ControlGroupEnabled(i);
 	for (auto i = 0; i < kControlLockUnitCount; ++i) {
 		policy.allowLocked[i] = ControlAllowLocked(ControlLockUnit(i));
@@ -318,6 +332,96 @@ void SetControlSendException(const QString &key, bool allowed) {
 	Core::App().settings().writePref<QByteArray>(
 		kSendExceptionsKey, QJsonDocument(values).toJson(QJsonDocument::Compact));
 	Changed();
+}
+
+std::map<QString, ControlPostChat> ControlPostChats() {
+	return ParseControlPostChats(
+		Core::App().settings().readPref<QByteArray>(kPostChatsKey));
+}
+
+void SetControlPostChat(
+		const QString &key,
+		const std::optional<ControlPostChat> &chat) {
+	if (Core::App().passcodeLocked()) {
+		return;
+	}
+	auto &settings = Core::App().settings();
+	auto chats = ControlPostChats();
+	if (chat) {
+		chats[key] = *chat;
+	} else {
+		chats.erase(key);
+	}
+	auto approvals = ParseControlApprovals(
+		settings.readPref<QByteArray>(kApprovalsKey));
+	approvals.erase(
+		ranges::remove(approvals, key, &ControlApproval::key),
+		end(approvals));
+	settings.writePref<QByteArray>(
+		kPostChatsKey,
+		SerializeControlPostChats(chats));
+	settings.writePref<QByteArray>(
+		kApprovalsKey,
+		SerializeControlApprovals(approvals));
+	Changed();
+}
+
+int ControlApprovalHours() {
+	return std::clamp(
+		Core::App().settings().readPref<int>(
+			kApprovalHoursKey,
+			kControlApprovalHours),
+		1,
+		kControlApprovalMaxHours);
+}
+
+void SetControlApprovalHours(int hours) {
+	if (Core::App().passcodeLocked()) {
+		return;
+	}
+	auto &settings = Core::App().settings();
+	settings.writePref<QByteArray>(
+		kApprovalsKey,
+		SerializeControlApprovals(CapControlApprovals(
+			ParseControlApprovals(settings.readPref<QByteArray>(kApprovalsKey)),
+			base::unixtime::now(),
+			hours)));
+	settings.writePref<int>(kApprovalHoursKey, hours);
+	Changed();
+}
+
+qint64 ControlPostApprovedUntil(const QString &key, bool change) {
+	return ControlApprovedUntil(
+		ParseControlApprovals(
+			Core::App().settings().readPref<QByteArray>(kApprovalsKey)),
+		key,
+		change,
+		base::unixtime::now(),
+		ControlApprovalHours());
+}
+
+void ApproveControlPosts(const QString &key, bool change) {
+	if (Core::App().passcodeLocked()) {
+		return;
+	}
+	const auto now = qint64(base::unixtime::now());
+	auto &settings = Core::App().settings();
+	auto approvals = ParseControlApprovals(
+		settings.readPref<QByteArray>(kApprovalsKey));
+	approvals.erase(
+		ranges::remove_if(approvals, [&](const ControlApproval &approval) {
+			return (approval.until <= now)
+				|| (approval.key == key && approval.change == change);
+		}),
+		end(approvals));
+	approvals.push_back({
+		key,
+		change,
+		now + qint64(ControlApprovalHours()) * 3600,
+	});
+	settings.writePref<QByteArray>(
+		kApprovalsKey,
+		SerializeControlApprovals(approvals));
 }
 
 QString ConfiguredControlSocketPath() {

@@ -84,3 +84,19 @@ confirmation wait (default `10m`), `--print-ids` for one confirmed message ID
 per line, or `--json` for the full response.
 
 [Socket protocol and lock settings](../../../docs/purple/control_socket.md)
+
+## Read and change posts
+
+Turn on **Read and change posts** in **Settings → Purple → Local automation**
+and add chats under **Chats agents can use**.
+
+```sh
+tdesktop-cli posts chats
+tdesktop-cli posts list --all -- -1001234567890 > todo.jsonl
+tdesktop-cli posts list --search milk --limit 20 @todo
+tdesktop-cli posts edit @todo 42 'Buy milk **today**'
+tdesktop-cli posts delete @todo 42 43
+```
+
+Posts print as one JSON object per line. Edits and deletions first save a copy
+of each post. See [the posts guide](../../../docs/purple/agent_posts.md).

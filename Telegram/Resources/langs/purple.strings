@@ -514,7 +514,7 @@ docs/purple/upstream_hooks.md.
 
 "lng_purple_control_title" = "Local automation";
 "lng_purple_control_enable" = "Enable";
-"lng_purple_control_confirm" = "Allow programs running under your user account to read and activate Purple windows? Only enable this if you trust those programs. The control socket never changes settings or asks for permission remotely.";
+"lng_purple_control_confirm" = "Allow programs running under your user account to read and activate Purple windows? Only enable this if you trust those programs. Programs cannot change these settings through the control socket.";
 "lng_purple_control_confirm_twice" = "Confirm once more to enable local automation on this device. You can turn it off here at any time.";
 "lng_purple_control_about" = "Off by default. Enabling takes two confirmations here. Other programs cannot enable automation or change these settings.";
 "lng_purple_control_path" = "Control socket path";
@@ -526,7 +526,7 @@ docs/purple/upstream_hooks.md.
 "lng_purple_control_media_info" = "Media information";
 "lng_purple_control_lock" = "Lock";
 "lng_purple_control_emoji" = "Emoji artwork";
-"lng_purple_control_groups_about" = "These switches apply only on this device. Enable Send messages to let local programs send as your signed-in account.";
+"lng_purple_control_groups_about" = "These switches apply only on this device. Enable Send messages to let local programs send as your signed-in account. Read and change posts works only in the chats you list.";
 "lng_purple_control_send" = "Send messages";
 "lng_purple_control_send_saved_locked" = "Saved Messages while locked";
 "lng_purple_control_send_other_locked" = "Other chats while locked";
@@ -536,6 +536,26 @@ docs/purple/upstream_hooks.md.
 "lng_purple_control_send_add" = "Add username";
 "lng_purple_control_send_choose" = "Choose chat";
 "lng_purple_control_send_remove" = "Remove {name}";
+"lng_purple_control_posts" = "Read and change posts";
+"lng_purple_control_posts_chats" = "Chats agents can use";
+"lng_purple_control_posts_chats_about" = "Local programs reach only the chats listed here. New chats start as read-only while Purple is unlocked. Choose a chat to change that.";
+"lng_purple_control_posts_ask" = "Ask me first";
+"lng_purple_control_posts_unlocked" = "While Purple is unlocked";
+"lng_purple_control_posts_locked" = "Also while Purple is locked";
+"lng_purple_control_posts_none" = "None";
+"lng_purple_control_posts_read" = "Read only";
+"lng_purple_control_posts_change" = "Read, edit and delete";
+"lng_purple_control_posts_allow_change" = "Allow editing and deleting";
+"lng_purple_control_posts_remove" = "Remove";
+"lng_purple_control_posts_revoke" = "End approval (until {time})";
+"lng_purple_control_posts_expiry" = "Approvals last";
+"lng_purple_control_posts_hours#one" = "{count} hour";
+"lng_purple_control_posts_hours#other" = "{count} hours";
+"lng_purple_control_posts_request" = "Local automation request";
+"lng_purple_control_posts_request_read" = "A program on this Mac wants to read posts in {chat}. Allowing lasts {time}, while Purple is unlocked.";
+"lng_purple_control_posts_request_change" = "A program on this Mac wants to edit or delete posts in {chat}. Telegram cannot undo deletions. Allowing lasts {time}, while Purple is unlocked.";
+"lng_purple_control_posts_allow" = "Allow";
+"lng_purple_control_posts_deny" = "Don't allow";
 
 "lng_purple_chat_move_title" = "Change sync chat";
 "lng_purple_magic_looking" = "Looking for the sync chat…";

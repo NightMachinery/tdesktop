@@ -5,15 +5,17 @@
 #include <QtCore/QJsonArray>
 #include <QtCore/QSet>
 #include <array>
+#include <map>
 #include <string_view>
 #include <vector>
 
 namespace Purple {
 
-inline constexpr auto kControlGroupCount = 6;
+inline constexpr auto kControlGroupCount = 7;
 inline constexpr auto kControlSendGroup = 5;
+inline constexpr auto kControlPostsGroup = 6;
 inline constexpr auto kControlGroupDefaults = std::array{
-	true, true, true, true, true, false,
+	true, true, true, true, true, false, false,
 };
 
 enum class ControlLockUnit { Window, MediaControl, MusicInfo, VoiceInfo, Emoji, SendSaved, SendOther };
@@ -26,6 +28,17 @@ inline constexpr auto kControlLockKeys = std::array<std::string_view, kControlLo
 	"automation.locked.send.other",
 };
 
+enum class ControlPostList { Ask, Unlocked, Locked };
+
+struct ControlPostChat {
+	ControlPostList list = ControlPostList::Unlocked;
+	bool change = false;
+
+	friend inline bool operator==(
+		const ControlPostChat &,
+		const ControlPostChat &) = default;
+};
+
 struct ControlPolicy {
 	quint64 generation = 0;
 	bool enabled = false;
@@ -33,6 +46,7 @@ struct ControlPolicy {
 	std::array<bool, kControlGroupCount> groups = kControlGroupDefaults;
 	std::array<bool, kControlLockUnitCount> allowLocked = kControlLockDefaults;
 	QSet<QString> sendExceptions;
+	std::map<QString, ControlPostChat> postChats;
 };
 
 struct ControlWindow {
@@ -49,7 +63,7 @@ struct ControlWindowAdapter {
 
 using ControlEmojiAdapter = std::function<void(
 	quint64, int, std::function<bool()>, ControlReply)>;
-using ControlSendAdapter = std::function<void(
+using ControlOperationAdapter = std::function<void(
 	const ControlRequest &, const ControlPolicy &, ControlReply)>;
 
 class ControlConsent final {
@@ -67,7 +81,9 @@ private:
 };
 
 [[nodiscard]] QString ControlGroupName(int index);
-[[nodiscard]] QJsonArray ControlCommandNames(bool sendEnabled = false);
+[[nodiscard]] QJsonArray ControlCommandNames(
+	bool sendEnabled = false,
+	bool postsEnabled = false);
 [[nodiscard]] bool ControlAllowedWhileLocked(
 	const ControlPolicy &policy,
 	ControlLockUnit unit);
@@ -77,6 +93,10 @@ private:
 	ControlMediaKind mediaKind = ControlMediaKind::Unspecified,
 	bool final = false,
 	const std::optional<ControlSendTarget> &target = {});
+[[nodiscard]] ControlResult AuthorizeControlPosts(
+	const QString &command,
+	const ControlPolicy &policy,
+	const ControlPostTarget &target);
 void DispatchControlRequest(
 	const ControlRequest &request,
 	const ControlPolicy &policy,
@@ -85,6 +105,7 @@ void DispatchControlRequest(
 	ControlReply reply,
 	const ControlEmojiAdapter &emoji = {},
 	const ControlMediaAdapter &media = {},
-	const ControlSendAdapter &send = {});
+	const ControlOperationAdapter &send = {},
+	const ControlOperationAdapter &posts = {});
 
 }

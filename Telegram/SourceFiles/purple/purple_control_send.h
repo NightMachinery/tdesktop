@@ -6,7 +6,9 @@
 
 #include <QtCore/QStringList>
 
+class History;
 class PeerData;
+struct TextWithEntities;
 
 namespace Main {
 class Session;
@@ -35,8 +37,14 @@ struct ControlSendArgs {
 };
 
 [[nodiscard]] std::optional<ControlDestination> ParseControlDestination(QStringView value);
+[[nodiscard]] std::optional<ControlParseMode> ParseControlParseMode(const QString &value);
 [[nodiscard]] std::optional<ControlSendArgs> ParseControlSend(const ControlRequest &request);
 [[nodiscard]] ControlResult CheckControlSendFile(const QString &path, qint64 limit);
+[[nodiscard]] Main::Session *ControlSession(std::optional<int> index);
+[[nodiscard]] TextWithEntities ControlMessageText(
+	const QString &text,
+	ControlParseMode mode,
+	not_null<History*> history);
 [[nodiscard]] QJsonArray ControlSendAccounts();
 [[nodiscard]] QString ControlSendExceptionKey(not_null<PeerData*> peer);
 [[nodiscard]] QSet<QString> ControlSendExceptions();

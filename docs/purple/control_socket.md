@@ -8,11 +8,11 @@ dialog, enable automation or change settings.
 This version supports `hello`, `ping`, `window.list`, `window.activate`,
 `window.cycle`, `window.open-music`, `emoji.render`, `media.toggle`, `media.play`, `media.pause`,
 `media.now`, `media.music-link`, `media.play-music-link`, `lock`, `subscribe`,
-`unsubscribe` and `message.send`. Window commands keep the
+`unsubscribe`, `message.send` and the `posts` commands. Window commands keep the
 primary-first order. Lock refusal is configurable per capability as described
 below. Window, media.control, media.info, lock and emoji start enabled. The
-send capability starts disabled. `hello` advertises the commands, build and
-enabled groups, including `message.send` when sending is enabled. All commands except `hello`,
+send and posts capabilities start disabled. `hello` advertises the commands,
+build and enabled groups, including the commands of those two when enabled. All commands except `hello`,
 including `ping`, require the master switch.
 
 ## Allow while locked
@@ -169,6 +169,11 @@ to 1 MiB, including JSON encoding. Ordinary requests and all replies retain
 the 64 KiB limit. The `send` capability and lock policy apply at submission and
 during the send. After authorization changes, any new upload or submission
 must pass the current policy and the request’s generation check.
+
+## Reading and changing posts
+
+Local programs can list, search, edit and delete posts in the chats you choose.
+[agent_posts.md](agent_posts.md) covers the settings, commands and limits.
 
 ## Opening Music
 

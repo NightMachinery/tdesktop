@@ -363,7 +363,7 @@ void ControlWorker::request(quint64 client, const QByteArray &line) {
 		send(client, request.id, ControlError(u"busy"_q, u"The main command queue is full."_q));
 		return;
 	}
-	const auto timeout = request.command == u"message.send"_q
+	const auto timeout = ControlSlowCommand(request.command)
 		? ControlSendTimeout(request) : std::optional<qint64>(10000);
 	if (!timeout) {
 		send(client, request.id, ControlError(u"bad-request"_q, u"timeout_ms must be between 1000 and 86400000."_q));
@@ -394,6 +394,8 @@ void ControlWorker::reply(quint64 epoch, quint64 client, quint64 serial, quint64
 		if (authorization.code.isEmpty() && !ownLockTransition) {
 			result = ControlError(u"busy"_q, p->second.command == u"message.send"_q
 				? u"Automation settings changed. A submitted message may already have been sent."_q
+				: (p->second.command == u"posts.edit"_q || p->second.command == u"posts.delete"_q)
+				? u"Automation settings changed. The posts may already have been changed; read them again."_q
 				: u"Automation settings changed; retry."_q);
 		}
 	}
@@ -628,7 +630,7 @@ void ControlWorker::expire() {
 			if (now < pending.expires) {
 				continue;
 			}
-			if (pending.command == u"message.send"_q) {
+			if (ControlSlowCommand(pending.command)) {
 				timedOut.emplace_back(id, pending.serial);
 			} else {
 				expired.push_back(id);
@@ -639,7 +641,7 @@ void ControlWorker::expire() {
 	for (const auto id : expired) drop(id);
 	for (const auto &[id, serial] : timedOut) {
 		reply(_epoch, id, serial, 0, ControlError(
-			u"timeout"_q, u"Waiting for Telegram timed out. Check the destination before retrying."_q));
+			u"timeout"_q, u"Waiting for Telegram or an approval timed out. Check the chat before retrying."_q));
 	}
 }
 
@@ -772,7 +774,8 @@ void ControlServer::setPolicy(ControlPolicy policy) {
 			&& !before->locked && policy.locked
 			&& before->enabled == policy.enabled && before->groups == policy.groups
 			&& before->allowLocked == policy.allowLocked
-			&& before->sendExceptions == policy.sendExceptions) {
+			&& before->sendExceptions == policy.sendExceptions
+			&& before->postChats == policy.postChats) {
 			transition->allowedGeneration.store(policy.generation);
 		}
 	}

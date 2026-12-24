@@ -75,7 +75,9 @@ void PolicyCases() {
 			"all other registered commands refuse master off");
 	}
 	policy.enabled = true;
-	Check(policy.groups == kControlGroupDefaults && !policy.groups[kControlSendGroup], "only send defaults off");
+	Check(policy.groups == kControlGroupDefaults
+		&& !policy.groups[kControlSendGroup]
+		&& !policy.groups[kControlPostsGroup], "send and posts default off");
 	policy.groups[0] = false;
 	Check(AuthorizeControlCommand(u"window.list"_q, policy).code == u"capability-off"_q, "window group refusal");
 	policy.groups[0] = true;

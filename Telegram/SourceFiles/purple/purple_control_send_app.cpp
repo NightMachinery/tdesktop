@@ -100,51 +100,6 @@ TaskQueue &SendFileQueue() {
 	return *queue;
 }
 
-Main::Session *SendSession(std::optional<int> index) {
-	auto &domain = Core::App().domain();
-	if (!domain.started()) {
-		return nullptr;
-	}
-	if (!index) {
-		auto &active = domain.active();
-		return active.sessionExists() ? &active.session() : nullptr;
-	}
-	for (const auto &entry : domain.accounts()) {
-		if (entry.index == *index && entry.account->sessionExists()) {
-			return &entry.account->session();
-		}
-	}
-	return nullptr;
-}
-
-TextWithEntities SendText(
-		const ControlSendArgs &args,
-		not_null<History*> history) {
-	if (args.mode == ControlParseMode::Rich) {
-		return { TrimControlRichText(args.text) };
-	}
-	auto tags = TextWithTags{ args.text };
-	if (args.mode == ControlParseMode::Html) {
-		tags = TextUtilities::TextWithTagsFromHtmlFragment(args.text);
-	} else if (args.mode == ControlParseMode::Markdown) {
-		auto field = Ui::InputField(
-			nullptr,
-			st::defaultInputField,
-			Ui::InputField::Mode::MultiLine);
-		field.setMarkdownReplacesEnabled(true);
-		field.setTextWithTags(tags);
-		tags = field.getTextWithAppliedMarkdown();
-	}
-	auto result = TextWithEntities{
-		tags.text,
-		TextUtilities::ConvertTextTagsToEntities(tags.tags),
-	};
-	const auto flags = args.mode == ControlParseMode::Plain
-		? 0 : Ui::ItemTextOptions(history, history->session().user()).flags;
-	TextUtilities::PrepareForSending(result, flags);
-	return result;
-}
-
 TextWithEntities SliceText(const TextWithEntities &text, const ControlTextPart &part) {
 	auto result = TextWithEntities{ part.text(text.text) };
 	for (const auto &entity : text.entities) {
@@ -443,7 +398,10 @@ bool SendOperation::sendSilent() const {
 }
 
 void SendOperation::plan() {
-	const auto text = SendText(_args, _session.get()->data().history(peer()));
+	const auto text = ControlMessageText(
+		_args.text,
+		_args.mode,
+		_session.get()->data().history(peer()));
 	const auto rich = _args.mode == ControlParseMode::Rich;
 	if (!rich && !_args.paths.isEmpty()
 		&& text.text.size() <= (_session.get()->premium() ? 4096 : 1024)) {
@@ -793,6 +751,52 @@ void SendOperation::finish(ControlResult result) {
 
 } // namespace
 
+Main::Session *ControlSession(std::optional<int> index) {
+	auto &domain = Core::App().domain();
+	if (!domain.started()) {
+		return nullptr;
+	}
+	if (!index) {
+		auto &active = domain.active();
+		return active.sessionExists() ? &active.session() : nullptr;
+	}
+	for (const auto &entry : domain.accounts()) {
+		if (entry.index == *index && entry.account->sessionExists()) {
+			return &entry.account->session();
+		}
+	}
+	return nullptr;
+}
+
+TextWithEntities ControlMessageText(
+		const QString &text,
+		ControlParseMode mode,
+		not_null<History*> history) {
+	if (mode == ControlParseMode::Rich) {
+		return { TrimControlRichText(text) };
+	}
+	auto tags = TextWithTags{ text };
+	if (mode == ControlParseMode::Html) {
+		tags = TextUtilities::TextWithTagsFromHtmlFragment(text);
+	} else if (mode == ControlParseMode::Markdown) {
+		auto field = Ui::InputField(
+			nullptr,
+			st::defaultInputField,
+			Ui::InputField::Mode::MultiLine);
+		field.setMarkdownReplacesEnabled(true);
+		field.setTextWithTags(tags);
+		tags = field.getTextWithAppliedMarkdown();
+	}
+	auto result = TextWithEntities{
+		tags.text,
+		TextUtilities::ConvertTextTagsToEntities(tags.tags),
+	};
+	const auto flags = mode == ControlParseMode::Plain
+		? 0 : Ui::ItemTextOptions(history, history->session().user()).flags;
+	TextUtilities::PrepareForSending(result, flags);
+	return result;
+}
+
 QJsonArray ControlSendAccounts() {
 	auto result = QJsonArray();
 	auto &domain = Core::App().domain();
@@ -846,7 +850,7 @@ void SendControlMessage(
 		reply(ControlError(u"busy"_q, u"Too many sends in progress."_q));
 		return;
 	}
-	const auto session = SendSession(args->account);
+	const auto session = ControlSession(args->account);
 	if (!session) {
 		reply(ControlError(u"not-found"_q, u"No signed-in account matches the selected index."_q));
 		return;

@@ -120,6 +120,10 @@ ControlResult ControlError(QString code, QString message) {
 	return { {}, std::move(code), std::move(message) };
 }
 
+bool ControlSlowCommand(const QString &command) {
+	return command == u"message.send"_q || command.startsWith(u"posts."_q);
+}
+
 std::optional<qint64> ControlSendTimeout(const ControlRequest &request) {
 	if (!request.arguments.contains(u"timeout_ms"_q)) {
 		return kControlSendTimeout;
