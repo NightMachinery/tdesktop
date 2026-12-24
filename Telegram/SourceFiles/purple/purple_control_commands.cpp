@@ -147,13 +147,14 @@ ControlResult AuthorizeControlPosts(
 	const auto i = policy.postChats.find(target.key);
 	if (i == policy.postChats.end()) {
 		return ControlError(u"not-allowed"_q, u"This chat is not in Chats agents can use in Purple Settings."_q);
-	} else if (policy.locked && i->second.list != ControlPostList::Locked) {
+	}
+	const auto list = i->second.list;
+	const auto approved = (list == ControlPostList::Ask) && target.approved;
+	if (policy.locked && list != ControlPostList::Locked && !approved) {
 		return ControlError(u"locked"_q, u"This chat is unavailable while Purple is locked."_q);
-	} else if (target.hidden) {
-		return ControlError(u"hidden"_q, u"Chat hidden by Work Mode."_q);
 	} else if (target.change && !i->second.change) {
 		return ControlError(u"read-only"_q, u"This chat is read-only for agents in Purple Settings."_q);
-	} else if (i->second.list == ControlPostList::Ask && !target.approved) {
+	} else if (list == ControlPostList::Ask && !approved) {
 		return ControlError(u"approval-needed"_q, u"This chat needs approval in Purple."_q);
 	}
 	return {};

@@ -17,8 +17,9 @@ In **Settings → Purple → Local automation**:
 A new chat starts as read-only while Purple is unlocked. The three lists are:
 
 - **Ask me first:** Purple shows a prompt when a program asks. Allowing lasts 24
-  hours by default and works only while Purple is unlocked. Reading and changing
-  are approved separately; approving changes also approves reading.
+  hours by default. It stops working while Purple is locked, unless you tick
+  **Also while Purple is locked** in the prompt. Reading and changing are
+  approved separately; approving changes also approves reading.
   The first edit or deletion can ask twice, because the CLI reads the post for
   its backup before changing it.
 - **While Purple is unlocked:** no prompt; refused while locked.
@@ -33,9 +34,13 @@ makes Purple refuse that request for the next 10 minutes without asking again.
 If nobody answers in time the request fails, but the prompt stays, and allowing
 it then makes the next try work.
 
-Lists belong to one account on this device. No command can change them. Chats
-that Work Mode currently hides are refused as `hidden` and left out of
-`posts chats`.
+Lists belong to one account on this device. No command can change them. Work
+Mode does not limit them: a listed chat works even while Work Mode hides it.
+
+Purple cannot ask while it is locked, so a chat under **Ask me first** without
+such an approval is then refused as `locked`. To add locked access to an
+approval you already gave, use **End approval** in the chat's settings and allow
+the next request again. The checkbox appears only if you have set a local passcode.
 
 Right after Purple starts, commands can fail as `busy` or `not-found` until its
 chats have loaded. Retry after a few seconds.

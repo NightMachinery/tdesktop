@@ -41,11 +41,6 @@ int ActivePosts = 0;
 		: qint64(peerToUser(peer->id).bare);
 }
 
-[[nodiscard]] bool HiddenByWorkMode(not_null<PeerData*> peer) {
-	return !peer->isSelf()
-		&& peer->owner().history(peer)->purpleHiddenFromView();
-}
-
 [[nodiscard]] QString DocumentType(not_null<DocumentData*> document) {
 	return document->isVoiceMessage()
 		? u"voice"_q
@@ -295,8 +290,10 @@ ControlResult PostsOperation::authorization() const {
 	auto error = AuthorizeControlPosts(_command, policy, {
 		.key = key,
 		.change = changing(),
-		.hidden = HiddenByWorkMode(current),
-		.approved = (ControlPostApprovedUntil(key, changing()) != 0),
+		.approved = (ControlPostApprovedUntil(
+			key,
+			changing(),
+			policy.locked) != 0),
 	});
 	if ((error.code.isEmpty() || error.code == u"approval-needed"_q)
 		&& _generation != policy.generation) {
@@ -573,16 +570,23 @@ void PostsOperation::finish(ControlResult result) {
 	const auto prefix = QString::number(quint64(session->uniqueId())) + u'/';
 	auto result = QJsonArray();
 	for (const auto &[key, chat] : policy.postChats) {
-		if (!key.startsWith(prefix)
-			|| (policy.locked && chat.list != ControlPostList::Locked)) {
+		if (!key.startsWith(prefix)) {
+			continue;
+		}
+		const auto asks = (chat.list == ControlPostList::Ask);
+		const auto readUntil = asks
+			? ControlPostApprovedUntil(key, false, policy.locked)
+			: 0;
+		if (policy.locked
+			&& chat.list != ControlPostList::Locked
+			&& !readUntil) {
 			continue;
 		}
 		const auto id = PeerId(key.mid(prefix.size()).toULongLong());
 		const auto peer = session->data().peerLoaded(id);
-		if (!peer || HiddenByWorkMode(peer)) {
+		if (!peer) {
 			continue;
 		}
-		const auto asks = (chat.list == ControlPostList::Ask);
 		auto entry = QJsonObject{
 			{ u"id"_q, MarkedPeerId(peer) },
 			{ u"title"_q, peer->name().left(128) },
@@ -594,8 +598,11 @@ void PostsOperation::finish(ControlResult result) {
 			{ u"change"_q, chat.change },
 		};
 		if (asks) {
-			entry.insert(u"read_until"_q, ControlPostApprovedUntil(key, false));
-			entry.insert(u"change_until"_q, ControlPostApprovedUntil(key, true));
+			entry.insert(u"read_until"_q, readUntil);
+			entry.insert(u"change_until"_q, ControlPostApprovedUntil(
+				key,
+				true,
+				policy.locked));
 		}
 		result.append(entry);
 	}

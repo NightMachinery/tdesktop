@@ -390,17 +390,21 @@ void SetControlApprovalHours(int hours) {
 	Changed();
 }
 
-qint64 ControlPostApprovedUntil(const QString &key, bool change) {
+qint64 ControlPostApprovedUntil(
+		const QString &key,
+		bool change,
+		bool locked) {
 	return ControlApprovedUntil(
 		ParseControlApprovals(
 			Core::App().settings().readPref<QByteArray>(kApprovalsKey)),
 		key,
 		change,
+		locked,
 		base::unixtime::now(),
 		ControlApprovalHours());
 }
 
-void ApproveControlPosts(const QString &key, bool change) {
+void ApproveControlPosts(const QString &key, bool change, bool locked) {
 	if (Core::App().passcodeLocked()) {
 		return;
 	}
@@ -417,6 +421,7 @@ void ApproveControlPosts(const QString &key, bool change) {
 	approvals.push_back({
 		key,
 		change,
+		locked,
 		now + qint64(ControlApprovalHours()) * 3600,
 	});
 	settings.writePref<QByteArray>(

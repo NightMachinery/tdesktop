@@ -14,6 +14,7 @@ inline constexpr auto kControlApprovalMaxHours = 30 * 24;
 struct ControlApproval {
 	QString key;
 	bool change = false;
+	bool locked = false;
 	qint64 until = 0;
 
 	friend inline bool operator==(
@@ -49,10 +50,12 @@ struct ControlPostsArgs {
 	int hours);
 
 // Unix seconds when the approval ends, or 0 without a valid one.
+// With locked set, only approvals that also cover a locked Purple count.
 [[nodiscard]] qint64 ControlApprovedUntil(
 	const std::vector<ControlApproval> &approvals,
 	const QString &key,
 	bool change,
+	bool locked,
 	qint64 now,
 	int hours);
 
@@ -68,8 +71,11 @@ void SetControlPostChat(
 	const std::optional<ControlPostChat> &chat);
 [[nodiscard]] int ControlApprovalHours();
 void SetControlApprovalHours(int hours);
-[[nodiscard]] qint64 ControlPostApprovedUntil(const QString &key, bool change);
-void ApproveControlPosts(const QString &key, bool change);
+[[nodiscard]] qint64 ControlPostApprovedUntil(
+	const QString &key,
+	bool change,
+	bool locked);
+void ApproveControlPosts(const QString &key, bool change, bool locked);
 
 void AskControlPosts(
 	not_null<PeerData*> peer,

@@ -548,12 +548,13 @@ docs/purple/upstream_hooks.md.
 "lng_purple_control_posts_allow_change" = "Allow editing and deleting";
 "lng_purple_control_posts_remove" = "Remove";
 "lng_purple_control_posts_revoke" = "End approval (until {time})";
+"lng_purple_control_posts_approved_locked" = "The current approval also works while Purple is locked.";
 "lng_purple_control_posts_expiry" = "Approvals last";
 "lng_purple_control_posts_hours#one" = "{count} hour";
 "lng_purple_control_posts_hours#other" = "{count} hours";
 "lng_purple_control_posts_request" = "Local automation request";
-"lng_purple_control_posts_request_read" = "A program on this Mac wants to read posts in {chat}. Allowing lasts {time}, while Purple is unlocked.";
-"lng_purple_control_posts_request_change" = "A program on this Mac wants to edit or delete posts in {chat}. Telegram cannot undo deletions. Allowing lasts {time}, while Purple is unlocked.";
+"lng_purple_control_posts_request_read" = "A program on this Mac wants to read posts in {chat}. Allowing lasts {time}.";
+"lng_purple_control_posts_request_change" = "A program on this Mac wants to edit or delete posts in {chat}. Telegram cannot undo deletions. Allowing lasts {time}.";
 "lng_purple_control_posts_allow" = "Allow";
 "lng_purple_control_posts_deny" = "Don't allow";
 

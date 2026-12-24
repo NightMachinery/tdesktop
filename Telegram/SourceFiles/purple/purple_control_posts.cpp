@@ -75,6 +75,7 @@ std::vector<ControlApproval> ParseControlApprovals(const QByteArray &data) {
 			result.push_back({
 				.key = key,
 				.change = object.value(u"change"_q).toBool(),
+				.locked = object.value(u"locked"_q).toBool(),
 				.until = until,
 			});
 		}
@@ -89,6 +90,7 @@ QByteArray SerializeControlApprovals(
 		result.append(QJsonObject{
 			{ u"key"_q, approval.key },
 			{ u"change"_q, approval.change },
+			{ u"locked"_q, approval.locked },
 			{ u"until"_q, approval.until },
 		});
 	}
@@ -109,6 +111,7 @@ qint64 ControlApprovedUntil(
 		const std::vector<ControlApproval> &approvals,
 		const QString &key,
 		bool change,
+		bool locked,
 		qint64 now,
 		int hours) {
 	// A clock set back must not stretch an approval past its length.
@@ -117,6 +120,7 @@ qint64 ControlApprovedUntil(
 	for (const auto &approval : approvals) {
 		if (approval.key == key
 			&& (approval.change || !change)
+			&& (approval.locked || !locked)
 			&& approval.until > now
 			&& approval.until <= latest) {
 			result = std::max(result, approval.until);

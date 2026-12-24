@@ -36,8 +36,7 @@ struct ControlSendTarget {
 struct ControlPostTarget {
 	QString key;
 	bool change = false;
-	bool hidden = false;
-	bool approved = false;
+	bool approved = false; // In the current lock state.
 };
 
 struct ControlResult {

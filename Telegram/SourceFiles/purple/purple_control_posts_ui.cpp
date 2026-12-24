@@ -10,9 +10,11 @@
 #include "data/data_thread.h"
 #include "data/data_user.h"
 #include "lang/lang_keys.h"
+#include "main/main_domain.h"
 #include "main/main_session.h"
 #include "mainwindow.h"
 #include "settings/settings_common.h"
+#include "storage/storage_domain.h"
 #include "ui/boxes/single_choice_box.h"
 #include "ui/layers/generic_box.h"
 #include "ui/layers/show.h"
@@ -64,7 +66,7 @@ struct Desk {
 
 void ShowNextQuestion();
 
-void Answer(bool approved, bool refused) {
+void Answer(bool approved, bool refused, bool locked = false) {
 	auto &desk = TheDesk();
 	if (desk.questions.empty()) {
 		return;
@@ -73,7 +75,7 @@ void Answer(bool approved, bool refused) {
 	desk.questions.pop_front();
 	desk.showing = false;
 	if (approved) {
-		ApproveControlPosts(question.key, question.change);
+		ApproveControlPosts(question.key, question.change, locked);
 	} else if (refused) {
 		desk.refusals.push_back({
 			question.key,
@@ -98,9 +100,9 @@ void Answer(bool approved, bool refused) {
 void QuestionBox(not_null<Ui::GenericBox*> box, QString chat, bool change) {
 	const auto shown = crl::now();
 	const auto answered = box->lifetime().make_state<bool>(false);
-	const auto answer = [=](bool approved, bool refused) {
+	const auto answer = [=](bool approved, bool refused, bool locked = false) {
 		if (!std::exchange(*answered, true)) {
-			Answer(approved, refused);
+			Answer(approved, refused, locked);
 		}
 	};
 	const auto hours = HoursText(ControlApprovalHours());
@@ -121,12 +123,20 @@ void QuestionBox(not_null<Ui::GenericBox*> box, QString chat, bool change) {
 				lt_time,
 				hours),
 		st::boxLabel));
+	Ui::AddSkip(box->verticalLayout());
+	const auto locked = Core::App().domain().local().hasLocalPasscode()
+		? box->addRow(object_ptr<Ui::Checkbox>(
+			box,
+			tr::lng_purple_control_posts_locked(tr::now),
+			false,
+			st::defaultBoxCheckbox))
+		: nullptr;
 	box->setCloseByOutsideClick(false);
 	box->addButton(tr::lng_purple_control_posts_allow(), [=] {
 		if (crl::now() - shown < kAllowDelay) {
 			return;
 		}
-		answer(true, false);
+		answer(true, false, locked && locked->checked());
 		box->closeBox();
 	});
 	box->addButton(tr::lng_purple_control_posts_deny(), [=] {
@@ -195,11 +205,21 @@ void ChatBox(not_null<Ui::GenericBox*> box, QString key, QString title) {
 		tr::lng_purple_control_posts_allow_change(tr::now),
 		now.change,
 		st::defaultBoxCheckbox));
-	const auto until = std::max(
-		ControlPostApprovedUntil(key, false),
-		ControlPostApprovedUntil(key, true));
+	const auto approvedUntil = [&](bool locked) {
+		return std::max(
+			ControlPostApprovedUntil(key, false, locked),
+			ControlPostApprovedUntil(key, true, locked));
+	};
+	const auto until = approvedUntil(false);
 	if (until) {
 		Ui::AddSkip(box->verticalLayout());
+		if (approvedUntil(true)) {
+			box->addRow(object_ptr<Ui::FlatLabel>(
+				box,
+				tr::lng_purple_control_posts_approved_locked(),
+				st::boxLabel));
+			Ui::AddSkip(box->verticalLayout());
+		}
 		const auto revoke = box->addRow(object_ptr<Ui::RoundButton>(
 			box,
 			tr::lng_purple_control_posts_revoke(

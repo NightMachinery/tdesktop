@@ -39,15 +39,15 @@ void CheckPolicy() {
 	Check(AuthorizeControlPosts(read, policy, { .key = u"3/2"_q }).code == u"not-allowed"_q,
 		"the same chat in another account is not allowed");
 	for (const auto list : { ControlPostList::Ask, ControlPostList::Unlocked, ControlPostList::Locked }) {
-		for (auto mask = 0; mask != 32; ++mask) {
+		for (auto mask = 0; mask != 16; ++mask) {
 			const auto on = [&](int bit) { return (mask & (1 << bit)) != 0; };
 			policy.locked = on(0);
 			policy.postChats[u"1/2"_q] = { .list = list, .change = on(1) };
 			target.change = on(2);
-			target.hidden = on(3);
-			target.approved = on(4);
-			const auto expected = (policy.locked && list != ControlPostList::Locked) ? u"locked"_q
-				: target.hidden ? u"hidden"_q
+			target.approved = on(3);
+			const auto expected = (policy.locked
+				&& (list == ControlPostList::Unlocked
+					|| (list == ControlPostList::Ask && !target.approved))) ? u"locked"_q
 				: (target.change && !on(1)) ? u"read-only"_q
 				: (list == ControlPostList::Ask && !target.approved) ? u"approval-needed"_q
 				: QString();
@@ -93,19 +93,25 @@ void CheckApprovals() {
 	const auto now = qint64(1'800'000'000);
 	const auto hour = qint64(3600);
 	const auto key = u"1/2"_q;
-	const auto read = std::vector<ControlApproval>{ { key, false, now + 24 * hour } };
-	const auto change = std::vector<ControlApproval>{ { key, true, now + 24 * hour } };
+	const auto read = std::vector<ControlApproval>{ { key, false, false, now + 24 * hour } };
+	const auto change = std::vector<ControlApproval>{ { key, true, true, now + 24 * hour } };
 	Check(ParseControlApprovals(SerializeControlApprovals(change)) == change, "approvals survive storage");
-	Check(ControlApprovedUntil(read, key, false, now, 24) == now + 24 * hour, "approved for the whole length");
-	Check(!ControlApprovedUntil(read, key, true, now, 24), "reading does not approve changing");
-	Check(ControlApprovedUntil(change, key, false, now, 24) != 0, "changing approves reading");
-	Check(!ControlApprovedUntil(change, u"1/3"_q, false, now, 24), "another chat is not approved");
-	Check(ControlApprovedUntil(read, key, false, now + 24 * hour - 1, 24) != 0
-		&& !ControlApprovedUntil(read, key, false, now + 24 * hour, 24), "expires on time");
-	Check(!ControlApprovedUntil(read, key, false, now - 1, 24), "a clock set back does not extend it");
+	Check(ControlApprovedUntil(read, key, false, false, now, 24) == now + 24 * hour, "approved for the whole length");
+	Check(!ControlApprovedUntil(read, key, true, false, now, 24), "reading does not approve changing");
+	Check(ControlApprovedUntil(change, key, false, false, now, 24) != 0, "changing approves reading");
+	Check(!ControlApprovedUntil(change, u"1/3"_q, false, false, now, 24), "another chat is not approved");
+	Check(ControlApprovedUntil(read, key, false, false, now + 24 * hour - 1, 24) != 0
+		&& !ControlApprovedUntil(read, key, false, false, now + 24 * hour, 24), "expires on time");
+	Check(!ControlApprovedUntil(read, key, false, false, now - 1, 24), "a clock set back does not extend it");
+	Check(!ControlApprovedUntil(read, key, false, true, now, 24), "an approval stops at the lock by default");
+	Check(ControlApprovedUntil(change, key, true, true, now, 24) == now + 24 * hour
+		&& ControlApprovedUntil(change, key, false, true, now, 24) != 0
+		&& !ControlApprovedUntil(change, key, true, true, now + 24 * hour, 24), "locked access ends with its approval");
+	const auto older = ParseControlApprovals("[{\"key\":\"1/2\",\"change\":true,\"until\":1800003600}]");
+	Check(older.size() == 1 && !older.front().locked, "a stored approval without the flag stays unlocked only");
 	const auto capped = CapControlApprovals(read, now, 1);
-	Check(ControlApprovedUntil(capped, key, false, now, 1) == now + hour
-		&& !ControlApprovedUntil(capped, key, false, now + 23 * hour + 1, 1), "a shorter length never revives later");
+	Check(ControlApprovedUntil(capped, key, false, false, now, 1) == now + hour
+		&& !ControlApprovedUntil(capped, key, false, false, now + 23 * hour + 1, 1), "a shorter length never revives later");
 	Check(CapControlApprovals(read, now, 72) == read, "a longer length leaves given approvals alone");
 }
 
