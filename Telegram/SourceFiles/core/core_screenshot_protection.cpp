@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/event_filter.h"
 #include "platform/platform_specific.h"
+#include "purple/purple_user_control.h"
 
 namespace Core {
 
@@ -27,7 +28,8 @@ void ScreenshotProtection::addAmbientReason(
 		not_null<QWidget*> window,
 		rpl::producer<bool> active,
 		rpl::lifetime &lifetime) {
-	if (Platform::AmbientScreenshotProtectionSupported()) {
+	if (Platform::AmbientScreenshotProtectionSupported()
+		&& !Purple::SaveRestrictionsDisabled()) {
 		addReason(window, std::move(active), lifetime);
 	}
 }

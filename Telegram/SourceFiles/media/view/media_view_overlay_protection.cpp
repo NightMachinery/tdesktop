@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/stories/media_stories_view.h"
 #include "media/view/media_view_group_thumbs.h"
 #include "platform/platform_specific.h"
+#include "purple/purple_user_control.h"
 #include "ui/widgets/rp_window.h"
 
 #include <QtGui/QWindow>
@@ -20,6 +21,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Media::View {
 
 bool OverlayWidget::contentNeedsScreenshotProtection() const {
+	if (Purple::SaveRestrictionsDisabled()) {
+		return false;
+	}
 	if (const auto story = _stories ? _stories->story() : nullptr) {
 		return story->forbidsForward();
 	}

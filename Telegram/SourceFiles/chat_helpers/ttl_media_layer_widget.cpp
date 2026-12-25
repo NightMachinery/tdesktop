@@ -22,6 +22,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mainwidget.h"
 #include "media/audio/media_audio.h"
 #include "media/player/media_player_instance.h"
+#include "purple/purple_user_control.h"
 #include "ui/chat/chat_style.h"
 #include "ui/chat/chat_theme.h"
 #include "ui/effects/path_shift_gradient.h"
@@ -462,7 +463,7 @@ void ShowTTLMediaLayerWidget(
 	});
 	Core::App().screenshotProtection().addContentReason(
 		controller->widget(),
-		rpl::single(true),
+		rpl::single(!Purple::SaveRestrictionsDisabled()),
 		layer->lifetime());
 	base::install_event_filter(layer.get(), [=](not_null<QEvent*> e) {
 		if (e->type() == QEvent::KeyPress) {

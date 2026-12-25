@@ -30,10 +30,11 @@ Unnamed voice saves retain the original MIME-aware default: `.mp3` for
 filenames are preserved. A download already explicitly started by the user
 follows the existing document download behavior.
 
-The Desktop app and its window helpers have no content-dependent screenshot or
-screen-capture exclusion API in this checkout. Protected chats, stories and the
-TTL media layer therefore need no screenshot-policy change here. Operating-system
-permission to capture the screen is independent of this policy.
+Telegram hides its window from screenshots and screen sharing while a protected
+chat, story or self-destructing media is open. Purple does not, so your own
+screenshots work there too. Payment windows stay hidden, since they show card
+details. Operating-system permission to capture the screen is independent of
+this policy.
 
 ## Upstream hooks
 
@@ -61,6 +62,12 @@ policy calls:
   the ordinary unread-media/mention filter.
 - `history/view/history_view_context_menu.cpp` and the legacy chat menu call
   Purple to add a save-only source's Save As action.
+
+- `core/core_screenshot_protection.cpp` ignores ambient reasons (protected chats
+  and the news section), `chat_helpers/ttl_media_layer_widget.cpp` gives none for
+  self-destructing media, and `media/view/media_view_overlay_protection.cpp`
+  treats no content in the viewer as protected. The payment form's reason is
+  left alone.
 
 The media viewer and secondary-list photo/save guards already use the unrestricted
 Purple copy policy described in [copy_markdown.md](copy_markdown.md). Message and
