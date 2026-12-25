@@ -35,6 +35,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
+#include "purple/purple_forward_copies.h"
 
 namespace HistoryView::Controls {
 namespace {
@@ -176,6 +177,7 @@ void ForwardPanel::updateTexts() {
 				lt_second_user,
 				names[1]);
 		}
+		from = Purple::ForwardCopiesFrom(_data.items, keepNames, from);
 
 		if (count < 2) {
 			const auto item = _data.items.front();
@@ -401,7 +403,8 @@ bool HasRichPage(const HistoryItemsList &list) {
 
 bool CanHideForwardAuthor(
 		not_null<Main::Session*> session,
-		const HistoryItemsList &list) {
+		const HistoryItemsList &items) {
+	const auto list = Purple::ForwardedNormally(items);
 	if (list.empty()) {
 		return true;
 	}
@@ -416,7 +419,8 @@ bool CanHideForwardAuthor(
 
 bool HideForwardAuthorPremiumRequired(
 		not_null<Main::Session*> session,
-		const HistoryItemsList &list) {
+		const HistoryItemsList &items) {
+	const auto list = Purple::ForwardedNormally(items);
 	return Iv::Editor::CanAuthorRichMessages(session)
 		&& !list.empty()
 		&& !session->premium()

@@ -704,6 +704,15 @@
       ]
     },
     {
+      "name": "test_forward_copies",
+      "driver": "purple/test_forward_copies.sh",
+      "coverage": "Copies of restricted forwards: album runs, where the sender's name goes, long captions",
+      "compiles": true,
+      "fixtures": [
+        "purple/test_forward_copies.cpp"
+      ]
+    },
+    {
       "name": "test_kill_backward",
       "driver": "purple/test_kill_backward.sh",
       "coverage": "M-DEL's backward kill: blanks, line break, word or punctuation run",

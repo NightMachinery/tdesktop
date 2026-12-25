@@ -414,6 +414,9 @@ recordings with the Recording bin, is documented in
 Saved voice transcripts and Copy Transcript are documented in
 [voice_transcripts.md](voice_transcripts.md).
 
+Forwarding as copies from chats that restrict forwarding is documented in
+[forward_copies.md](forward_copies.md).
+
 The opt-in local control socket and standalone Go command are documented in
 [control_socket.md](control_socket.md). Reading and changing posts through it is
 documented in [agent_posts.md](agent_posts.md).

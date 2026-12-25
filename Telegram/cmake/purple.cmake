@@ -180,6 +180,9 @@ PRIVATE
     purple/purple_webp_paste_route.h
     purple/purple_focus.cpp
     purple/purple_focus.h
+    purple/purple_forward_copies.cpp
+    purple/purple_forward_copies.h
+    purple/purple_forward_copy_plan.h
     purple/purple_folder_strip.cpp
     purple/purple_folder_strip.h
     purple/purple_view_ids.h

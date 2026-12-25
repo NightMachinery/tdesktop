@@ -5,6 +5,7 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "purple/purple_forward_copies.h"
 #include "purple/purple_webp_paste_route.h"
 #include "apiwrap.h"
 
@@ -4056,6 +4057,17 @@ FullMsgId ApiWrap::forwardMessages(
 		FnMut<void()> &&successCallback,
 		Fn<void(const MessageIdsList&)> sentCallback) {
 	Expects(!draft.items.empty());
+
+	if (Purple::HasForwardRestricted(draft.items)) {
+		Purple::SendForwardCopies(std::move(draft), action);
+		if (successCallback) {
+			successCallback();
+		}
+		if (sentCallback) {
+			sentCallback({});
+		}
+		return {};
+	}
 
 	auto &histories = _session->data().histories();
 

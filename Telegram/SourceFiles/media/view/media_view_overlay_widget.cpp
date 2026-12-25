@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "purple/purple_sleep_timer_ui.h"
 
 #include "purple/purple_copy.h"
+#include "purple/purple_forward_copies.h"
 #include "purple/purple_keys.h"
 #include "api/api_attached_stickers.h"
 #include "api/api_peer_photo.h"
@@ -2459,12 +2460,12 @@ void OverlayWidget::fillContextMenuActions(
 			[=] { showAttachedStickers(); },
 			&st::mediaMenuIconStickers);
 	}
-	if (_message && _message->allowsForward()) {
+	if (_message && Purple::AllowsForward(_message)) {
 		addAction(
 			tr::lng_mediaview_forward(tr::now),
 			[=] { forwardMedia(); },
 			&st::mediaMenuIconForward);
-		if (canShareAtTime()) {
+		if (canShareAtTime() && !Purple::ForwardRestricted(_message)) {
 			const auto now = [=] {
 				return tr::lng_mediaview_share_at_time(
 					tr::now,
@@ -3811,7 +3812,7 @@ void OverlayWidget::forwardMedia() {
 	if (active.empty()) {
 		return;
 	}
-	const auto id = (_message && _message->allowsForward())
+	const auto id = (_message && Purple::AllowsForward(_message))
 		? _message->fullId()
 		: FullMsgId();
 	if (id) {

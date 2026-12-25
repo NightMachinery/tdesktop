@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_message.h"
+#include "purple/purple_forward_copies.h"
 #include "purple/purple_ui_witness.h"
 
 #include "api/api_suggest_post.h"
@@ -6105,7 +6106,7 @@ std::optional<QSize> Message::rightActionSize() const {
 bool Message::displayFastShare() const {
 	const auto item = data();
 	const auto peer = item->history()->peer;
-	if (!item->allowsForward() || IsAnchoredEphemeral(item)) {
+	if (!Purple::AllowsForward(item) || IsAnchoredEphemeral(item)) {
 		return false;
 	} else if (peer->isChannel()) {
 		return !peer->isMegagroup();

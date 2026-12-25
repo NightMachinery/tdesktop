@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/share_box.h"
+#include "purple/purple_forward_copies.h"
 #include "purple/purple_picker.h"
 
 #include "api/api_premium.h"
@@ -2161,6 +2162,7 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 		const auto donePhraseArgs = CreateForwardedMessagePhraseArgs(
 			result,
 			msgIds);
+		const auto copies = Purple::HasForwardRestricted(items);
 		const auto showRecentForwardsToSelf = result.size() == 1
 			&& result.front()->peer()->isSelf()
 			&& history->session().premium();
@@ -2187,6 +2189,12 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 				message.textWithTags = comment;
 				message.action.clearDraft = false;
 				api.sendMessage(std::move(message));
+			}
+			if (copies) {
+				Purple::SendForwardCopies(
+					{ items, forwardOptions },
+					Api::SendAction(effectiveThread, options));
+				continue;
 			}
 
 			const auto topicRootId = effectiveThread->topicRootId();
@@ -2332,10 +2340,12 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 		if (state->requests.empty()) {
 			if (show->valid()) {
 				show->hideLayer();
-				ShowForwardedMessageToast(
-					show,
-					&history->session(),
-					donePhraseArgs);
+				if (!copies) {
+					ShowForwardedMessageToast(
+						show,
+						&history->session(),
+						donePhraseArgs);
+				}
 			}
 		}
 	};

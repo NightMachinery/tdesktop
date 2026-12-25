@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "purple/hooks/media_playback.h"
 
 #include "purple/purple_copy.h"
+#include "purple/purple_forward_copies.h"
 #include "purple/purple_message_hints.h"
 #include "purple/purple_sync.h"
 #include "purple/purple_ui_witness.h"
@@ -2100,7 +2101,7 @@ bool ListWidget::addToSelection(
 		return false;
 	}
 	iterator->second.canDelete = item->canDelete() || item->isEphemeral();
-	iterator->second.canForward = item->allowsForward();
+	iterator->second.canForward = Purple::SelectableForForward(item);
 	iterator->second.canSendNow = item->allowsSendNow();
 	iterator->second.canReschedule = item->allowsReschedule();
 	iterator->second.ephemeral = item->isEphemeral();
@@ -6185,16 +6186,16 @@ std::unique_ptr<QMimeData> ListWidget::prepareDrag() {
 		if (forwardSelection) {
 			forwardIds = collectSelectedIds();
 		} else if (_mouseCursorState == CursorState::Date) {
-			if (_overElement->data()->allowsForward()) {
+			if (Purple::AllowsForward(_overElement->data())) {
 				forwardIds = session().data().itemOrItsGroup(
 					_overElement->data());
 			}
 		} else if (_pressState.pointState == PointState::GroupPart) {
-			if (exactItem->allowsForward()) {
+			if (Purple::AllowsForward(exactItem)) {
 				forwardIds = MessageIdsList(1, exactItem->fullId());
 			}
 		} else if (const auto media = pressedView->media()) {
-			if (pressedView->data()->allowsForward()
+			if (Purple::AllowsForward(pressedView->data())
 				&& media->dragItemByHandler(pressedHandler)) {
 				forwardIds = MessageIdsList(1, exactItem->fullId());
 			}

@@ -2181,3 +2181,33 @@ All hooks go through `purple/hooks/transcripts.h`. See
   play-button menu get it.
 - `history/view/history_view_context_menu.cpp`: the same call before
   `Purple::AddMarkdownDocumentCopyAction`, when nothing is selected.
+
+### Forwarding as copies
+
+All hooks call `purple/purple_forward_copies.h`. See
+[forward_copies.md](forward_copies.md).
+
+- `apiwrap.cpp`: `forwardMessages` hands a draft with a restricted message to
+  `Purple::SendForwardCopies` and reports success, before any request.
+- `boxes/share_box.cpp`: `DefaultForwardCallback` does the same for each chosen
+  chat, after the comment, and leaves out the stock "forwarded" toast.
+- `api/api_forward_reply.cpp`: a restricted message cannot be forwarded as a
+  reply, which needs a real forward.
+- `Purple::AllowsForward` replaces `HistoryItem::allowsForward` where one
+  message or album is offered: the menus and drags in
+  `history/history_inner_widget.cpp`, `history/view/history_view_list_widget.cpp`,
+  `history/view/history_view_context_menu.cpp`,
+  `dialogs/dialogs_inner_widget.cpp` and `dialogs/dialogs_news_list.cpp`, the
+  share button beside channel posts (`history/view/history_view_message.cpp`),
+  and the media viewer (`media/view/media_view_overlay_widget.cpp`), which
+  leaves out Share at time for restricted videos: a copy cannot carry the time.
+- `Purple::SelectableForForward` replaces it where a selection is counted: the
+  first two of those files, and the `info/media`, `info/global_media` and
+  `info/downloads` providers. A poll in a selection does not disable Forward; it
+  is skipped with a notice.
+- `history/view/controls/history_view_forward_panel.cpp`: the panel's first line
+  passes through `Purple::ForwardCopiesFrom`, and the rules for hiding the
+  sender's name (Premium for formatted articles) look only at
+  `Purple::ForwardedNormally`.
+- `history/view/history_view_context_menu.cpp`: `AddSelectRestrictionAction`
+  says that Purple sends a copy, for a message that can be copied.

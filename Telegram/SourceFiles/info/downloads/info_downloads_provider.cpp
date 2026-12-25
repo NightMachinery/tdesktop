@@ -27,6 +27,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/ui_utility.h"
 
 #include "styles/style_overview.h"
+#include "purple/purple_forward_copies.h"
 
 namespace Info::Downloads {
 namespace {
@@ -493,7 +494,7 @@ ListItemSelectionData Provider::computeSelectionData(
 		TextSelection selection) {
 	auto result = ListItemSelectionData(selection);
 	result.canDelete = true;
-	result.canForward = item->allowsForward()
+	result.canForward = Purple::SelectableForForward(item)
 		&& (&item->history()->session() == &_controller->session());
 	return result;
 }

@@ -26,6 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_shared_media.h"
 #include "ui/text/format_song_document_name.h"
 #include "ui/ui_utility.h"
+#include "purple/purple_forward_copies.h"
 
 namespace Info::GlobalMedia {
 namespace {
@@ -658,7 +659,7 @@ Media::ListItemSelectionData Provider::computeSelectionData(
 		TextSelection selection) {
 	auto result = Media::ListItemSelectionData(selection);
 	result.canDelete = item->canDelete();
-	result.canForward = item->allowsForward();
+	result.canForward = Purple::SelectableForForward(item);
 	return result;
 }
 

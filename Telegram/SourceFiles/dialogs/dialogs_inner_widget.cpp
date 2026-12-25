@@ -51,6 +51,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "data/data_stories.h"
 #include "data/data_user.h"
+#include "purple/purple_forward_copies.h"
 #include "purple/purple_list_filter_keys.h"
 #include "purple/hooks/dialogs_inner_widget.h"
 #include "dialogs/ui/chat_search_empty.h"
@@ -4182,7 +4183,7 @@ void InnerWidget::fillSearchResultMenu(
 		controller,
 		item,
 		HistoryView::Context::History);
-	if (item->allowsForward()) {
+	if (Purple::AllowsForward(item)) {
 		menu->addAction(tr::lng_context_forward_msg(tr::now), [=] {
 			Window::ShowForwardMessagesBox(controller, { 1, itemId });
 		}, &st::menuIconForward);

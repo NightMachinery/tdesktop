@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/media/info_media_provider.h"
+#include "purple/purple_forward_copies.h"
 #include "purple/purple_user_control.h"
 
 #include "apiwrap.h"
@@ -594,7 +595,7 @@ ListItemSelectionData Provider::computeSelectionData(
 		TextSelection selection) {
 	auto result = ListItemSelectionData(selection);
 	result.canDelete = item->canDelete();
-	result.canForward = item->allowsForward();
+	result.canForward = Purple::SelectableForForward(item);
 	return result;
 }
 

@@ -17,11 +17,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "history/history_item_helpers.h"
 #include "main/main_session.h"
+#include "purple/purple_forward_copies.h"
 
 namespace Api {
 
 bool CanReplyToForward(const HistoryItemsList &items) {
-	return (items.size() == 1) && !items.front()->isSavedMusicItem();
+	return (items.size() == 1)
+		&& !items.front()->isSavedMusicItem()
+		&& !Purple::HasForwardRestricted(items);
 }
 
 bool SendForwardWithReply(ForwardReply &&descriptor) {

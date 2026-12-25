@@ -48,6 +48,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h"
 #include "styles/style_dialogs.h"
 #include "styles/style_menu_icons.h"
+#include "purple/purple_forward_copies.h"
 
 namespace Dialogs {
 namespace {
@@ -83,12 +84,12 @@ constexpr auto kCollapseDuration = crl::time(150);
 }
 
 [[nodiscard]] bool AllowsForward(not_null<HistoryItem*> item) {
-	if (!item->allowsForward() || IsAnchoredEphemeral(item)) {
+	if (!Purple::AllowsForward(item) || IsAnchoredEphemeral(item)) {
 		return false;
 	}
 	const auto group = item->history()->owner().groups().find(item);
 	return !group
-		|| ranges::all_of(group->items, &HistoryItem::allowsForward);
+		|| ranges::all_of(group->items, Purple::AllowsForward);
 }
 
 [[nodiscard]] bool IsReadPosition(const Data::MessagePosition &position) {

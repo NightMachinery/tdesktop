@@ -50,8 +50,8 @@ Selected text fragments remain the separate ordinary formatter action.
 
 Purple permits local copying and selection of protected content. Its copy and
 media-copy checks return unrestricted, including final action checks. The frozen
-session selection guard remains. Forwarding flags, server permissions and media
-availability are unchanged. No message is sent or changed by Copy.
+session selection guard remains. Server permissions and media availability are
+unchanged; forwarding is covered in [forward_copies.md](forward_copies.md). No message is sent or changed by Copy.
 
 Upstream hooks are limited to Purple menu calls and early policy checks in
 history_view_context_menu.cpp and history_view_list_widget.cpp. The ListWidget

@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "purple/hooks/media_playback.h"
 #include "purple/hooks/transcripts.h"
 #include "purple/purple_archive_v2_boxes.h"
+#include "purple/purple_forward_copies.h"
 #include "purple/purple_hint_role.h"
 #include "purple/purple_copy.h"
 #include "purple/purple_message_hints.h"
@@ -2476,7 +2477,7 @@ std::unique_ptr<QMimeData> HistoryInner::prepareDrag() {
 			forwardIds = getSelectedForwardItems();
 		} else if (_mouseCursorState == CursorState::Date) {
 			const auto item = _mouseActionItem;
-			if (item && item->allowsForward()) {
+			if (item && Purple::AllowsForward(item)) {
 				forwardIds = session().data().itemOrItsGroup(item);
 			}
 		} else if ((pressedView->isHiddenByGroup() && pressedHandler)
@@ -2485,7 +2486,7 @@ std::unique_ptr<QMimeData> HistoryInner::prepareDrag() {
 			const auto item = _dragStateItem
 				? _dragStateItem
 				: _mouseActionItem;
-			if (item && item->allowsForward()) {
+			if (item && Purple::AllowsForward(item)) {
 				forwardIds = MessageIdsList(1, item->fullId());
 			}
 		}
@@ -3608,7 +3609,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 			const auto itemId = item->fullId();
 			const auto blockSender = item->history()->peer->isRepliesChat();
 			if (isUponSelected != -2) {
-				if (item->allowsForward() && !IsAnchoredEphemeral(item)) {
+				if (Purple::AllowsForward(item) && !IsAnchoredEphemeral(item)) {
 					_menu->addAction(tr::lng_context_forward_msg(tr::now), [=] {
 						forwardItem(itemId);
 					}, &st::menuIconForward);
@@ -3678,7 +3679,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 			&& item->canDelete()
 			&& (item->isRegular() || !item->isService());
 		const auto canForward = item
-			&& item->allowsForward()
+			&& Purple::AllowsForward(item)
 			&& !IsAnchoredEphemeral(item);
 		const auto canReport = item && item->suggestReport();
 		const auto canBlockSender = item && item->history()->peer->isRepliesChat();
@@ -5474,7 +5475,7 @@ auto HistoryInner::getSelectionState() const
 		if (item->isEphemeral() || item->canDelete()) {
 			++result.canDeleteCount;
 		}
-		if (item->allowsForward()) {
+		if (Purple::SelectableForForward(item)) {
 			++result.canForwardCount;
 		}
 	}

@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "purple/hooks/transcripts.h"
 #include "purple/purple_copy.h"
+#include "purple/purple_forward_copies.h"
 #include "purple/purple_hint_role.h"
 #include "purple/purple_archive_v2_boxes.h"
 #include "purple/purple_user_control.h"
@@ -590,7 +591,7 @@ bool AddForwardMessageAction(
 	if (!request.selectedItems.empty()) {
 		return false;
 	} else if (!item
-		|| !item->allowsForward()
+		|| !Purple::AllowsForward(item)
 		|| IsAnchoredEphemeral(item)) {
 		return false;
 	}
@@ -598,7 +599,7 @@ bool AddForwardMessageAction(
 	const auto asGroup = (request.pointState != PointState::GroupPart);
 	if (asGroup) {
 		if (const auto group = owner->groups().find(item)) {
-			if (!ranges::all_of(group->items, &HistoryItem::allowsForward)) {
+			if (!ranges::all_of(group->items, Purple::AllowsForward)) {
 				return false;
 			}
 		}
@@ -3022,7 +3023,9 @@ void AddSelectRestrictionAction(
 		((addIcon && !user)
 			? st::historySponsoredAboutMenuLabelPosition
 			: st::historyHasCustomEmojiPosition),
-		(peer->isMegagroup()
+		(Purple::AllowsForward(item)
+			? tr::lng_purple_forward_copies_menu_note(tr::now, tr::rich)
+			: peer->isMegagroup()
 			? tr::lng_context_noforwards_info_group(tr::now, tr::rich)
 			: (peer->isChannel())
 			? tr::lng_context_noforwards_info_channel(tr::now, tr::rich)
