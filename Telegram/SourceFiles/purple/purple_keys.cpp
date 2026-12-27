@@ -52,6 +52,7 @@
 #include "purple/purple_chat_background.h"
 #include "purple/purple_chat_palette.h"
 #include "purple/purple_config.h"
+#include "purple/purple_control_posts_ui.h"
 #include "purple/purple_diagnostics_ui.h"
 #include "purple/purple_time_pulse.h"
 #include "purple/purple_exact_search.h"
@@ -481,6 +482,7 @@ enum class Action {
 	OpenSettings,
 	CustomizeSettings,
 	PreviewTimePulse,
+	AgentChats,
 	LogExport,
 	LogClear,
 	OpenSavedMessages,
@@ -686,6 +688,9 @@ const Command kCommands[] = {
 	{ Action::PreviewTimePulse, "preview-time-pulse", "open", "Needs an unlocked account window",
 		"time reminder active use glow appearance",
 		[] { return tr::lng_purple_time_pulse_preview(tr::now); } },
+	{ Action::AgentChats, "agent-chats", "open", "Needs an unlocked account window",
+		"local automation agents posts read edit delete approval locked settings",
+		[] { return tr::lng_purple_control_posts_chats(tr::now); } },
 	{ Action::LogExport, "log-export", "files", "Needs an unlocked account window",
 		"diagnostics troubleshoot support download",
 		[] { return u"Export Purple diagnostics"_q; } },
@@ -2178,6 +2183,7 @@ bool Available(Action action, const Target &target) {
 	case Action::NewChannel:
 		return target.controller && !target.controller->session().supportMode();
 	case Action::CustomizeSettings:
+	case Action::AgentChats:
 		return target.controller && CanCustomizeSettings(&target.controller->window());
 	case Action::PreviewTimePulse:
 		return target.controller && TimePulse::CanPreview(&target.controller->window());
@@ -5426,6 +5432,10 @@ void Keys::dispatch(Action action, const Target &target, int count, ScrollPress 
 	case Action::PreviewTimePulse:
 		clearPrefix();
 		TimePulse::Preview(&_window->controller());
+		break;
+	case Action::AgentChats:
+		clearPrefix();
+		current->show(Box(ControlPostChatsBox, &current->session()));
 		break;
 	case Action::LogExport:
 		clearPrefix();

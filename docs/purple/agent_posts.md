@@ -9,7 +9,7 @@ so it needs no separate Telegram login.
 In **Settings → Purple → Local automation**:
 
 1. Turn on **Local automation** (it asks twice) and **Read and change posts**.
-2. Open **Chats agents can use** and add each chat with **Choose chat**, an
+2. Open **Chats agents can use** (also in M-x, as `:agent-chats`) and add each chat with **Choose chat**, an
    `@username`, a numeric ID or `me` for Saved Messages.
 3. Pick a list for the chat, and turn on **Allow editing and deleting** if agents
    may change it.
