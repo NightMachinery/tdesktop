@@ -30,6 +30,7 @@ settings → Notifications & Last Seen → Privacy screen**.
 ```toml
 [privacy_screen]
 world_clocks = [{ zone = "Asia/Tehran", label = "Tehran" }]
+weather_town = "Oslo"
 ```
 
 The world clock list is empty by default. Enter IANA time zone IDs. The
@@ -37,7 +38,13 @@ optional label appears on the cover. Purple displays one clock per current
 UTC offset, with the system clock first. The clocks follow the system's
 12- or 24-hour time format and show day offsets relative to the device date.
 
-The weather source and units are set on this device in **Privacy screen
+`weather_town` names the town or postal code for the cover's forecast. It
+syncs, and it overrides the weather choice made in Settings, including Off.
+Purple looks the name up with Open-Meteo and uses the first match, so add a
+country if the name is ambiguous. No location is requested while it is set.
+Leave it out, or empty, to use the choice in Settings.
+
+The weather source and units are otherwise set on this device in **Privacy screen
 weather**. With no saved choice, the source is approximate current location.
 An explicit Off, including a saved blank city from the original weather
 setting, or a previously configured town is preserved. Purple requests

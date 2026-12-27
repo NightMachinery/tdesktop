@@ -153,7 +153,14 @@ QByteArray WeatherPref(std::string_view name, QByteArray fallback = {}) {
 	return Core::App().settings().readPref<QByteArray>(name, std::move(fallback));
 }
 
+QString ConfigWeatherTown() {
+	return ActiveSettings().weatherTown.value_or(QString());
+}
+
 QByteArray WeatherSource() {
+	if (!ConfigWeatherTown().isEmpty()) {
+		return "place";
+	}
 	const auto source = WeatherPref(kWeatherSourcePref);
 	if (!source.isEmpty()) {
 		return source;
@@ -166,6 +173,9 @@ QByteArray WeatherSource() {
 }
 
 std::optional<GeoPoint> ConfiguredWeatherCell() {
+	if (!ConfigWeatherTown().isEmpty()) {
+		return std::nullopt; // Looked up by name instead.
+	}
 	const auto parts = WeatherPref(kWeatherPlacePref).split(',');
 	if (parts.size() != 2) {
 		return std::nullopt;
@@ -248,6 +258,10 @@ public:
 	}
 
 	[[nodiscard]] QString locationStatusText() const {
+		if (const auto town = ConfigWeatherTown(); !town.isEmpty()) {
+			return u"The config file sets the town to %1. "
+				"Remove weather_town there to choose here."_q.arg(town);
+		}
 		return (WeatherSource() == "current")
 			? PrivacyWeather::LocationStatusText(
 				_locationIssue,
@@ -460,6 +474,13 @@ public:
 
 private:
 	WeatherStore() {
+		SettingsChanges() | rpl::on_next([=] {
+			if (_town != ConfigWeatherTown()) {
+				_town = ConfigWeatherTown();
+				sourceChanged();
+				ensureFresh();
+			}
+		}, _lifetime);
 		Core::App().settings().proxy().connectionTypeChanges(
 		) | rpl::on_next([=] {
 			const auto proxy = WeatherProxy();
@@ -584,8 +605,10 @@ private:
 	}
 
 	void resolveLegacyPlace() {
-		const auto url = PrivacyWeather::BuildGeocodeUrl(QString::fromUtf8(
-			WeatherPref(PrivacyWeather::kLocationPref)));
+		const auto town = ConfigWeatherTown();
+		const auto url = PrivacyWeather::BuildGeocodeUrl(!town.isEmpty()
+			? town
+			: QString::fromUtf8(WeatherPref(PrivacyWeather::kLocationPref)));
 		if (!url) {
 			fail(UnavailableReason::TownLookupFailed);
 			return;
@@ -668,6 +691,7 @@ private:
 	}
 
 	QNetworkProxy _proxy = WeatherProxy();
+	QString _town = ConfigWeatherTown();
 	QNetworkAccessManager *_nam = nullptr;
 	QNetworkReply *_forecast = nullptr;
 	QNetworkReply *_ipLookup = nullptr;
@@ -1515,6 +1539,9 @@ void ShowPrivacyWeatherSettings(not_null<Window::SessionController*> controller)
 
 void BuildPrivacyScreenSetting(::Settings::Builder::SectionBuilder &builder) {
 	const auto labelText = [] {
+		if (const auto town = ConfigWeatherTown(); !town.isEmpty()) {
+			return town;
+		}
 		const auto source = WeatherSource();
 		return source == "current" ? u"Approximate location"_q
 			: source == "place" ? u"Configured place"_q : u"Off"_q;
