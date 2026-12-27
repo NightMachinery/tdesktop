@@ -991,6 +991,10 @@ void SetLocalPremium(bool value) {
 	Instance().setLocalPremium(value);
 }
 
+QString LocalWeatherTown() {
+	return AccountRouting().localWeatherTown();
+}
+
 const Settings &ActiveSettings() {
 	return Instance().settings();
 }

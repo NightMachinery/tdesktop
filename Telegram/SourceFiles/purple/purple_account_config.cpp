@@ -755,6 +755,10 @@ std::optional<AccountKey> DesktopAccountConfig::globalAccount() const {
 	return _owner ? GlobalAccountFor(_choice, *_owner) : std::nullopt;
 }
 
+const QString &DesktopAccountConfig::localWeatherTown() const {
+	return _choice.weatherTown;
+}
+
 QString DesktopAccountConfig::globalSettingsPath() const {
 	const auto global = globalAccount();
 	const auto selected = global ? files(*global) : std::nullopt;

@@ -106,6 +106,8 @@ void ChooseGlobalAccountBox(
 	not_null<Window::SessionController*> controller);
 
 [[nodiscard]] std::optional<AccountKey> SettingsStartupOwner();
+// privacy_screen.weather_town from local.toml, which never syncs.
+[[nodiscard]] QString LocalWeatherTown();
 [[nodiscard]] QString SettingsOwnerStatus();
 // Lists the signed-in accounts that may own settings.toml as rows, with the
 // account of the opening window (current) marked.

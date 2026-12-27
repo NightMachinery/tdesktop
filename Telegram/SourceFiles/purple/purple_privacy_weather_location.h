@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QtCore/QByteArray>
+#include <QtCore/QString>
 
 #include <algorithm>
 #include <array>
@@ -40,6 +41,34 @@ enum class LocationAccess {
 [[nodiscard]] inline int LocationRetryDelay(int failures) {
 	constexpr auto kBackoffMs = std::array{ 60'000, 300'000, 900'000 };
 	return kBackoffMs[std::min(failures, int(kBackoffMs.size()) - 1)];
+}
+
+inline constexpr auto kTownHere = "@here";
+inline constexpr auto kTownOff = "@off";
+
+// The town the config files ask for. This device's own value wins.
+struct TownChoice {
+	QString town;
+	bool local = false;
+
+	friend bool operator==(const TownChoice &, const TownChoice &) = default;
+};
+
+[[nodiscard]] inline TownChoice ChooseTown(
+		const QString &local,
+		const QString &synced) {
+	return local.isEmpty() ? TownChoice{ synced } : TownChoice{ local, true };
+}
+
+// Empty when the config files leave the choice to Settings.
+[[nodiscard]] inline QByteArray TownSource(const QString &town) {
+	return town.isEmpty()
+		? QByteArray()
+		: !town.compare(QLatin1String(kTownHere), Qt::CaseInsensitive)
+		? QByteArray("current")
+		: !town.compare(QLatin1String(kTownOff), Qt::CaseInsensitive)
+		? QByteArray("off")
+		: QByteArray("place");
 }
 
 [[nodiscard]] inline QByteArray EffectiveSource(

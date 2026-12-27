@@ -121,6 +121,13 @@ int main() {
 	}
 
 	{
+		Check(ChooseTown(QStringLiteral("Oslo"), QStringLiteral("Bergen")) == TownChoice{ QStringLiteral("Oslo"), true },
+			"a device's own town wins");
+		Check(ChooseTown({}, QStringLiteral("Bergen")) == TownChoice{ QStringLiteral("Bergen"), false },
+			"the shared town is used otherwise");
+		Check(TownSource({}).isEmpty(), "no town leaves the choice to Settings");
+		Check(TownSource(QStringLiteral("@here")) == "current" && TownSource(QStringLiteral("@off")) == "off"
+			&& TownSource(QStringLiteral("Oslo")) == "place", "special town values");
 		Check(EffectiveSource({}, std::nullopt) == "current",
 			"untouched settings use approximate location");
 		Check(EffectiveSource({}, QByteArray("Oslo")) == "place",

@@ -38,10 +38,23 @@ optional label appears on the cover. Purple displays one clock per current
 UTC offset, with the system clock first. The clocks follow the system's
 12- or 24-hour time format and show day offsets relative to the device date.
 
-`weather_town` names the town or postal code for the cover's forecast. It
-syncs, and it overrides the weather choice made in Settings, including Off.
-Purple looks the name up with Open-Meteo and uses the first match, so add a
-country if the name is ambiguous. No location is requested while it is set.
+`weather_town` names the town or postal code for the cover's forecast on all
+your devices. To change one device, put the same setting in its `local.toml`,
+which sits in the same directory and never syncs:
+
+```toml
+[privacy_screen]
+weather_town = "Bergen"
+```
+
+The local value wins, then the shared one, then the choice made in Settings.
+Either file also accepts `"@here"` for the approximate current location and
+`"@off"` for no weather. The Settings row shows the value in use and whether it
+comes from this device or all devices. Android has no privacy cover, so it
+keeps the setting but does not use it.
+
+Purple looks the name up with Open-Meteo and uses the first match, so use a
+postal code if the name is ambiguous. No location is requested while a town is set.
 Leave it out, or empty, to use the choice in Settings.
 
 The weather source and units are otherwise set on this device in **Privacy screen

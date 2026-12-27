@@ -322,6 +322,7 @@ public:
 	[[nodiscard]] const AccountOwnerStartupPlan &ownerPlan() const;
 	[[nodiscard]] std::optional<AccountKey> owner() const;
 	[[nodiscard]] std::optional<AccountKey> globalAccount() const;
+	[[nodiscard]] const QString &localWeatherTown() const;
 	[[nodiscard]] QString globalSettingsPath() const;
 	[[nodiscard]] std::optional<AccountFiles> files(const AccountKey &key) const;
 	[[nodiscard]] const Settings &settings(const AccountKey &key);

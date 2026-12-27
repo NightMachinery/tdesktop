@@ -153,13 +153,16 @@ QByteArray WeatherPref(std::string_view name, QByteArray fallback = {}) {
 	return Core::App().settings().readPref<QByteArray>(name, std::move(fallback));
 }
 
-QString ConfigWeatherTown() {
-	return ActiveSettings().weatherTown.value_or(QString());
+PrivacyWeather::TownChoice ConfigWeatherTown() {
+	return PrivacyWeather::ChooseTown(
+		LocalWeatherTown(),
+		ActiveSettings().weatherTown.value_or(QString()));
 }
 
 QByteArray WeatherSource() {
-	if (!ConfigWeatherTown().isEmpty()) {
-		return "place";
+	const auto fromConfig = PrivacyWeather::TownSource(ConfigWeatherTown().town);
+	if (!fromConfig.isEmpty()) {
+		return fromConfig;
 	}
 	const auto source = WeatherPref(kWeatherSourcePref);
 	if (!source.isEmpty()) {
@@ -173,7 +176,7 @@ QByteArray WeatherSource() {
 }
 
 std::optional<GeoPoint> ConfiguredWeatherCell() {
-	if (!ConfigWeatherTown().isEmpty()) {
+	if (!ConfigWeatherTown().town.isEmpty()) {
 		return std::nullopt; // Looked up by name instead.
 	}
 	const auto parts = WeatherPref(kWeatherPlacePref).split(',');
@@ -258,10 +261,6 @@ public:
 	}
 
 	[[nodiscard]] QString locationStatusText() const {
-		if (const auto town = ConfigWeatherTown(); !town.isEmpty()) {
-			return u"The config file sets the town to %1. "
-				"Remove weather_town there to choose here."_q.arg(town);
-		}
 		return (WeatherSource() == "current")
 			? PrivacyWeather::LocationStatusText(
 				_locationIssue,
@@ -605,7 +604,7 @@ private:
 	}
 
 	void resolveLegacyPlace() {
-		const auto town = ConfigWeatherTown();
+		const auto town = ConfigWeatherTown().town;
 		const auto url = PrivacyWeather::BuildGeocodeUrl(!town.isEmpty()
 			? town
 			: QString::fromUtf8(WeatherPref(PrivacyWeather::kLocationPref)));
@@ -691,7 +690,7 @@ private:
 	}
 
 	QNetworkProxy _proxy = WeatherProxy();
-	QString _town = ConfigWeatherTown();
+	PrivacyWeather::TownChoice _town = ConfigWeatherTown();
 	QNetworkAccessManager *_nam = nullptr;
 	QNetworkReply *_forecast = nullptr;
 	QNetworkReply *_ipLookup = nullptr;
@@ -1327,12 +1326,47 @@ void RaisePrivacyScreen(not_null<::MainWindow*> window) {
 	}
 }
 
+static QString WeatherChoiceText() {
+	const auto source = WeatherSource();
+	const auto config = ConfigWeatherTown();
+	const auto value = (source == "current")
+		? u"Approximate location"_q
+		: (source == "off")
+		? u"Off"_q
+		: config.town.isEmpty()
+		? u"Configured place"_q
+		: config.town;
+	return config.town.isEmpty()
+		? value
+		: config.local
+		? u"%1 (this device)"_q.arg(value)
+		: u"%1 (all devices)"_q.arg(value);
+}
+
 void ShowPrivacyWeatherSettings(not_null<Window::SessionController*> controller) {
 	if (!WeatherSettingsVisible()) {
 		return;
 	}
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		box->setTitle(rpl::single(u"Privacy screen weather"_q));
+		if (const auto config = ConfigWeatherTown(); !config.town.isEmpty()) {
+			const auto text = [] {
+				const auto status = WeatherStore::Instance().locationStatusText();
+				return WeatherChoiceText()
+					+ (status.isEmpty() ? QString() : u"\n"_q + status);
+			};
+			box->addRow(object_ptr<Ui::FlatLabel>(box, rpl::single(text())
+				| rpl::then(WeatherChanges.events() | rpl::map(text)),
+				st::boxLabel));
+			box->addRow(object_ptr<Ui::FlatLabel>(box, rpl::single(config.local
+				? u"Set by weather_town in local.toml on this device. "
+					"Remove it there to use the town shared by all devices."_q
+				: u"Set by weather_town in settings.toml, for all devices. "
+					"Add weather_town to local.toml to change only this "
+					"device."_q), st::boxLabel));
+			box->addButton(rpl::single(u"Close"_q), [=] { box->closeBox(); });
+			return;
+		}
 		box->addRow(object_ptr<Ui::FlatLabel>(box, rpl::single(
 			u"Weather uses approximate current location by default. Open-Meteo "
 			"receives the rounded area for forecasts and the text you "
@@ -1538,14 +1572,7 @@ void ShowPrivacyWeatherSettings(not_null<Window::SessionController*> controller)
 }
 
 void BuildPrivacyScreenSetting(::Settings::Builder::SectionBuilder &builder) {
-	const auto labelText = [] {
-		if (const auto town = ConfigWeatherTown(); !town.isEmpty()) {
-			return town;
-		}
-		const auto source = WeatherSource();
-		return source == "current" ? u"Approximate location"_q
-			: source == "place" ? u"Configured place"_q : u"Off"_q;
-	};
+	const auto labelText = [] { return WeatherChoiceText(); };
 	const auto button = builder.addButton({
 		.id = u"advanced/purple_privacy_weather"_q,
 		.title = rpl::single(u"Privacy screen weather"_q),
