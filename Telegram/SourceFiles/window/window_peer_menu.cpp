@@ -608,10 +608,11 @@ void Filler::addTogglePin() {
 }
 
 void Filler::addToggleMuteSubmenu(bool addSeparator) {
+	// Purple: also for a chat with topics, where it sets what the topics
+	// without a setting of their own follow.
 	if (!_thread
 		|| _thread->peer()->isSelf()
-		|| _thread->asSublist()
-		|| (_thread->asHistory() && _thread->asHistory()->isForum())) {
+		|| _thread->asSublist()) {
 		return;
 	}
 	PeerMenuAddMuteSubmenuAction(_controller, _thread, _addAction);

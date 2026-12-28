@@ -2143,6 +2143,8 @@ worker's pending database transactions. The existing playlist menu hook in
 - `history/history.cpp`: guards `History::translateOfferFrom` with
   `Purple::ChatTranslationExcluded(peer)` via the existing `purple/hooks/history.h`
   facade.
+- `window/window_peer_menu.cpp`: `Filler::addToggleMuteSubmenu` drops upstream's
+  refusal of chats with topics, so they can be muted from the chat list.
 - `window/window_peer_menu.cpp`: delegates the chat menu toggle to
   `Purple::AddPeerTranslateMenuAction` at the start of `Filler::addTranslate`.
 - `boxes/language_box.cpp`: adds the **Don't Translate Chats** row in
