@@ -21,6 +21,7 @@
 #include <QtWidgets/QApplication>
 
 #include <array>
+#include <cmath>
 #include <memory>
 
 namespace Purple::TimePulse {
@@ -28,6 +29,8 @@ namespace {
 
 constexpr auto kSample = crl::time(1000);
 constexpr auto kFrame = crl::time(32);
+constexpr auto kSlowFrame = crl::time(64);
+constexpr auto kSlowBreath = crl::time(4000);
 constexpr auto kPreviewGap = crl::time(180);
 
 constexpr auto kLevels = std::array{
@@ -214,6 +217,10 @@ public:
 	}
 
 	void preview(Window::Controller *window) {
+		if (_index >= 0) {
+			stop();
+			return;
+		}
 		_index = 0;
 		begin(window, kLevels.front(), 0);
 	}
@@ -267,13 +274,14 @@ private:
 		const auto &settings = ActiveSettings().timePulse;
 		_look = settings.look(level);
 		_appearance = TimePulseAppearanceFor(settings.boldness);
+		_duration = crl::time(settings.shownSeconds()) * 1000;
 		_label = !settings.label
 			? QString()
 			: _index >= 0 ? PreviewLabel(level) : ElapsedLabel(elapsed);
 		_started = crl::now();
 		_glow->show();
 		_glow->raise();
-		if (!_frames.isActive()) _frames.callEach(kFrame);
+		_frames.callEach((_duration >= kSlowBreath * _look.breaths) ? kSlowFrame : kFrame);
 		frame();
 	}
 
@@ -297,22 +305,28 @@ private:
 #ifdef Q_OS_MAC
 		quiet = quiet || PrivacyVisual::PrefersReducedMotion();
 #endif // Q_OS_MAC
-		const auto duration = quiet ? kStaticTint : kBreath * _look.breaths;
 		const auto elapsed = crl::now() - _started;
-		if (elapsed >= duration) {
+		if (elapsed >= _duration) {
 			if (_index < 0 || _index + 1 == int(kLevels.size())) {
 				stop();
-			} else if (elapsed >= duration + kPreviewGap) {
+			} else if (elapsed >= _duration + kPreviewGap) {
 				begin(window, kLevels[++_index], 0);
 			} else {
 				_glow->setFrame({}, 0., {}, _appearance);
 			}
 			return;
 		}
+		// Whole steps of an 8 bit channel: a slow breath then repeats values,
+		// and a repeated frame is not drawn.
+		const auto opacity = _appearance.peakOpacity(_look.strength) * OpacityAt(elapsed, {
+			.duration = _duration,
+			.breaths = _look.breaths,
+			.peakHold = _appearance.peakHold,
+			.reducedMotion = quiet,
+		});
 		_glow->setFrame(
 			QColor(_look.color),
-			_appearance.peakOpacity(_look.strength)
-				* OpacityAt(elapsed, quiet, _appearance.peakHold),
+			std::round(opacity * 255.) / 255.,
 			_label,
 			_appearance);
 	}
@@ -325,6 +339,7 @@ private:
 	TimePulseAppearance _appearance;
 	QString _label;
 	crl::time _started = 0;
+	crl::time _duration = 0;
 	int _index = -1;
 	rpl::lifetime _lifetime;
 

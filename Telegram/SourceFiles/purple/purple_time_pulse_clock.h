@@ -8,20 +8,28 @@
 
 namespace Purple::TimePulse {
 
-constexpr auto kBreath = std::int64_t(740);
-constexpr auto kStaticTint = std::int64_t(960);
+// One pulse: its breaths share the whole duration evenly, so a longer pulse
+// swells more slowly instead of flashing more often.
+struct Shape {
+	std::int64_t duration = 0;
+	int breaths = 1;
+	double peakHold = 0.;
+	bool reducedMotion = false;
+};
 
-[[nodiscard]] inline double OpacityAt(
-		std::int64_t elapsed,
-		bool reducedMotion,
-		double peakHold = 0.) {
-	if (reducedMotion) {
-		return std::clamp(std::min(elapsed / 160., (kStaticTint - elapsed) / 280.), 0., 1.);
+[[nodiscard]] inline double OpacityAt(std::int64_t elapsed, const Shape &shape) {
+	if (elapsed <= 0 || elapsed >= shape.duration) {
+		return 0.;
 	}
+	if (shape.reducedMotion) {
+		return std::clamp(std::min(elapsed / 160., (shape.duration - elapsed) / 280.), 0., 1.);
+	}
+	const auto position = double(elapsed) * shape.breaths / shape.duration;
+	const auto phase = position - std::floor(position);
+	const auto peakHold = shape.peakHold;
 	if (peakHold == 0.) {
-		return .5 - .5 * std::cos(2. * std::numbers::pi * elapsed / kBreath);
+		return .5 - .5 * std::cos(2. * std::numbers::pi * phase);
 	}
-	const auto phase = (elapsed % kBreath) / double(kBreath);
 	const auto ramp = std::min(1., std::min(phase, 1. - phase) * 2. / (1. - peakHold));
 	const auto breath = std::sin(std::numbers::pi * ramp / 2.);
 	return breath * breath;

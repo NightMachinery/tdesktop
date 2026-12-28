@@ -1,5 +1,6 @@
 #include "purple/purple_time_pulse_clock.h"
 
+#include <cmath>
 #include <iostream>
 
 namespace {
@@ -81,22 +82,40 @@ int main() {
 	Check(intervals == 12, "two half-hour cycles each contain six pulses");
 
 	using Purple::TimePulse::OpacityAt;
-	Check(OpacityAt(0, false) == 0. && OpacityAt(370, false) == 1.
-		&& OpacityAt(740, false) == 0. && OpacityAt(1110, false) == 1.,
-		"breathing returns to zero between peaks");
-	Check(OpacityAt(300, false) < 1. && OpacityAt(300, false, .20) == 1.
-		&& OpacityAt(440, false, .20) == 1. && OpacityAt(740, false, .20) == 0.,
-		"bold holds the peak inside each original breath");
-	Check(OpacityAt(260, false, .20) < 1. && OpacityAt(260, false, .32) == 1.,
+	using Purple::TimePulse::Shape;
+	const auto near = [](double value, double expected) {
+		return std::abs(value - expected) < 1e-9;
+	};
+	const auto once = Shape{ .duration = 20000 };
+	Check(OpacityAt(0, once) == 0. && near(OpacityAt(5000, once), .5)
+		&& near(OpacityAt(10000, once), 1.) && near(OpacityAt(15000, once), .5)
+		&& OpacityAt(20000, once) == 0. && OpacityAt(30000, once) == 0.,
+		"one breath fills the whole duration");
+	const auto thrice = Shape{ .duration = 21000, .breaths = 3 };
+	Check(near(OpacityAt(3500, thrice), 1.) && near(OpacityAt(7000, thrice), 0.)
+		&& near(OpacityAt(10500, thrice), 1.) && near(OpacityAt(17500, thrice), 1.)
+		&& OpacityAt(21000, thrice) == 0.,
+		"more breaths share the same duration");
+	const auto bold = Shape{ .duration = 20000, .peakHold = .20 };
+	const auto intense = Shape{ .duration = 20000, .peakHold = .32 };
+	Check(near(OpacityAt(8000, bold), 1.) && near(OpacityAt(12000, bold), 1.)
+		&& OpacityAt(7900, bold) < 1. && OpacityAt(12100, bold) < 1.,
+		"bold holds the peak for a fifth of the breath");
+	Check(OpacityAt(7000, bold) < 1. && near(OpacityAt(7000, intense), 1.),
 		"intense holds the peak longer");
-	Check(OpacityAt(80, true, .32) == .5 && OpacityAt(820, true, .32) == .5,
-		"reduced motion uses the same single tint envelope");
-	Check(OpacityAt(0, true) == 0. && OpacityAt(80, true) == .5,
+	auto still = intense;
+	still.breaths = 3;
+	still.reducedMotion = true;
+	Check(OpacityAt(0, still) == 0. && OpacityAt(80, still) == .5,
 		"reduced motion fades in once");
-	Check(OpacityAt(370, true) == 1. && OpacityAt(650, true) == 1.,
-		"reduced motion holds a static tint");
-	Check(OpacityAt(820, true) == .5 && OpacityAt(960, true) == 0.,
+	Check(OpacityAt(160, still) == 1. && OpacityAt(6667, still) == 1.
+		&& OpacityAt(19700, still) == 1.,
+		"reduced motion holds a static tint for the whole pulse");
+	Check(OpacityAt(19860, still) == .5 && OpacityAt(20000, still) == 0.,
 		"reduced motion fades out once");
+	const auto brief = Shape{ .duration = 200, .reducedMotion = true };
+	Check(OpacityAt(100, brief) > 0. && OpacityAt(100, brief) < 1.,
+		"a pulse shorter than its fades stays continuous");
 
 	std::cout << (Checks - Failures) << '/' << Checks << " time-pulse checks passed\n";
 	return Failures ? 1 : 0;
