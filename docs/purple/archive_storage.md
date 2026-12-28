@@ -2,7 +2,11 @@
 
 Open **Settings > Purple > Archive & storage** for retained deleted messages,
 quota and cleanup controls. Use the message context menu for that message's
-History or a chat's menu for its History and Deleted list. M-x provides
+History. **Message archive** in a chat's menu holds the chat's **Edit history**
+and **Deleted messages**, and two choices for that chat: **Keep a copy of every
+new file** (`ordinary_on_arrival`) and what to do with **View-once and timed
+media** (`timed_download`). A check marks the current choice, and a tooltip
+explains each row. M-x provides
 `archive-history`, `archive-deleted` and `archive-storage`. History renders
 the saved text and formatting and can export a complete saved attachment.
 Select a retained message in **Deleted messages** to open its History and

@@ -282,6 +282,18 @@ docs/purple/upstream_hooks.md.
 "lng_purple_archive_unavailable" = "Archive unavailable: local data or its key could not be safely opened. New observations are not retained. To recover, use Discard this account's archive and start fresh in Purple settings.";
 "lng_purple_archive_removal_pending" = "The local archive could not be fully removed. Recovery will finish removal before this archive can open again.";
 
+"lng_purple_archive_menu" = "Message archive";
+"lng_purple_archive_menu_history" = "Edit history";
+"lng_purple_archive_menu_history_tip" = "Earlier versions of this chat's messages, as Purple saved them on this computer.";
+"lng_purple_archive_menu_deleted_tip" = "Messages that were deleted or expired after Purple had saved them.";
+"lng_purple_archive_menu_files" = "Keep a copy of every new file";
+"lng_purple_archive_menu_files_tip" = "Saves each file in this chat as it arrives, so you still have it if the sender deletes it. Files up to {limit} MB each. All chats share {space} MB, and the oldest copies go first. When this is off, Purple only notes what the file was.";
+"lng_purple_archive_menu_timed" = "View-once and timed media";
+"lng_purple_archive_menu_timed_tip" = "Photos, videos and voice messages that disappear after you open them. Choose whether Purple keeps a copy on this computer. All chats share {space} MB.";
+"lng_purple_archive_menu_timed_no_space" = "Purple keeps no copies of view-once and timed media now, because their allowance is 0 MB in the archive settings.";
+"lng_purple_archive_menu_timed_keep" = "Keep a copy when I open it";
+"lng_purple_archive_menu_timed_never" = "Never keep a copy";
+"lng_purple_archive_menu_timed_general" = "Use my general setting ({choice})";
 "lng_purple_archive_history" = "View Edit History";
 "lng_purple_archive_history_notice" = "History starts when this client observes a message. It may be incomplete. This view does not change chat history or unread state.";
 "lng_purple_archive_baseline" = "Observed baseline";
