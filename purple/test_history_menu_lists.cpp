@@ -241,14 +241,18 @@ int main() {
 	Purple::Filters = false;
 	Purple::CustomLists = true;
 
-	// No mute rows (Saved Messages, a forum): the row opens the menu with no
-	// rule above it.
-	for (const auto setup : { Setup{ .self = true }, Setup{ .forum = true } }) {
-		const auto names = HistoryMenu(setup);
-		Check(IndexOf(names, "mute") < 0, "no mute rows for self or forum");
-		Check(IndexOf(names, "Work Mode") == 0, "Work Mode opens a menu without mute rows");
-		Check(NoDoubleOrEdgeSeparators(names), "no leading rule without mute rows");
-	}
+	// No mute rows in Saved Messages: the row opens the menu with no rule
+	// above it.
+	const auto self = HistoryMenu({ .self = true });
+	Check(IndexOf(self, "mute") < 0, "no mute rows for self");
+	Check(IndexOf(self, "Work Mode") == 0, "Work Mode opens a menu without mute rows");
+	Check(NoDoubleOrEdgeSeparators(self), "no leading rule without mute rows");
+
+	// A chat with topics can be muted as a whole, like any other chat.
+	const auto forum = HistoryMenu({ .forum = true });
+	Check(IndexOf(forum, "mute") == 0, "a forum's menu opens with the mute rows");
+	Check(IndexOf(forum, "Work Mode") == 2, "Work Mode follows a forum's mute rows");
+	Check(NoDoubleOrEdgeSeparators(forum), "one rule after a forum's mute rows");
 
 	// Whatever a list cannot name gets no row: no id, a topic, a sublist.
 	Check(IndexOf(HistoryMenu({ .id = 0 }), "Work Mode") < 0, "a peer without an id gets no row");
