@@ -1186,6 +1186,26 @@ threshold, offer, retention and withdrawal policy moves behind
 `updatePrivacyLastSeens` term `&& !Purple::LocalPremium()` and removes its
 explanation. The rest of apiwrap.cpp belongs to B16.
 
+## Emoji memory
+
+Upstream decodes the built-in emoji sheets in up to four sizes at startup and
+keeps them for the whole run, about 230 MB on a 2x screen. These edits decode a
+sheet only when something draws from it:
+
+- `chat_helpers/stickers_emoji_image_loader.{h,cpp}`: `load(emoji)` decodes one
+  sheet for a large emoji, and an unused sheet is dropped after
+  `kReleaseUnusedDelay` (30 seconds).
+- `core/application.cpp`: `prepareEmojiSourceImages()` gives the loader its own
+  image set and always clears the shared one.
+- lib_ui `ui/emoji_config.{h,cpp}`: the Touch Bar size is created on its first
+  draw, its cache files are kept, and `UniversalImages::ensureLoaded(EmojiPtr)`
+  loads a single sheet.
+- lib_ui `ui/text/custom_emoji_instance.cpp`: rows for an animated custom emoji
+  are allocated as its frames arrive.
+
+On an upstream conflict, keep upstream's drawing code and re-apply only when a
+sheet is loaded and released.
+
 ## App-level hooks, passcode and notifications
 
 **`Telegram/SourceFiles/core/application.cpp`**: B15 leaves one Purple include,
