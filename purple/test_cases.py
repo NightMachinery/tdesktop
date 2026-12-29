@@ -253,7 +253,7 @@ CASES = {
         'program': 'settings_tree_cases.cpp',
         'units': ['purple/purple_settings_tree.cpp', 'core:purple/purple_settings.cpp',
             'core:purple/purple_settings_edit.cpp', 'core:purple/purple_media_reply.cpp',
-            'core:purple/purple_peer_token.cpp'],
+            'core:purple/purple_peer_token.cpp', 'core:purple/purple_local_choice.cpp'],
         'syntax_units': ['purple/tests/settings_color_sheet_fixture.cpp'],
         'frameworks': ['QtCore', 'QtGui'],
     },
@@ -266,7 +266,8 @@ CASES = {
         'program': 'settings_structure_cases.cpp',
         'units': ['purple/purple_settings_structures.cpp', 'core:purple/purple_settings.cpp',
             'core:purple/purple_settings_edit.cpp', 'core:purple/purple_media_reply.cpp',
-            'core:purple/purple_peer_token.cpp', 'core:purple/purple_config_diff.cpp'],
+            'core:purple/purple_peer_token.cpp', 'core:purple/purple_config_diff.cpp',
+            'core:purple/purple_local_choice.cpp'],
         'frameworks': ['QtCore'],
     },
     'customize-keymap': {
