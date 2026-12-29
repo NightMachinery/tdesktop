@@ -18,9 +18,7 @@ public:
 
 	explicit EmojiImageLoader(crl::weak_on_queue<EmojiImageLoader> weak);
 
-	void init(
-		std::shared_ptr<UniversalImages> images,
-		bool largeEnabled);
+	void init(std::shared_ptr<UniversalImages> images);
 
 	[[nodiscard]] QImage prepare(EmojiPtr emoji) const;
 	[[nodiscard]] QImage prepareWithoutOutline(EmojiPtr emoji) const;
@@ -28,8 +26,14 @@ public:
 	std::shared_ptr<UniversalImages> releaseImages();
 
 private:
+	[[nodiscard]] bool load(EmojiPtr emoji) const;
+	void scheduleRelease(crl::time delay) const;
+	void releaseUnused();
+
 	crl::weak_on_queue<EmojiImageLoader> _weak;
 	std::shared_ptr<UniversalImages> _images;
+	mutable crl::time _lastUsed = 0;
+	mutable bool _releaseScheduled = false;
 
 };
 

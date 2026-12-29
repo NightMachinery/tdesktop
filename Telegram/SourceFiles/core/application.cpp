@@ -719,10 +719,9 @@ void Application::activate() {
 
 auto Application::prepareEmojiSourceImages()
 -> std::shared_ptr<Ui::Emoji::UniversalImages> {
+	// The loader reads the sheets it needs into its own copy, so the shared
+	// one can go as soon as the caches for the usual sizes are ready.
 	const auto &images = Ui::Emoji::SourceImages();
-	if (settings().largeEmoji()) {
-		return images;
-	}
 	Ui::Emoji::ClearSourceImages(images);
 	return std::make_shared<Ui::Emoji::UniversalImages>(images->id());
 }
@@ -1055,10 +1054,9 @@ void Application::startLocalStorage() {
 
 void Application::startEmojiImageLoader() {
 	_emojiImageLoader.with([
-		source = prepareEmojiSourceImages(),
-		large = settings().largeEmoji()
+		source = prepareEmojiSourceImages()
 	](Stickers::EmojiImageLoader &loader) mutable {
-		loader.init(std::move(source), large);
+		loader.init(std::move(source));
 	});
 
 	settings().largeEmojiChanges(

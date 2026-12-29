@@ -7,29 +7,60 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "chat_helpers/stickers_emoji_image_loader.h"
 
+#include "base/call_delayed.h"
 #include "styles/style_chat.h"
 
 #include <QtCore/QtMath>
 
 namespace Stickers {
+namespace {
+
+// A decoded sheet takes about 10 MB, all of them about 80 MB.
+constexpr auto kReleaseUnusedDelay = 30 * crl::time(1000);
+
+} // namespace
 
 EmojiImageLoader::EmojiImageLoader(crl::weak_on_queue<EmojiImageLoader> weak)
 : _weak(std::move(weak)) {
 }
 
-void EmojiImageLoader::init(
-		std::shared_ptr<UniversalImages> images,
-		bool largeEnabled) {
+void EmojiImageLoader::init(std::shared_ptr<UniversalImages> images) {
 	Expects(images != nullptr);
 
 	_images = std::move(images);
-	if (largeEnabled) {
-		_images->ensureLoaded();
+}
+
+bool EmojiImageLoader::load(EmojiPtr emoji) const {
+	_lastUsed = crl::now();
+	if (!_releaseScheduled) {
+		_releaseScheduled = true;
+		scheduleRelease(kReleaseUnusedDelay);
 	}
+	return _images->ensureLoaded(emoji);
+}
+
+void EmojiImageLoader::scheduleRelease(crl::time delay) const {
+	crl::on_main([=, weak = _weak] {
+		base::call_delayed(delay, [=] {
+			weak.with([](EmojiImageLoader &loader) {
+				loader.releaseUnused();
+			});
+		});
+	});
+}
+
+void EmojiImageLoader::releaseUnused() {
+	const auto left = _lastUsed + kReleaseUnusedDelay - crl::now();
+	if (left > 0) {
+		scheduleRelease(left);
+		return;
+	}
+	_releaseScheduled = false;
+	_images->clear();
 }
 
 QImage EmojiImageLoader::prepare(EmojiPtr emoji) const {
-	const auto loaded = _images->ensureLoaded();
+	const auto loaded = load(emoji);
 	const auto factor = style::DevicePixelRatio();
 	const auto side = st::largeEmojiSize + 2 * st::largeEmojiOutline;
 	auto tinted = QImage(
@@ -87,7 +118,7 @@ QImage EmojiImageLoader::prepare(EmojiPtr emoji) const {
 }
 
 QImage EmojiImageLoader::prepareWithoutOutline(EmojiPtr emoji) const {
-	if (!_images->ensureLoaded()) {
+	if (!load(emoji)) {
 		return QImage();
 	}
 	const auto factor = style::DevicePixelRatio();
