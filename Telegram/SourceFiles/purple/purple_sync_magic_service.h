@@ -22,6 +22,10 @@ void SyncMagicLookup(
 // The chat the last lookup bound; nullopt while it waits, has a problem or has not run.
 [[nodiscard]] std::optional<PeerToken> SyncMagicBound(
 	not_null<Main::Session*> session);
+// What SyncMagicBound() would name if the binding still holds, without
+// reading the account's files to check. Cheap enough for every message.
+[[nodiscard]] std::optional<PeerToken> SyncMagicLastChat(
+	not_null<Main::Session*> session);
 [[nodiscard]] PeerData *SyncMagicBoundPeer(not_null<Main::Session*> session);
 [[nodiscard]] bool SyncMagicPaused(not_null<Main::Session*> session);
 [[nodiscard]] bool SyncMagicSettingsUnlinked(not_null<Main::Session*> session);

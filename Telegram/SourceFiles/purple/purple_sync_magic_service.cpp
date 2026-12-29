@@ -395,6 +395,13 @@ SyncMagicChat *ChatOf(not_null<MTP::Instance*> instance) {
 
 } // namespace
 
+std::optional<PeerToken> SyncMagicLastChat(not_null<Main::Session*> session) {
+	const auto chat = For(session).chat();
+	return (chat && chat->last().kind == SyncMagicResult::Kind::Use)
+		? chat->last().chat
+		: std::nullopt;
+}
+
 std::optional<PeerToken> SyncMagicBound(not_null<Main::Session*> session) {
 	const auto chat = SyncMagicChatOf(session);
 	return (chat && chat->last().kind == SyncMagicResult::Kind::Use)

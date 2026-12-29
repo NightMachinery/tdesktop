@@ -239,8 +239,6 @@ void ControlWorker::configure(quint64 epoch, ControlEndpointOptions options) {
 	if (!_endpoint.open(path)) { _status(epoch, {}, _endpoint.error()); return; }
 	_notifier = std::make_unique<QSocketNotifier>(_endpoint.descriptor(), QSocketNotifier::Read, this);
 	connect(_notifier.get(), &QSocketNotifier::activated, this, [=] { acceptReady(); });
-	_expiry.start();
-	_updates.start();
 	_status(epoch, path, {});
 }
 
@@ -277,6 +275,10 @@ void ControlWorker::addConnection() {
 	if (!socket) return;
 	const auto id = ++_nextClient;
 	_clients.emplace(id, Client{ .socket = socket, .activity = _clock.elapsed() });
+	if (!_updates.isActive()) {
+		_expiry.start();
+		_updates.start();
+	}
 	socket->setReadBufferSize(kControlSendLineBytes + 1);
 	connect(socket, &QLocalSocket::readyRead, this, [=] { read(id); });
 	connect(socket, &QLocalSocket::disconnected, this, [=] { drop(id); });
@@ -291,6 +293,10 @@ void ControlWorker::drop(quint64 client) {
 	_pending -= i->second.pending.size();
 	clearSubscriptions(i->second);
 	_clients.erase(i);
+	if (_clients.empty()) {
+		_expiry.stop();
+		_updates.stop();
+	}
 	socket->disconnect(this);
 	socket->abort();
 	socket->deleteLater();

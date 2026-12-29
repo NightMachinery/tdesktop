@@ -71,7 +71,10 @@ public:
 	bool _demandRendered = false;
 	bool _running = false;
 	QTimer _debounce;
+	QTimer _renderPoll;
+	int _quietScans = 0;
 	static constexpr auto kDebounceMs = 5000;
+	static constexpr auto kRenderPollMs = 100;
 	bool admitted() const { return enabled && ControlEmojiAllowedWhileLocked(); }
 	void reconcile() {}
 	void start() { pump(); }
