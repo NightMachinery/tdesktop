@@ -3,10 +3,39 @@
 #include "purple/purple_settings.h"
 
 #include <QtGui/QPainter>
+#include <QtGui/QRegion>
 
 #include <algorithm>
+#include <cmath>
 
 namespace Purple::TimePulse {
+
+[[nodiscard]] inline double GlowDepth(
+		QSize size,
+		double normalDepth,
+		const TimePulseAppearance &appearance) {
+	return std::min({
+		size.width() / 2.,
+		size.height() / 2.,
+		normalDepth * appearance.depthScale,
+	});
+}
+
+// Everything PaintGlow() can touch, so a frame repaints only that much of the
+// window: the edges, or all of it when the look tints the middle too.
+[[nodiscard]] inline QRegion GlowRegion(
+		QSize size,
+		double normalDepth,
+		const TimePulseAppearance &appearance) {
+	const auto full = QRect(QPoint(), size);
+	if (appearance.tintFraction > 0.) {
+		return full;
+	}
+	const auto depth = int(std::ceil(
+		GlowDepth(size, normalDepth, appearance))) + 1;
+	return QRegion(full).subtracted(
+		full.marginsRemoved({ depth, depth, depth, depth }));
+}
 
 inline void PaintGlow(
 		QPainter &p,
@@ -17,7 +46,7 @@ inline void PaintGlow(
 		const TimePulseAppearance &appearance) {
 	const auto w = size.width();
 	const auto h = size.height();
-	const auto depth = std::min({ w / 2., h / 2., normalDepth * appearance.depthScale });
+	const auto depth = GlowDepth(size, normalDepth, appearance);
 	if (appearance.tintFraction > 0.) {
 		color.setAlphaF(opacity * appearance.tintFraction);
 		p.fillRect(QRect(QPoint(), size), color);

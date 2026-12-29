@@ -14,7 +14,8 @@ tint that appears and fades at the chosen boldness.
 An input keeps the clock running until the idle threshold. The clock pauses
 when Purple is hidden, minimized, unfocused, covered by the privacy screen or
 locked. It resumes after short breaks and starts a new session after five
-minutes away. A reminder that comes due while the window is unavailable is
+minutes away. Without focus its timer stops entirely; the clock works out the
+length of the break when focus returns. A reminder that comes due while the window is unavailable is
 skipped. All windows share one clock, and only the currently focused Purple
 account window can show a reminder. The clock starts fresh when the app opens,
 when you enable Time pulse, or when you change a timing setting. The clock
@@ -26,7 +27,8 @@ of screen-time logging. It writes no activity history.
 Open **Settings → Purple → Time pulse** or use the **Time pulse** group in
 Customize. **Boldness** applies to all three levels. Subtle narrows and dims
 the glow, Normal uses the original effect, and Intense adds a faint tint
-over the window. Use **M-x → Preview time pulse** to see the three levels in
+over the window. Each frame redraws only the edges and the label; Intense
+redraws the whole window, because of the tint. Use **M-x → Preview time pulse** to see the three levels in
 sequence at the current boldness. The session clock continues during the preview.
 
 The app-wide settings can sync between Desktop and Android.

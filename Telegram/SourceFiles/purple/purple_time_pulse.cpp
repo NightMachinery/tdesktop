@@ -26,7 +26,7 @@
 namespace Purple::TimePulse {
 namespace {
 
-constexpr auto kSample = crl::time(200);
+constexpr auto kSample = crl::time(1000);
 constexpr auto kFrame = crl::time(32);
 constexpr auto kPreviewGap = crl::time(180);
 
@@ -50,13 +50,20 @@ bool Uncovered() {
 		&& !PrivacyScreenActiveAny();
 }
 
+bool Focused() {
+	return QApplication::applicationState() == Qt::ApplicationActive
+		&& QApplication::activeWindow();
+}
+
 Window::Controller *ActiveWindow() {
 	if (!Core::IsAppLaunched()) {
 		return nullptr;
 	}
+	if (!Focused()) {
+		return nullptr;
+	}
 	const auto widget = QApplication::activeWindow();
-	if (!widget || QApplication::applicationState() != Qt::ApplicationActive
-		|| !widget->isVisible() || widget->isMinimized() || !Uncovered()) {
+	if (!widget->isVisible() || widget->isMinimized() || !Uncovered()) {
 		return nullptr;
 	}
 	const auto window = Core::App().findWindow(widget);
@@ -100,11 +107,20 @@ public:
 			double opacity,
 			const QString &label,
 			const TimePulseAppearance &appearance) {
+		if (_color == color
+			&& _appearance.depthScale == appearance.depthScale
+			&& _appearance.rimFraction == appearance.rimFraction
+			&& _appearance.tintFraction == appearance.tintFraction
+			&& _opacity == opacity
+			&& _label == label) {
+			return;
+		}
+		const auto before = painted();
 		_color = color;
 		_appearance = appearance;
 		_opacity = opacity;
 		_label = label;
-		update();
+		update(before.united(painted()));
 	}
 
 protected:
@@ -114,19 +130,11 @@ protected:
 		}
 		auto p = QPainter(this);
 		const auto font = st::normalFont;
-		PaintGlow(p, size(), _color, font->height * 4., _opacity, _appearance);
-		const auto w = width();
-		if (_label.isEmpty()) {
-			return;
-		}
-		const auto padding = font->height / 2.;
-		const auto metrics = QFontMetrics(font->f);
-		const auto text = metrics.elidedText(_label, Qt::ElideRight, int(w - 4 * padding));
+		PaintGlow(p, size(), _color, NormalDepth(), _opacity, _appearance);
+		const auto [text, bounds] = labelLayout();
 		if (text.isEmpty()) {
 			return;
 		}
-		const auto width = metrics.horizontalAdvance(text) + 2 * padding;
-		const auto bounds = QRectF((w - width) / 2., padding, width, font->height + padding);
 		p.setRenderHint(QPainter::Antialiasing);
 		p.setOpacity(std::min(1., _opacity * 6.));
 		p.setFont(font->f);
@@ -138,6 +146,46 @@ protected:
 	}
 
 private:
+	struct LabelLayout {
+		QString text;
+		QRectF bounds;
+	};
+
+	[[nodiscard]] static double NormalDepth() {
+		return st::normalFont->height * 4.;
+	}
+
+	[[nodiscard]] LabelLayout labelLayout() const {
+		if (_label.isEmpty()) {
+			return {};
+		}
+		const auto font = st::normalFont;
+		const auto w = width();
+		const auto padding = font->height / 2.;
+		const auto metrics = QFontMetrics(font->f);
+		const auto text = metrics.elidedText(_label, Qt::ElideRight, int(w - 4 * padding));
+		if (text.isEmpty()) {
+			return {};
+		}
+		const auto full = metrics.horizontalAdvance(text) + 2 * padding;
+		return {
+			text,
+			QRectF((w - full) / 2., padding, full, font->height + padding),
+		};
+	}
+
+	// The part of the window the current frame draws on.
+	[[nodiscard]] QRegion painted() const {
+		if (_opacity <= 0.) {
+			return {};
+		}
+		const auto label = labelLayout().bounds;
+		const auto glow = GlowRegion(size(), NormalDepth(), _appearance);
+		return label.isEmpty()
+			? glow
+			: glow.united(label.toAlignedRect().marginsAdded({ 1, 1, 1, 1 }));
+	}
+
 	QColor _color;
 	TimePulseAppearance _appearance;
 	double _opacity = 0.;
@@ -172,11 +220,7 @@ public:
 
 private:
 	void refresh() {
-		if (ActiveSettings().timePulse.enabled) {
-			if (!_sampler.isActive()) {
-				_sampler.callEach(kSample);
-			}
-		} else {
+		if (!ActiveSettings().timePulse.enabled) {
 			_sampler.cancel();
 			_clock = Clock();
 			if (_index < 0) stop();
@@ -197,6 +241,13 @@ private:
 		const auto &settings = ActiveSettings().timePulse;
 		if (!settings.enabled) {
 			return;
+		}
+		// Nothing can be due without focus, and the clock measures the break
+		// by itself, so the timer stops until a focus change samples again.
+		if (!Focused()) {
+			_sampler.cancel();
+		} else if (!_sampler.isActive()) {
+			_sampler.callEach(kSample);
 		}
 		const auto timing = Timing(settings);
 		const auto reached = _clock.sample(
