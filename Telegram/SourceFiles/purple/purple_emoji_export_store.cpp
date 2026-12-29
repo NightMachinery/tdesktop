@@ -140,13 +140,14 @@ QString LegacyEmojiExportDirectory(
 bool EmojiExportFilesPresent(
 		const QString &directory,
 		const std::vector<EmojiExportEntry> &entries,
-		size_t &cursor) {
+		size_t &cursor,
+		size_t limit) {
 	const auto catalog = QFileInfo(directory + u"/catalog.json"_q);
 	if (!SafeExport(directory, false) || !catalog.isFile()
 		|| catalog.isSymLink() || !catalog.size()) return false;
 	if (entries.empty()) { cursor = 0; return true; }
 	cursor %= entries.size();
-	const auto count = std::min(entries.size(), kEmojiExportMaintenancePage);
+	const auto count = std::min(entries.size(), limit);
 	for (auto i = size_t(0); i != count; ++i) {
 		const auto info = QFileInfo(directory + '/' + EmojiExportPngName(entries[cursor].id));
 		cursor = (cursor + 1) % entries.size();

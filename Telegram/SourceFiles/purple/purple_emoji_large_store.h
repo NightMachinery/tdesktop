@@ -9,6 +9,8 @@ class QDirIterator;
 namespace Purple {
 
 inline constexpr auto kEmojiExportMaintenancePage = size_t(256);
+// Once a second, so a full sweep of the files starts again after five minutes.
+inline constexpr auto kEmojiExportQuietScans = 300;
 inline constexpr auto kEmojiLargeMaximumFiles = size_t(2048);
 inline constexpr auto kEmojiLargeMaximumRequests = size_t(1024);
 

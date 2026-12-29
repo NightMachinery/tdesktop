@@ -47,6 +47,7 @@ namespace {
 constexpr auto kDebounceMs = 5000;
 constexpr auto kOutputRetryMs = 30000;
 constexpr auto kTaskTimeoutMs = 30000;
+constexpr auto kRenderPollMs = 100;
 constexpr auto kMaxEntries = 100000;
 constexpr auto kMaxResolvesPerSlice = 100;
 constexpr auto kMaxMediaBytes = 4 * 1024 * 1024;
@@ -132,6 +133,7 @@ private:
 	bool _publishPending = false;
 	bool _outputPublished = false;
 	size_t _healthCursor = 0;
+	int _quietScans = 0;
 	QTimer _poll;
 	QTimer _renderPoll;
 	QTimer _demandWake;
@@ -172,8 +174,8 @@ EmojiExporter::EmojiExporter()
 	QObject::connect(&_renderPoll, &QTimer::timeout, this, [=] {
 		_renderRequests.poll(_clock.elapsed());
 		if (admitted() && !_rendering) static_cast<void>(serveRender());
+		if (!_renderRequests.size()) _renderPoll.stop();
 	});
-	_renderPoll.start(100);
 	_demandWake.setSingleShot(true);
 	_demandWake.setTimerType(Qt::PreciseTimer);
 	QObject::connect(&_demandWake, &QTimer::timeout, this, [=] { pump(); });
@@ -345,6 +347,7 @@ void EmojiExporter::revoke(bool clear) {
 	_publishPending = false;
 	_outputPublished = false;
 	_healthCursor = 0;
+	_quietScans = 0;
 	_rendering = false;
 	_running = _pending = _bound = false;
 	resetOutput(clear);
@@ -397,6 +400,9 @@ void EmojiExporter::render(quint64 id, int pixels,
 		std::move(active),
 		std::move(reply),
 		cached ? &*source : nullptr);
+	if (_renderRequests.size() && !_renderPoll.isActive()) {
+		_renderPoll.start(kRenderPollMs);
+	}
 	if (_token != token || !admitted()) return;
 	if (!_epoch.accepts(_token)) {
 		_pending = true;
@@ -424,6 +430,7 @@ bool EmojiExporter::serveRender() {
 		}, [=](quint64 generation, bool ok) {
 			if (generation != _workerGeneration || !_epoch.accepts(token)) return;
 			_rendering = false;
+			_quietScans = 0;
 			if (!admitted()) { reconcile(); return; }
 			if (ok && result->code == u"not-found"_q
 				&& _renderRequests.retry(job->serial, _clock.elapsed())) {
@@ -547,15 +554,24 @@ void EmojiExporter::maintainRequests() {
 	const auto requests = std::make_shared<std::vector<quint64>>();
 	const auto published = _published;
 	const auto checkOutput = _outputPublished;
-	const auto cursor = std::make_shared<size_t>(_healthCursor);
+	const auto from = _healthCursor;
+	const auto cursor = std::make_shared<size_t>(from);
 	const auto missing = std::make_shared<bool>(false);
+	// Requests and the catalog are checked every time. Going over all the
+	// exported files is a sweep of many pages: finish one, then rest.
+	const auto sweep = _pruneLarge || !_quietScans;
+	const auto swept = std::make_shared<bool>(false);
 	_rendering = true;
 	const auto accepted = _worker.submit(_workerGeneration,
 		[=](const EmojiExportAuthority &current) {
 			if (!current() || !EnsureEmojiLargeDirectories(directory)) return false;
-			*missing = checkOutput && !EmojiExportFilesPresent(directory, *published, *cursor);
+			*missing = checkOutput && !EmojiExportFilesPresent(directory, *published, *cursor,
+				sweep ? kEmojiExportMaintenancePage : 0);
 			if (*missing) return current();
-			if (!PruneEmojiLargeExport(directory, cap, current)) return false;
+			if (sweep) {
+				if (!PruneEmojiLargeExport(directory, cap, current)) return false;
+				*swept = (*cursor <= from) && !EmojiLargePruneStats().pending;
+			}
 			for (const auto id : *acknowledge) {
 				if (!current()) return false;
 				static_cast<void>(AcknowledgeEmojiLargeRequest(directory, id, current));
@@ -568,6 +584,7 @@ void EmojiExporter::maintainRequests() {
 			if (!admitted()) { reconcile(); return; }
 			if (!ok) { outputFailed(); return; }
 			_healthCursor = *cursor;
+			if (*swept) _quietScans = kEmojiExportQuietScans;
 			if (*missing) {
 				auto queue = std::move(_queue);
 				revoke(false);
@@ -582,6 +599,7 @@ void EmojiExporter::maintainRequests() {
 	if (accepted) {
 		_scanDue = false;
 		_pruneLarge = false;
+		if (!sweep) --_quietScans;
 	} else {
 		_rendering = false;
 		_acknowledge.insert(acknowledge->begin(), acknowledge->end());
@@ -923,6 +941,7 @@ void EmojiExporter::checkMedia() {
 			}
 			if (ok) {
 				_ready[index] = *renderedEntry;
+				_quietScans = 0;
 				if (_demandId == entry.id) _demandRendered = !renderedEntry->large.isEmpty();
 				if (wantLarge && renderedEntry->large.isEmpty()) {
 					_renderRequests.fail(entry.id, ControlError(u"unsupported"_q, u"A large frame is unavailable for this artwork."_q));

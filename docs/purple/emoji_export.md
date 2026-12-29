@@ -137,6 +137,13 @@ of a nonzero unsigned 64-bit ID: ASCII digits only, no leading zero, sign,
 whitespace, extension or path component. Do not use a symlink or write any
 contents. Repeated requests for the same ID coalesce.
 
+Every second the worker looks for requests and checks that the catalog is
+there. It goes over the exported files and the size of the large cache in a
+sweep of up to 256 files a second, then rests for five minutes. A new render, a
+changed cache limit or a new session starts the next sweep at once. A preview
+deleted by hand is therefore rebuilt within about five minutes, while a deleted
+catalog is noticed within a second.
+
 The existing one-second timer schedules worker scans, rather than adding a
 filesystem watcher or reading the directory on the GUI thread. Each scan
 examines at most 256 directory entries and admits at most 16 valid names. A
@@ -177,7 +184,7 @@ next safe point, after any active job. Only owned large PNG bytes count toward
 the cap; previews and the catalog do not. Least recently used files are removed
 first, using their modification time, refreshed when a request renders them
 again. Pruning examines and removes at most 256 entries per step, advances on
-the one-second maintenance tick, and retains at most 2,048 owned-file records.
+the one-second maintenance tick while a sweep runs, and retains at most 2,048 owned-file records.
 This separate file-count cap includes zero-byte files. If a scan finds more,
 a bounded min-heap retains the 2,048 most recently modified candidates, replacing
 the oldest retained file whenever a newer one appears later in the scan. Equal

@@ -66,6 +66,7 @@ public:
 	bool _running = false;
 	bool _scanDue = false;
 	bool _pruneLarge = false;
+	int _quietScans = 0;
 	bool _media = false;
 	int errors = 0;
 	int pumps = 0;

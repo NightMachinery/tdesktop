@@ -41,6 +41,7 @@ public:
 	bool _pruneLarge = true;
 	bool _outputPublished = true;
 	size_t _healthCursor = 0;
+	int _quietScans = 0;
 	std::shared_ptr<const std::vector<EmojiExportEntry>> _published
 		= std::make_shared<const std::vector<EmojiExportEntry>>();
 	EmojiExportQueue _queue;
@@ -117,6 +118,15 @@ int main(int argc, char **argv) {
 		"actual maintenance completes and resumes main-loop owner");
 	Check(e.admittedIds == std::vector<quint64>{2}, "acknowledged file removed before scanning later requests");
 
+	Check(e._quietScans == kEmojiExportQuietScans, "a finished sweep rests");
+	e._scanDue = true;
+	e.maintainRequests();
+	Check(wait([&] { return e.pumps == 2 || e.errors; }) && !e.errors
+		&& e._quietScans == kEmojiExportQuietScans - 1
+		&& e.admittedIds == std::vector<quint64>{2},
+		"a quiet scan still picks up requests");
+	e.pumps = 1;
+
 	auto blocked = std::atomic<bool>(false);
 	auto release = std::atomic<bool>(false);
 	Check(e._worker.submit(e._workerGeneration, [&](const EmojiExportAuthority &current) {
@@ -162,6 +172,8 @@ int main(int argc, char **argv) {
 	e._outputPublished = true;
 	e._scanDue = true;
 	e._rendering = false;
+	e._pruneLarge = false;
+	e._quietScans = 1;
 	e._queue.transient(50, 0, 0);
 	e.maintainRequests();
 	Check(wait([&] { return e.rebuilds == 1 || e.errors; }) && !e.errors,

@@ -64,7 +64,8 @@ private:
 [[nodiscard]] bool EmojiExportFilesPresent(
 	const QString &directory,
 	const std::vector<EmojiExportEntry> &entries,
-	size_t &cursor);
+	size_t &cursor,
+	size_t limit);
 [[nodiscard]] QString EmojiExportPngName(quint64 id);
 [[nodiscard]] std::vector<EmojiExportEntry> UniqueEmojiExportEntries(
 	const std::vector<EmojiExportEntry> &entries);
