@@ -293,7 +293,7 @@ docs/purple/upstream_hooks.md.
 "lng_purple_archive_menu_timed_no_space" = "Purple keeps no copies of view-once and timed media now, because their allowance is 0 MB in the archive settings.";
 "lng_purple_archive_menu_timed_keep" = "Keep a copy when I open it";
 "lng_purple_archive_menu_timed_never" = "Never keep a copy";
-"lng_purple_archive_menu_timed_general" = "Use my general setting ({choice})";
+"lng_purple_archive_menu_timed_general" = "Default: {choice}";
 "lng_purple_archive_history" = "View Edit History";
 "lng_purple_archive_history_notice" = "History starts when this client observes a message. It may be incomplete. This view does not change chat history or unread state.";
 "lng_purple_archive_baseline" = "Observed baseline";
