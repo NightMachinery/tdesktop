@@ -90,6 +90,33 @@ int main(int argc, char **argv) {
 		"relative home refuses");
 	check(EmojiExportDirectory(u"/home/example"_q, u"relative"_q, {}).isEmpty(),
 		"relative workdir refuses");
+	{
+		auto reuse = EmojiExportReuse();
+		const auto small = EmojiExportEntry{ .id = 1, .sourceKind = u"tgs"_q };
+		const auto large = EmojiExportEntry{ .id = 2, .large = u"large/2-512.png"_q };
+		const auto refused = EmojiExportEntry{ .id = 3 };
+		reuse.drawn(1, false, false);
+		reuse.drawn(2, true, true);
+		reuse.drawn(3, true, false);
+		check(!reuse.find(1, false, false), "a drawn preview is reused only once published");
+		reuse.published({ small, large, refused, EmojiExportEntry{ .id = 4 } });
+		check(reuse.find(1, false, false) && reuse.find(1, false, false)->sourceKind == u"tgs"_q,
+			"a published preview is not drawn again");
+		check(!reuse.find(1, true, false), "a preview that changes tint is drawn again");
+		check(!reuse.find(1, false, true), "a preview first wanted large is drawn again");
+		check(reuse.find(2, false, true), "existing large artwork is reused");
+		check(reuse.find(3, false, true), "artwork without a large frame is not tried every pass");
+		check(!reuse.find(4, false, false), "artwork this session did not draw is not reused");
+		auto pruned = large;
+		pruned.large.clear();
+		reuse.published({ small, pruned });
+		check(!reuse.find(2, false, true) && reuse.find(2, false, false),
+			"pruned large artwork is drawn again when wanted");
+		check(!reuse.find(3, false, false), "an entry that left the catalog is drawn again");
+		reuse.clear();
+		check(!reuse.find(1, false, false), "revocation forgets drawn artwork");
+	}
+
 	auto epoch = EmojiExportEpoch();
 	check(!epoch.accepts(0), "initial generation refuses");
 	const auto opening = epoch.begin();

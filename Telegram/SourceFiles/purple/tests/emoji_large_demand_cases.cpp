@@ -61,6 +61,8 @@ public:
 	bool _rendering = false;
 	bool _publishPending = false;
 	bool _outputPublished = false;
+	QString _publishedSocket;
+	EmojiExportReuse _reuse;
 	size_t _healthCursor = 0;
 	bool _pending = false;
 	bool _running = false;
@@ -208,6 +210,31 @@ void RunDemandCohort(QCoreApplication &app, bool future) {
 		return entries.size() == 1 && !entries[0].toObject().contains(u"large"_q)
 			&& QFileInfo::exists(directory + u"/requests/"_q + QString::number(missing));
 	}), "missing output is not advertised and its successful demand is not acknowledged");
+	const auto catalogBytes = [&] {
+		auto file = QFile(directory + u"/catalog.json"_q);
+		return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+	};
+	const auto pass = [&](QString alt) {
+		e._ready = { EmojiExportEntry{ .id = missing, .alt = alt,
+			.sourceKind = u"webp"_q, .sourcePx = 100 } };
+		QThread::msleep(5);
+		e.publish();
+		Check(wait([&] { return !e._rendering; }) && !e.errors, "repeated publication settles");
+	};
+	pass({});
+	const auto settled = catalogBytes();
+	pass({});
+	Check(!settled.isEmpty() && catalogBytes() == settled, "a pass that changes nothing leaves the catalog alone");
+	pass(u"changed"_q);
+	Check(catalogBytes() != settled, "a changed entry is published");
+	const auto changed = catalogBytes();
+	e._publishedSocket = u"other.sock"_q;
+	pass(u"changed"_q);
+	Check(catalogBytes() != changed, "a changed control socket is published");
+	const auto socketed = catalogBytes();
+	e._outputPublished = false;
+	pass(u"changed"_q);
+	Check(catalogBytes() != socketed, "a new session publishes again");
 }
 
 

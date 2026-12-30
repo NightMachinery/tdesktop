@@ -83,6 +83,7 @@ public:
 	QString _directory;
 	EmojiExportWorker _worker;
 	quint64 _workerGeneration = _worker.generation();
+	EmojiExportReuse _reuse;
 	EmojiExportEpoch _epoch;
 	quint64 _token = _epoch.begin();
 	EmojiLargeRequestQueue _largeRequests;

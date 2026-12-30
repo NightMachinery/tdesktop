@@ -64,6 +64,9 @@ struct EmojiPublicationProbe {
 	bool _pending = false;
 	bool _publishPending = true;
 	bool _outputPublished = false;
+	std::string _publishedSocket;
+	std::string controlSocket;
+	struct { void published(const std::vector<int> &) {} } _reuse;
 	std::vector<int> _ready;
 	std::shared_ptr<std::vector<int>> _published;
 	struct { void published(const std::vector<int> &) {} } _renderRequests;

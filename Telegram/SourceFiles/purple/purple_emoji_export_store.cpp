@@ -65,14 +65,19 @@ bool OwnedPng(const QString &name) {
 	return ok && id && QString::number(id) == number;
 }
 
+struct StaleScan {
+	QString directory;
+	std::optional<EmojiExportDirectoryIdentity> parent;
+	std::unique_ptr<QDirIterator> iterator;
+	QSet<QString> keep;
+	bool mixed = false;
+};
+thread_local QString StaleSwept;
+
 bool RemoveStale(const QString &directory, const QSet<QString> &keep,
 		const std::function<bool()> &current) {
-	struct Scan {
-		QString directory;
-		std::optional<EmojiExportDirectoryIdentity> parent;
-		std::unique_ptr<QDirIterator> iterator;
-	};
-	thread_local auto scan = Scan();
+	thread_local auto scan = StaleScan();
+	StaleSwept.clear();
 	const auto path = directory + u"/png"_q;
 	const auto parent = EmojiExportDirectoryId(path);
 	if (!parent) return false;
@@ -82,6 +87,9 @@ bool RemoveStale(const QString &directory, const QSet<QString> &keep,
 		scan.parent = parent;
 		scan.iterator = std::make_unique<QDirIterator>(path,
 			QDir::AllEntries | QDir::NoDotAndDotDot | QDir::System | QDir::Hidden);
+		scan.keep = keep;
+	} else if (scan.keep != keep) {
+		scan.mixed = true;
 	}
 	for (auto count = size_t(0); count < kEmojiExportMaintenancePage
 		&& scan.iterator->hasNext(); ++count) {
@@ -92,10 +100,43 @@ bool RemoveStale(const QString &directory, const QSet<QString> &keep,
 		if (OwnedPng(name) && !keep.contains(name) && (info.isFile() || info.isSymLink())
 			&& !RemoveEmojiExportFile(info.absoluteFilePath(), parent, current)) return false;
 	}
-	if (!scan.iterator->hasNext()) scan = {};
+	if (!scan.iterator->hasNext()) {
+		if (!scan.mixed) StaleSwept = directory;
+		scan = {};
+	}
 	return !current || current();
 }
 
+}
+
+void EmojiExportReuse::clear() {
+	_drawn.clear();
+}
+
+void EmojiExportReuse::drawn(quint64 id, bool wantLarge, bool haveLarge) {
+	_drawn[id] = { .noLarge = wantLarge && !haveLarge };
+}
+
+void EmojiExportReuse::published(const std::vector<EmojiExportEntry> &entries) {
+	for (auto &[id, drawn] : _drawn) drawn.entry.reset();
+	for (const auto &entry : entries) {
+		const auto i = _drawn.find(entry.id);
+		if (i != _drawn.end()) i->second.entry = entry;
+	}
+	std::erase_if(_drawn, [](const auto &pair) { return !pair.second.entry; });
+}
+
+const EmojiExportEntry *EmojiExportReuse::find(
+		quint64 id,
+		bool textColor,
+		bool wantLarge) const {
+	const auto i = _drawn.find(id);
+	if (i == _drawn.end() || !i->second.entry
+		|| i->second.entry->textColor != textColor
+		|| (wantLarge && !i->second.noLarge && i->second.entry->large.isEmpty())) {
+		return nullptr;
+	}
+	return &*i->second.entry;
 }
 
 quint64 EmojiExportEpoch::begin() {
@@ -283,6 +324,10 @@ bool PublishEmojiExportCatalog(
 		return false;
 	}
 	return RemoveStale(directory, keep, current);
+}
+
+bool EmojiExportStaleSwept(const QString &directory) {
+	return !directory.isEmpty() && StaleSwept == directory;
 }
 
 bool ClearEmojiExport(const QString &directory,

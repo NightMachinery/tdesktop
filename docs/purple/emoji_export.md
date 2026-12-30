@@ -65,6 +65,14 @@ export download starts; the exporter does not cancel a download the UI may use.
 While a timed-out shared transfer settles, the pass can still render cached
 artwork and skips other unavailable images. Its completion schedules a refresh.
 
+A pass draws only what it has to. Artwork drawn since the session, palette or
+account last changed is taken from the published catalog. It is drawn again when
+a chooser asks for it, when it is first wanted large, or when its large file was
+pruned. One emoji that keeps failing therefore costs its own retry each minute,
+not a redraw of the whole library. A pass that changes nothing also leaves the
+catalog and its `generatedAt` alone, once the scan for stale previews has gone
+over the whole folder.
+
 Each PNG is replaced atomically before the catalog is replaced atomically.
 At publication, catalog entries reference existing PNGs. A consumer retaining
 an old catalog across replacement must reload it or tolerate a missing old PNG. Owned PNG files absent from the

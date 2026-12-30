@@ -104,6 +104,8 @@ private:
 	void applySetTitle(quint64 id);
 	void deferred(mtpRequestId request, const SyncRequestTransient &transient);
 	void fillMetadata(DocumentData *document);
+	[[nodiscard]] bool wantLarge(quint64 id) const;
+	[[nodiscard]] bool reuseDrawn(quint64 id);
 	[[nodiscard]] bool admitted() const;
 	[[nodiscard]] bool transferBusy();
 	void rememberTransfer();
@@ -117,6 +119,7 @@ private:
 	qint64 _outputRetryAt = 0;
 	EmojiExportQueue _queue{ kMaxResolvesPerSlice };
 	EmojiSetTitleCache _setTitles;
+	EmojiExportReuse _reuse;
 	std::set<quint64> _largeIds;
 	std::set<quint64> _demandIds;
 	std::set<quint64> _retiredDemandIds;
@@ -132,6 +135,7 @@ private:
 	bool _pruneLarge = true;
 	bool _publishPending = false;
 	bool _outputPublished = false;
+	QString _publishedSocket;
 	size_t _healthCursor = 0;
 	int _quietScans = 0;
 	QTimer _poll;
@@ -332,6 +336,7 @@ void EmojiExporter::revoke(bool clear) {
 	_published = std::make_shared<const std::vector<EmojiExportEntry>>();
 	_queue.clear();
 	_setTitles.clear();
+	_reuse.clear();
 	_largeIds.clear();
 	_demandIds.clear();
 	_retiredDemandIds.clear();
@@ -536,6 +541,23 @@ void EmojiExporter::fillMetadata(DocumentData *document) {
 	}
 }
 
+bool EmojiExporter::wantLarge(quint64 id) const {
+	return _largeIds.contains(id) || _demandIds.contains(id) || _demandId == id;
+}
+
+bool EmojiExporter::reuseDrawn(quint64 id) {
+	if (_demandId == id) return false;
+	auto &entry = _entries[_index];
+	const auto drawn = _reuse.find(id, entry.textColor, wantLarge(id));
+	if (!drawn) return false;
+	entry.sourceKind = drawn->sourceKind;
+	entry.sourcePx = drawn->sourcePx;
+	entry.large = drawn->large;
+	_ready[_index] = entry;
+	_queue.succeeded(id);
+	return true;
+}
+
 void EmojiExporter::admitRequests(const std::vector<quint64> &ids) {
 	for (const auto id : ids) {
 		if (_acknowledge.contains(id) || _afterPublicationAck.contains(id)) continue;
@@ -704,6 +726,10 @@ void EmojiExporter::pump() {
 	}
 	fillMetadata(document);
 	if (resolveSetTitle(document)) return;
+	if (reuseDrawn(document->id)) {
+		next();
+		return;
+	}
 	_media = document->createMediaView();
 	_taskTime.start();
 	if (_media->bytes().isEmpty() && document->filepath().isEmpty() && transferBusy()) {
@@ -896,8 +922,7 @@ void EmojiExporter::checkMedia() {
 	}
 	const auto token = _token;
 	const auto source = ExportSource(document->sticker()->type);
-	const auto wantLarge = _largeIds.contains(document->id)
-		|| _demandIds.contains(document->id) || _demandId == document->id;
+	const auto wantLarge = this->wantLarge(document->id);
 	const auto tint = _entries[_index].textColor
 		? std::make_optional(st::windowFg->c) : std::nullopt;
 	const auto entry = _entries[_index];
@@ -941,6 +966,7 @@ void EmojiExporter::checkMedia() {
 			}
 			if (ok) {
 				_ready[index] = *renderedEntry;
+				_reuse.drawn(entry.id, wantLarge, !renderedEntry->large.isEmpty());
 				_quietScans = 0;
 				if (_demandId == entry.id) _demandRendered = !renderedEntry->large.isEmpty();
 				if (wantLarge && renderedEntry->large.isEmpty()) {
@@ -968,14 +994,19 @@ void EmojiExporter::publish() {
 	const auto directory = _directory;
 	const auto finished = !_queue.current();
 	const auto previous = _published;
+	const auto written = _outputPublished && _publishedSocket == controlSocket;
 	const auto retired = std::make_shared<std::set<quint64>>(std::move(_retiredDemandIds));
 	const auto published = std::make_shared<std::vector<EmojiExportEntry>>();
 	const auto ready = std::make_shared<decltype(_ready)>(std::move(_ready));
 	const auto acknowledge = std::make_shared<std::set<quint64>>(std::move(_afterPublicationAck));
 	_rendering = true;
 	const auto accepted = _worker.submit(_workerGeneration,
-		[ready, previous, retired, published, acknowledge, finished, directory, controlSocket](const EmojiExportAuthority &current) {
+		[ready, previous, written, retired, published, acknowledge, finished, directory, controlSocket](const EmojiExportAuthority &current) {
 			*published = MergeEmojiLargePublication(*previous, *ready, finished, current, *retired);
+			if (written && acknowledge->empty() && EmojiExportStaleSwept(directory)) {
+				ValidateEmojiLargeEntries(directory, *published);
+				if (*published == *previous) return current();
+			}
 			return PublishEmojiLargeRequests(directory, *published,
 				QDateTime::currentDateTimeUtc(), *acknowledge, current, controlSocket);
 		}, [=](quint64 generation, bool ok) {
@@ -993,6 +1024,8 @@ void EmojiExporter::publish() {
 			_ready = std::move(*ready);
 			_published = published;
 			_outputPublished = true;
+			_publishedSocket = controlSocket;
+			_reuse.published(*published);
 			_renderRequests.published(*published);
 			_publishPending = false;
 			if (!finished) { pump(); return; }

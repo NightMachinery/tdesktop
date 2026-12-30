@@ -5,6 +5,7 @@
 #include <QtCore/QString>
 #include <QtGui/QColor>
 #include <QtGui/QImage>
+#include <map>
 #include <optional>
 #include <functional>
 #include <vector>
@@ -27,6 +28,8 @@ struct EmojiExportEntry {
 	QString sourceKind;
 	std::optional<int> sourcePx;
 	std::optional<bool> installed;
+
+	friend bool operator==(const EmojiExportEntry &, const EmojiExportEntry &) = default;
 };
 
 template <typename Range, typename Project>
@@ -40,6 +43,27 @@ void AppendBoundedEmojiExportEntries(
 		if (auto entry = project(source)) entries.push_back(std::move(*entry));
 	}
 }
+
+// Remembers the artwork drawn since the last revocation, so that a later pass
+// draws only what is new, wanted large for the first time, or gone.
+class EmojiExportReuse final {
+public:
+	void clear();
+	void drawn(quint64 id, bool wantLarge, bool haveLarge);
+	void published(const std::vector<EmojiExportEntry> &entries);
+	[[nodiscard]] const EmojiExportEntry *find(
+		quint64 id,
+		bool textColor,
+		bool wantLarge) const;
+
+private:
+	struct Drawn {
+		bool noLarge = false;
+		std::optional<EmojiExportEntry> entry;
+	};
+	std::map<quint64, Drawn> _drawn;
+
+};
 
 class EmojiExportEpoch final {
 public:
@@ -85,6 +109,9 @@ private:
 	const QDateTime &generatedAt,
 	const std::function<bool()> &current = {},
 	const QString &controlSocket = {});
+// On the worker thread: whether the last publication finished a whole sweep
+// for stale previews, so that repeating it would remove nothing.
+[[nodiscard]] bool EmojiExportStaleSwept(const QString &directory);
 [[nodiscard]] bool ClearEmojiExport(
 	const QString &directory,
 	const std::function<bool()> &current = {});
