@@ -201,12 +201,16 @@ CASES = {
     },
     'music-diagnostics': {
         'program': 'music_diagnostics_cases.cpp',
+        'generated': ['music-song-file.inc'],
         'syntax_units': ['purple/purple_music_source_roster.cpp',
             'purple/purple_music_index_service.cpp', 'purple/purple_music_scanner.cpp',
             'purple/purple_music_section.cpp'],
         'units': ['purple/purple_music_diagnostics.cpp'],
-        'libraries': [],
-        'frameworks': ['QtCore'],
+        'objects': ['Telegram/CMakeFiles/td_scheme.dir/gen/scheme.cpp.o',
+            'Telegram/lib_tl/CMakeFiles/lib_tl.dir/tl/tl_basic_types.cpp.o',
+            'Telegram/CMakeFiles/td_ui.dir/SourceFiles/core/mime_type.cpp.o'],
+        'libraries': ['Telegram/lib_base/liblib_base.a'],
+        'frameworks': ['QtCore', 'QtGui', 'Foundation', 'AppKit'],
     },
     'translation-exclusion': {
         'program': 'translation_exclusion_cases.cpp',
@@ -457,6 +461,13 @@ def function(text, signature):
 def playlists_service_include(sources):
     source = (sources / 'purple/purple_playlists_service.cpp').read_text()
     return source[source.index('namespace Purple {'):]
+
+
+def music_song_file_include(sources):
+    text = (sources / 'purple/purple_music_index_service.cpp').read_text()
+    return '\n'.join([function(text, 'struct SongFile {') + ';',
+        function(text, '[[nodiscard]] QString SongFileName('),
+        function(text, '[[nodiscard]] std::optional<SongFile> ReadSongFile(')]) + '\n'
 
 
 def music_listening_include(sources):
@@ -817,6 +828,7 @@ for name in case.get('generated', []):
         'playlists-service.inc': playlists_service_include,
         'playlist-player-queue.inc': playlist_player_queue_include,
         'music-listening-tracker.inc': music_listening_include,
+        'music-song-file.inc': music_song_file_include,
         'recording-bin.inc': recording_bin_include,
         'sync-auto-service.inc': sync_auto_service_include,
         'sync-pickup.inc': sync_pickup_include,

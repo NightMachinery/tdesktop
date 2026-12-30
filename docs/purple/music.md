@@ -45,6 +45,10 @@ the same page. Temporary server errors retry with increasing delays and jitter.
 A chat the server cannot search is skipped and its cached tracks stay available.
 Both the older-history cursor and the newer-track cursor survive a restart.
 
+The scan reads each song's details straight from the server reply. It creates no
+message or file object and asks for no cover, because those stay in memory until
+the application quits (about 14 KB per song) and Telegram limits cover requests.
+
 After the first scan, Purple also indexes eligible new tracks it receives
 from the configured folder while the Music screen is closed. The background scan
 checks for tracks that arrived while the app was offline. New arrivals

@@ -1,4 +1,6 @@
+#include "core/mime_type.h"
 #include "data/data_chat_filters.h"
+#include "scheme.h"
 #include "purple/purple_music_diagnostics.h"
 #include "purple/purple_music_source_roster.h"
 
@@ -30,10 +32,52 @@ Purple::MusicDiagnosticsSnapshot ReadyMusicFolder() {
 	return s;
 }
 
+using Attributes = QVector<MTPDocumentAttribute>;
+
+#include "music-song-file.inc"
+
+MTPDocumentAttribute Audio(bool voice, const char *title, const char *performer) {
+	using Flag = MTPDdocumentAttributeAudio::Flag;
+	return MTP_documentAttributeAudio(
+		MTP_flags(Flag::f_title | Flag::f_performer | (voice ? Flag::f_voice : Flag())),
+		MTP_int(215), MTP_string(title), MTP_string(performer), MTPbytes());
+}
+
+MTPDocumentAttribute Named(const QString &name) {
+	return MTP_documentAttributeFilename(MTP_string(name));
+}
+
+std::optional<SongFile> Read(Attributes attributes, const char *mime = "audio/mpeg", int date = 1) {
+	const auto document = MTP_document(MTP_flags(0), MTP_long(7), MTP_long(1),
+		MTP_bytes(), MTP_int(date), MTP_string(mime), MTP_long(1000),
+		MTPVector<MTPPhotoSize>(), MTPVector<MTPVideoSize>(), MTP_int(2),
+		MTP_vector<MTPDocumentAttribute>(std::move(attributes)));
+	return ReadSongFile(document.c_document());
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
 	const auto app = QCoreApplication(argc, argv);
+
+	{
+		const auto song = Read({ Audio(false, "Title", "Artist"), Named(u"a.mp3"_q) });
+		Check(song && song->title == u"Title"_q && song->performer == u"Artist"_q
+			&& song->name == u"a.mp3"_q && song->seconds == 215, "a song keeps its details");
+		Check(Read({ Named(u"a.mp3"_q), Audio(false, "T", "A") }).has_value(), "attribute order is free");
+		Check(Read({ Audio(false, "T", "A") }).has_value(), "a song needs no file name");
+		Check(!Read({ Audio(true, "T", "A") }), "a voice message is no song");
+		Check(!Read({ Named(u"a.mp3"_q) }), "a file without audio details is no song");
+		Check(!Read({ MTP_documentAttributeAnimated(), Audio(false, "T", "A") }), "the first type wins");
+		Check(Read({ Audio(false, "T", "A"), MTP_documentAttributeAnimated() }).has_value(), "a later type is ignored");
+		Check(!Read({ Audio(false, "T", "A") }, "audio/mpeg", 0), "a file without a date is skipped");
+		const auto renamed = Read({ Audio(false, "T", "A"), Named(u"a.exe"_q) });
+		Check(renamed && renamed->name.startsWith(u"a.exe."_q), "another name gets the audio extension",
+			renamed ? renamed->name : QString());
+		Check(!Read({ Audio(false, "T", "A"), Named(u"a.exe"_q) }, "application/x-unknown"), "a disguised file is no song");
+		const auto marked = Read({ Audio(false, "T", "A"), Named(u"a"_q + QChar(0x202E) + u"b.mp3"_q) });
+		Check(marked && marked->name == u"a_b.mp3"_q, "direction marks are replaced");
+	}
 
 	{
 		auto s = ReadyMusicFolder();

@@ -6,6 +6,7 @@
 #include "rpl/producer.h"
 
 class HistoryItem;
+class PeerData;
 namespace Main { class Session; }
 
 namespace Purple {
@@ -43,6 +44,12 @@ void SetMusicSourceFolder(not_null<Main::Session*> session, FilterId folder);
 void SetMusicChatExcluded(not_null<Main::Session*> session, quint64 peer, bool excluded);
 [[nodiscard]] MusicIndexEntryInspection InspectMusicIndexEntry(
 	not_null<HistoryItem*> item);
+
+// Reads the song from a server reply. A message or a file made for each reply
+// would stay in memory until the application quits.
+[[nodiscard]] MusicIndexEntryInspection InspectMusicIndexEntry(
+	not_null<PeerData*> peer,
+	const MTPDmessage &message);
 [[nodiscard]] std::optional<MusicIndexEntry> CaptureMusicIndexEntry(
 	not_null<HistoryItem*> item);
 [[nodiscard]] rpl::producer<> MusicIndexArrivals(not_null<Main::Session*> session);

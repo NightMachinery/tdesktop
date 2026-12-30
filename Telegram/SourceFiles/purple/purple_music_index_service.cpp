@@ -4,10 +4,12 @@
 #include "purple/hooks/music_index.h"
 #include "base/weak_ptr.h"
 #include "core/application.h"
+#include "core/mime_type.h"
 #include "crl/crl_object_on_thread.h"
 #include "data/data_chat_filters.h"
 #include "data/data_document.h"
 #include "data/data_media_types.h"
+#include "data/data_peer.h"
 #include "data/data_session.h"
 #include "history/history.h"
 #include "history/history_item.h"
@@ -227,6 +229,113 @@ void Request(
 	});
 }
 
+struct SongFile {
+	QString title;
+	QString performer;
+	QString name;
+	int64 seconds = 0;
+};
+
+[[nodiscard]] QString SongFileName(QString name, const QString &mime) {
+	using Type = Core::NameType;
+	for (auto &ch : name) {
+		// Direction marks could disguise the extension.
+		const auto code = ch.unicode();
+		if (code == 0x061C || code == 0x200E || code == 0x200F
+			|| (code >= 0x202A && code <= 0x202E)
+			|| (code >= 0x2066 && code <= 0x2069)) {
+			ch = '_';
+		}
+	}
+	if (name.isEmpty() || Core::DetectNameType(name) == Type::Audio) {
+		return name;
+	}
+	for (const auto &pattern : Core::MimeTypeForName(mime).globPatterns()) {
+		const auto now = name + QString(pattern).replace('*', QString());
+		if (Core::DetectNameType(now) == Type::Audio) {
+			return now;
+		}
+	}
+	return QString();
+}
+
+// Decides like DocumentData::setattributes(): the first attribute that gives
+// the file a type wins, and a file named as something else is not a song.
+[[nodiscard]] std::optional<SongFile> ReadSongFile(const MTPDdocument &data) {
+	auto result = SongFile();
+	auto typed = false;
+	auto song = false;
+	for (const auto &attribute : data.vattributes().v) {
+		attribute.match([&](const MTPDdocumentAttributeAudio &audio) {
+			if (!typed) {
+				typed = true;
+				song = !audio.is_voice();
+			}
+			result.title = qs(audio.vtitle().value_or_empty());
+			result.performer = qs(audio.vperformer().value_or_empty());
+			result.seconds = audio.vduration().v;
+		}, [&](const MTPDdocumentAttributeFilename &file) {
+			result.name = qs(file.vfile_name());
+		}, [](const MTPDdocumentAttributeImageSize &) {
+		}, [](const MTPDdocumentAttributeHasStickers &) {
+		}, [&](const auto &) {
+			typed = true;
+		});
+	}
+	if (!song || !data.vdate().v) {
+		return std::nullopt;
+	}
+	if (!result.name.isEmpty()) {
+		result.name = SongFileName(result.name, qs(data.vmime_type()));
+		if (result.name.isEmpty()) {
+			return std::nullopt;
+		}
+	}
+	return result;
+}
+
+[[nodiscard]] MusicIndexEntryInspection FinishInspection(
+		const PlaylistSongCandidate &candidate,
+		quint64 peer,
+		TimeId date,
+		const SongFile &file) {
+	const auto qualified = QualifySong(candidate, SaveRestrictionsDisabled());
+	if (!qualified) {
+		if (qualified.reason == SongQualificationReason::ProtectedContentRestricted) {
+			return { std::nullopt, MusicSkipReason::ProtectedContent };
+		}
+		if (qualified.reason == SongQualificationReason::MissingAudioAttribute
+			|| qualified.reason == SongQualificationReason::VoiceMessage
+			|| qualified.reason == SongQualificationReason::NotMainMessageMedia) {
+			return { std::nullopt, MusicSkipReason::NotSong };
+		}
+		return { std::nullopt, MusicSkipReason::Other };
+	}
+	const auto meta = PrepareSongMeta({
+		.title = file.title,
+		.performer = file.performer,
+		.fileName = file.name,
+		.durationSeconds = file.seconds,
+	});
+	if (!meta) {
+		return { std::nullopt, MusicSkipReason::InvalidMetadata };
+	}
+	return {
+		MusicIndexEntry{
+			.peer = peer,
+			.message = candidate.messageId,
+			.document = candidate.documentId,
+			.postedAt = date,
+			.title = meta.meta.title,
+			.performer = meta.meta.performer,
+			.duration = meta.meta.duration,
+			.searchText = meta.meta.title + u' ' + meta.meta.performer
+				+ u' ' + file.name,
+		},
+		MusicSkipReason::None,
+	};
+}
+
 } // namespace
 
 FilterId MusicSourceFolder(not_null<Main::Session*> session) {
@@ -289,42 +398,56 @@ MusicIndexEntryInspection InspectMusicIndexEntry(not_null<HistoryItem*> item) {
 		.hasSelfDestructTimer = bool(media->ttlSeconds()) || bool(item->ttlDestroyAt()),
 		.isProtectedContent = !item->allowsForward(),
 	};
-	const auto qualified = QualifySong(candidate, SaveRestrictionsDisabled());
-	if (!qualified) {
-		if (qualified.reason == SongQualificationReason::ProtectedContentRestricted) {
-			return { std::nullopt, MusicSkipReason::ProtectedContent };
-		}
-		if (qualified.reason == SongQualificationReason::MissingAudioAttribute
-			|| qualified.reason == SongQualificationReason::VoiceMessage
-			|| qualified.reason == SongQualificationReason::NotMainMessageMedia) {
-			return { std::nullopt, MusicSkipReason::NotSong };
-		}
+	const auto song = document->song();
+	return FinishInspection(candidate, history->peer->id.value, item->date(), {
+		.title = song ? song->title : QString(),
+		.performer = song ? song->performer : QString(),
+		.name = document->filename(),
+		.seconds = document->duration() / 1000,
+	});
+}
+
+MusicIndexEntryInspection InspectMusicIndexEntry(
+		not_null<PeerData*> peer,
+		const MTPDmessage &message) {
+	using Restriction = Data::UnavailableReason;
+	if (!Restriction::Compute(
+			&peer->session(),
+			Restriction::Extract(message.vrestriction_reason())).isEmpty()) {
+		return { std::nullopt, MusicSkipReason::Unavailable };
+	}
+	const auto media = message.vmedia();
+	if (!media
+		|| media->type() != mtpc_messageMediaDocument
+		|| message.vdate().v <= 0) {
+		return { std::nullopt, MusicSkipReason::NotSong };
+	}
+	const auto &fields = media->c_messageMediaDocument();
+	const auto document = fields.vdocument();
+	if (!document || document->type() != mtpc_document) {
+		return { std::nullopt, MusicSkipReason::NotSong };
+	}
+	const auto file = ReadSongFile(document->c_document());
+	if (!file) {
+		return { std::nullopt, MusicSkipReason::NotSong };
+	}
+	const auto id = message.vid().v;
+	if (id <= 0 || id > kMaximumPlaylistMessageId) {
 		return { std::nullopt, MusicSkipReason::Other };
 	}
-	const auto songData = document->song();
-	const auto meta = PrepareSongMeta({
-		.title = songData ? songData->title : QString(),
-		.performer = songData ? songData->performer : QString(),
-		.fileName = document->filename(),
-		.durationSeconds = document->duration() / 1000,
-	});
-	if (!meta) {
-		return { std::nullopt, MusicSkipReason::InvalidMetadata };
-	}
-	return {
-		MusicIndexEntry{
-			.peer = history->peer->id.value,
-			.message = item->id.bare,
-			.document = document->id,
-			.postedAt = item->date(),
-			.title = meta.meta.title,
-			.performer = meta.meta.performer,
-			.duration = meta.meta.duration,
-			.searchText = meta.meta.title + u' ' + meta.meta.performer
-				+ u' ' + document->filename(),
-		},
-		MusicSkipReason::None,
-	};
+	const auto disappears = fields.vttl_seconds().value_or_empty() > 0
+		|| message.vttl_period().value_or_empty() > 0;
+	return FinishInspection({
+		.documentId = document->c_document().vid().v,
+		.messageId = int32_t(id),
+		.hasAudioAttribute = true,
+		.isRegularServerMessage = true,
+		.isMainMessageMedia = true,
+		.hasSelfDestructTimer = disappears,
+		.isProtectedContent = message.is_noforwards()
+			|| !peer->allowsForwarding()
+			|| fields.vttl_seconds().value_or_empty() > 0,
+	}, peer->id.value, message.vdate().v, *file);
 }
 
 std::optional<MusicIndexEntry> CaptureMusicIndexEntry(not_null<HistoryItem*> item) {

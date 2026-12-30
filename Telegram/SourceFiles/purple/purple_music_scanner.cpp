@@ -366,6 +366,7 @@ void MusicScanner::advance(Scan next, const MTPmessages_Messages &result) {
 	const auto route = _route;
 	auto &data = session().data();
 	const auto peer = PeerId(uint64(next.saved.peer));
+	const auto source = data.peer(peer);
 	auto rows = std::vector<MusicIndexEntry>();
 	auto oldest = qint64(0);
 	auto anyMessages = false;
@@ -374,9 +375,6 @@ void MusicScanner::advance(Scan next, const MTPmessages_Messages &result) {
 	result.match([&](const MTPDmessages_messagesNotModified &) {
 		anyMessages = true;
 	}, [&](const auto &page) {
-		data.processUsers(page.vusers());
-		data.processChats(page.vchats());
-		data.processMessages(page.vmessages().v, NewMessageType::Existing);
 		anyMessages = !page.vmessages().v.empty();
 		for (const auto &message : page.vmessages().v) {
 			const auto id = IdFromMessage(message);
@@ -388,9 +386,11 @@ void MusicScanner::advance(Scan next, const MTPmessages_Messages &result) {
 			if (next.offset && id.bare >= next.offset) continue;
 			if (!oldest || id.bare < oldest) oldest = id.bare;
 			next.newest = std::max(next.newest, qint64(id.bare));
-			if (const auto item = data.message(FullMsgId(peer, id))) {
+			if (message.type() == mtpc_message) {
 				++_messagesInspected;
-				auto inspected = InspectMusicIndexEntry(item);
+				auto inspected = InspectMusicIndexEntry(
+					source,
+					message.c_message());
 				if (inspected.entry) {
 					rows.push_back(std::move(*inspected.entry));
 				} else {
