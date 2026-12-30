@@ -2233,3 +2233,11 @@ All hooks call `purple/purple_forward_copies.h`. See
   `Purple::ForwardedNormally`.
 - `history/view/history_view_context_menu.cpp`: `AddSelectRestrictionAction`
   says that Purple sends a copy, for a message that can be copied.
+
+### News left out
+
+- `api/api_news_feed.cpp`: `NewsAvailable` asks `Purple::NewsOffered`
+  (`purple/hooks/news.h`) first and answers no, whatever the server's
+  `news_feed` setting says. The main menu entry, the News section and the channel
+  buttons all follow `NewsAvailable`, so they behave as for an account without
+  News. At a merge, check that new News entry points still ask it.
