@@ -692,6 +692,7 @@ public:
 	-> const std::shared_ptr<Ui::ChatTheme> & {
 		return _defaultChatTheme;
 	}
+	void releaseChatBackgrounds();
 	[[nodiscard]] auto cachedChatThemeValue(
 		const Data::CloudTheme &data,
 		const Data::WallPaper &paper,

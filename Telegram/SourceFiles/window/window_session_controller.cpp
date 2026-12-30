@@ -3844,6 +3844,13 @@ bool SessionController::openFakeItemStory(
 	return true;
 }
 
+void SessionController::releaseChatBackgrounds() {
+	_defaultChatTheme->clearBackgroundState();
+	for (const auto &theme : _lastUsedCustomChatThemes) {
+		theme->clearBackgroundState();
+	}
+}
+
 auto SessionController::cachedChatThemeValue(
 	const Data::CloudTheme &data,
 	const Data::WallPaper &paper,

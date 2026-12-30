@@ -1203,6 +1203,22 @@ sheet only when something draws from it:
 - lib_ui `ui/text/custom_emoji_instance.cpp`: rows for an animated custom emoji
   are allocated as its frames arrive.
 
+### Memory while no window is in sight
+
+`purple/purple_memory_release.cpp` looks once a minute, only while another
+application is active, whether any window can be seen. A minimized, hidden or
+fully covered window, one on another Space and one behind the lock screen all
+count as unseen. The second such look in a row frees pictures that can be made
+again. Messages, drafts and scroll positions are not touched.
+
+- lib_ui `ui/emoji_config.{h,cpp}`: `ReleaseSheets()` frees the prepared emoji
+  sheets. `Instance::draw` reads a sheet back from its cache file when an emoji
+  on it is drawn, and builds the sheets again if that file is gone.
+- `ui/chat/chat_theme.cpp`: `clearBackgroundState()` also drops the background
+  prepared for the next gradient rotation.
+- `window/window_session_controller.{h,cpp}`: `releaseChatBackgrounds()` calls
+  it for the default theme and the recently used ones.
+
 On an upstream conflict, keep upstream's drawing code and re-apply only when a
 sheet is loaded and released.
 

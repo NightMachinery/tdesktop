@@ -23,6 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "purple/purple_media_playback.h"
 #include "purple/purple_media_seek.h"
 #include "purple/purple_media_reply_adapter.h"
+#include "purple/purple_memory_release.h"
 #include "purple/purple_peek.h"
 #include "purple/purple_peek_controls.h"
 #include "purple/purple_recording_store.h"
@@ -60,6 +61,7 @@ void StartAppServices() {
 	StartFocusSync();
 	StartScreenTime();
 	TimePulse::Start();
+	StartMemoryRelease();
 	StartUiWitness();
 	StartControlServer();
 	StartEmojiExport();
@@ -70,6 +72,7 @@ void StartAppServices() {
 void FinishAppServices() {
 	CallSnapshot::Finish();
 	TimePulse::Finish();
+	FinishMemoryRelease();
 	CallLockLifetime.destroy();
 }
 

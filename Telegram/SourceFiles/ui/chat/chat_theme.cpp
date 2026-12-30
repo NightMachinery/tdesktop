@@ -724,6 +724,7 @@ const BackgroundState &ChatTheme::backgroundState(QSize area) {
 
 void ChatTheme::clearBackgroundState() {
 	_backgroundState = BackgroundState();
+	_backgroundNext = {};
 	_backgroundFade.stop();
 }
 
