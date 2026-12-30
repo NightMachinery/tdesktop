@@ -1222,6 +1222,26 @@ again. Messages, drafts and scroll positions are not touched.
 On an upstream conflict, keep upstream's drawing code and re-apply only when a
 sheet is loaded and released.
 
+## Text shaping cache
+
+Every paint shapes its lines of text again, and a line cut with an ellipsis is
+shaped two or more times in each. An animated emoji repaints its line for every
+frame, so shaping took most of the time spent on chat list rows that have one.
+
+lib_ui `ui/text/text_shape_cache.{h,cpp}` keeps the glyphs of up to 1024 runs
+of at most 256 characters. The only changed line of Telegram's own code is in
+`StackEngine::shapeGetBlock()` (`ui/text/text_stack_engine.cpp`), which calls
+`ShapeItem()` instead of `QTextEngine::shape()`. A run is reused only with the
+same characters, the same neighbours on both sides (letters join across the
+edge of a link), script, direction, font and font engine. Only the main thread
+uses it, and the Pango backend does not.
+
+Measured on 30 December 2026 on a test account with the chat list in front and
+the same number of frames: 47% fewer instructions for the whole app (257 against
+137 million per second). `purple/test_text_shape_cache.sh` compares
+cached runs with what Qt shapes, field by field; run it after a Qt update, as
+the cache uses Qt's private text structures.
+
 ## App-level hooks, passcode and notifications
 
 **`Telegram/SourceFiles/core/application.cpp`**: B15 leaves one Purple include,

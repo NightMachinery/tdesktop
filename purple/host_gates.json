@@ -731,6 +731,15 @@
       ]
     },
     {
+      "name": "test_text_shape_cache",
+      "driver": "purple/test_text_shape_cache.sh",
+      "coverage": "Cached text shaping against Qt shaping the same runs, for several scripts, fonts and neighbours",
+      "compiles": true,
+      "fixtures": [
+        "purple/test_text_shape_cache.cpp"
+      ]
+    },
+    {
       "name": "test_time_pulse",
       "driver": "purple/test_time_pulse.sh",
       "coverage": "Active time pulse accounting, missed reminders, and session reset",
