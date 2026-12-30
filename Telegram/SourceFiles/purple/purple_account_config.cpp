@@ -2427,6 +2427,19 @@ void DesktopAccountConfig::forgetAccountSave(const AccountKey &key) {
 	}
 }
 
+bool DesktopAccountConfig::editedWhileAway(const AccountKey &key, const QString &known) {
+	// The operation target already refuses broken and unsupported documents.
+	const auto operation = operationTarget(key, false);
+	if (known.isEmpty() || !operation
+		|| operation->file.input.state != SettingsFileState::Readable) {
+		return false;
+	}
+	const auto now = SettingsFingerprint(operation->file.input.bytes);
+	if (now == known) { return false; }
+	const auto noted = fingerprints(*operation);
+	return noted && noted->imported != now;
+}
+
 bool DesktopAccountConfig::shouldAutoSend(const AccountOperationTarget &target) {
 	if (target.inspection || target.file.input.state != SettingsFileState::Readable) { return false; }
 	const auto imported = _importedEcho.find(target.file.path);

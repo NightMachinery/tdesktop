@@ -1579,6 +1579,12 @@ std::optional<AccountTransferReview> RebaseAccountTransferAfterSetup(
 	return AccountRouting().rebaseTransferAfterSetup(review);
 }
 
+bool AccountSettingsEditedWhileAway(not_null<Main::Session*> session, const QString &known) {
+	const auto target = AccountSettingsTarget(session);
+	return target && target->input.bytes != QByteArray(kStarterSettings)
+		&& AccountRouting().editedWhileAway(SessionAccountKey(session), known);
+}
+
 AccountTransferResult ReplaceReviewedAccountSettings(
 		not_null<Main::Session*> session, const AccountTransferReview &review) {
 	SuppressAutomaticSettingsSave(session);

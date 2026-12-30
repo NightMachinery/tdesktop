@@ -420,6 +420,9 @@ public:
 	[[nodiscard]] bool noteFingerprint(const AccountOperationTarget &target, bool imported);
 	[[nodiscard]] std::optional<AccountOperationTarget> observeAccountSave(const AccountKey &key, bool legacy = true);
 	void forgetAccountSave(const AccountKey &key);
+	// Whether this account's file was edited since the known fingerprint, by
+	// something other than an import, a restore or an applied update.
+	[[nodiscard]] bool editedWhileAway(const AccountKey &key, const QString &known);
 	[[nodiscard]] bool shouldAutoSend(const AccountOperationTarget &target);
 	[[nodiscard]] GuardedFileWrite replace(const AccountOperationTarget &target, const QByteArray &bytes);
 	[[nodiscard]] bool permissionsReady() const;

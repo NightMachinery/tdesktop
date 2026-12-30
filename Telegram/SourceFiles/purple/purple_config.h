@@ -47,6 +47,7 @@ void RefreshDesktopAccounts();
 	not_null<Main::Session*> session);
 [[nodiscard]] std::optional<AccountTransferReview> RebaseAccountTransferAfterSetup(
 	not_null<Main::Session*> session, const AccountTransferReview &review);
+[[nodiscard]] bool AccountSettingsEditedWhileAway(not_null<Main::Session*> session, const QString &known);
 [[nodiscard]] AccountTransferResult ReplaceReviewedAccountSettings(
 	not_null<Main::Session*> session, const AccountTransferReview &review);
 [[nodiscard]] std::optional<AccountOperationTarget> AccountSyncTarget(not_null<Main::Session*> session);

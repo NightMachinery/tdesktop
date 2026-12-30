@@ -671,6 +671,11 @@ the existing five-second delay; initial observation, creating a file, imports,
 History restore and automatic apply do not count as saves. An intentional later
 edit back to imported bytes does count. There is no periodic polling timer.
 
+An edit made while Telegram was closed or locked counts too. When an account
+signs in, its file is compared with the last one automatic sync knew. If it
+differs, is valid, and is not an import, a restore, an applied update or the
+starter file, it goes through the same five-second delay as any other save.
+
 Only a strict successor of the matched base can apply automatically, with an
 unchanged local base, complete captured account/global/Work Mode context and a
 Ready impact without losses, danger, conflict or schema/scope change. Replacement

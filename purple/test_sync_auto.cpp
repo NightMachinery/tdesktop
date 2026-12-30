@@ -537,6 +537,46 @@ void PersistedSavedIdentityAndDebounce() {
 	}
 }
 
+void EditedWhileAway() {
+	auto f = Fixture(); f.Seed(T0); f.Open();
+	CHECK(f.Event(SyncAutoEvent::Enable).action == SyncAutoAction::Check);
+	f.Inventory();
+	CHECK(f.Event(SyncAutoEvent::LocalSaved).action == SyncAutoAction::Check);
+	CHECK(f.Inventory().action == SyncAutoAction::NoOp);
+	const auto known = f.store->record().savedFingerprint;
+	CHECK(known == SettingsFingerprint(T0));
+	const auto away = [&](const QString &fingerprint) {
+		// A new process has no memory of what an earlier one saw.
+		auto fresh = DesktopAccountConfig(f.temp.path());
+		fresh.start({ { { 0, 101 }, false, false }, { f.key, false, false } }, AccountKey{ 0, 101 });
+		return fresh.editedWhileAway(f.key, fingerprint);
+	};
+	CHECK(!away(known));
+	f.store.reset(); f.Local(T2, false); f.Restart();
+	CHECK(away(known) && !away({}) && !away(SettingsFingerprint(T2)));
+	f.now += kSyncAutoCheckSeconds;
+	CHECK(f.Event(SyncAutoEvent::SessionReady).action == SyncAutoAction::Check);
+	const auto held = f.Inventory();
+	CHECK(held.action == SyncAutoAction::Hold && held.reason == SyncAutoReason::NoSavedBytes);
+	f.facts.savedFingerprint = SettingsFingerprint(T2);
+	CHECK(f.Event(SyncAutoEvent::LocalSaved).action == SyncAutoAction::Check);
+	const auto publish = f.Inventory(); CHECK(publish.action == SyncAutoAction::Publish);
+	CHECK(InspectConfigPayload(ParseSyncEnvelope(publish.bytes)).text == T2);
+	CHECK(f.Execute(publish));
+	CHECK(f.store->record().savedFingerprint == SettingsFingerprint(T2));
+	CHECK(!away(f.store->record().savedFingerprint));
+
+	Put(f.files.settings, "version=2\n[last_seen\n"); CHECK(!away(known));
+	CHECK(QFile::remove(f.files.settings)); CHECK(!away(known));
+	Put(f.files.settings, T0);
+	const auto imported = f.config->reviewTransfer(f.key, T1); CHECK(imported);
+	CHECK(f.config->importReviewed(*imported, [] { return true; }).ok);
+	const auto target = f.config->operationTarget(f.key); CHECK(target);
+	CHECK(f.config->noteFingerprint(*target, true));
+	CHECK(!away(known));
+	f.Local(T2, false); CHECK(away(known));
+}
+
 void ConflictCloneFutureAndV2() {
 	{
 		auto f = Fixture(); f.Seed(T0); f.Local(T2); f.Open(); f.Remote(T1);
@@ -1519,7 +1559,7 @@ void AutoBeforeState() {
 int main(int argc, char **argv) {
 	auto app = QCoreApplication(argc, argv);
 	const auto run = [] {
-	FirstAutomaticApplyStaysClear(); MigrationBehindMovesFirst(); PublishEditAndIsolation(); UncertainAndRestart(); BackoffRunBudget(); RetirementAndRefusal(); ApplyAndBoundaryHolds(); CasAndOpaque(); ExactAbsenceBoundaries(); EditFallbackAndEffectRefusals(); RetirementLimitAndDeadline(); NeutralSaveProvenance(); CapturedSourceAndNativeChanges(); BusyBindingAndNoOp(); SameRootAccountIsolation(); OpeningApplyAndSavedBytes(); PersistedSavedIdentityAndDebounce(); ConflictCloneFutureAndV2(); FailedLocalCompletionCheckpoints(); CurrentAndSupersededCallbacks(); FailedHoldKeepsOpaqueCheckpoint(); PendingReadFailureDuringFacts(); MoveIntoBoundChat(); SetAsideForJoin(); ManualApplyFullRetention(); FirstUseLocalChoiceAppliesMatchingHead(); FirstUseJoinAppliesHead(); FirstUseJoinAppliesCurrentHead(); AutoBeforeState(); FreshLoginExistingChat(); RefuseRacedCacheDirectory(); RefuseUnsafeCacheDirectories(); MigrationKeepsSharedSpace(); MigrationBothPublished(); MovedChatCommits();
+	FirstAutomaticApplyStaysClear(); MigrationBehindMovesFirst(); PublishEditAndIsolation(); UncertainAndRestart(); BackoffRunBudget(); RetirementAndRefusal(); ApplyAndBoundaryHolds(); CasAndOpaque(); ExactAbsenceBoundaries(); EditFallbackAndEffectRefusals(); RetirementLimitAndDeadline(); NeutralSaveProvenance(); CapturedSourceAndNativeChanges(); BusyBindingAndNoOp(); SameRootAccountIsolation(); OpeningApplyAndSavedBytes(); PersistedSavedIdentityAndDebounce(); EditedWhileAway(); ConflictCloneFutureAndV2(); FailedLocalCompletionCheckpoints(); CurrentAndSupersededCallbacks(); FailedHoldKeepsOpaqueCheckpoint(); PendingReadFailureDuringFacts(); MoveIntoBoundChat(); SetAsideForJoin(); ManualApplyFullRetention(); FirstUseLocalChoiceAppliesMatchingHead(); FirstUseJoinAppliesHead(); FirstUseJoinAppliesCurrentHead(); AutoBeforeState(); FreshLoginExistingChat(); RefuseRacedCacheDirectory(); RefuseUnsafeCacheDirectories(); MigrationKeepsSharedSpace(); MigrationBothPublished(); MovedChatCommits();
 	};
 	if (argc > 1 && QByteArray(argv[1]) == "--worker") {
 		auto worker = std::thread(run);

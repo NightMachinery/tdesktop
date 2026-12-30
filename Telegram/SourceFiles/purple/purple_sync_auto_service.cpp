@@ -187,6 +187,7 @@ private:
 	uint64_t _firstEpoch = 0;
 	std::optional<AccountRoutingSnapshot> _firstRouting;
 	bool _firstBypass = false;
+	bool _awayChecked = false;
 
 };
 
@@ -377,6 +378,12 @@ bool AutoSession::Event(SyncAutoEvent event) {
 	const auto read = ReadDesktopSyncAuto(target->files, _account);
 	if (!read.record) { Stop(); return false; }
 	if (!read.record->enabled && event != SyncAutoEvent::Enable && event != SyncAutoEvent::Disable) { return true; }
+	// WHY: the file watcher only sees edits made while this session runs. One made
+	// while Telegram was closed or locked is a save too, and gets the same delay.
+	if (event != SyncAutoEvent::Disable && !_awayChecked) {
+		_awayChecked = true;
+		if (AccountSettingsEditedWhileAway(session, read.record->savedFingerprint)) { Saved(); }
+	}
 	if (event != SyncAutoEvent::Disable && !SyncMagicBound(session) && !SyncMagicPaused(session)) {
 		Stop();
 		SyncMagicLookup(session, SyncMagicTrigger::Auto, false);
