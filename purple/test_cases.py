@@ -865,7 +865,9 @@ with (work / 'build.log').open('w') as log:
         for name in case['build_libraries']:
             optional, name = name.startswith('?'), name.lstrip('?')
             names = {name, name[:-2] + '.dylib'} if name.endswith('.a') else {name}
-            hits = sorted({value for value in manifest.split() if Path(value).name in names},
+            # CMake may name a Homebrew library with its version: libfoo.1.2.dylib.
+            hits = sorted({value for value in manifest.split()
+                    if re.sub(r'(\.\d+)+\.dylib$', '.dylib', Path(value).name) in names},
                 key=lambda value: (not value.endswith('/' + name), value))
             assert hits or optional, 'no ' + name + ' in build.ninja'
             found += hits[:1]
