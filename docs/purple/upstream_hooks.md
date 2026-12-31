@@ -1235,6 +1235,9 @@ one, also with nobody at the computer. An idle Mac spent about 10% of a core and
   looks for new input twice a second while at rest, and repaints every visible
   widget once when it comes, which starts the animations again. Updating only
   the window is not enough: Qt then skips opaque children, like the chat list.
+  Text cursors also stop blinking at rest, and the passcode screen holds its
+  Touch ID glow: each blink keeps the display timer running for a few seconds,
+  so the locked app alone woke 64 times a second.
 - `dialogs/ui/dialogs_top_bar_suggestion_content.{h,cpp}`: the banner's
   shadow, background and outline are kept as one picture
   (`purple/purple_painted_once.h`). Each frame of its emoji used to draw them

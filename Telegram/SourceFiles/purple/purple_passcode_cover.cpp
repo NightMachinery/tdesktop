@@ -1,6 +1,7 @@
 #include "purple/purple_passcode_cover.h"
 
 #include "lang/lang_keys.h"
+#include "purple/purple_animation_rest.h"
 #include "purple/purple_privacy_screen.h"
 #include "ui/effects/animations.h"
 #include "ui/qt_object_factory.h"
@@ -66,6 +67,10 @@ PasscodeCover::PasscodeCover(
 		}
 		update(_icon);
 	});
+	AnimationsRestingValue() | rpl::on_next([=](bool resting) {
+		_resting = resting;
+		refreshPulse();
+	}, lifetime());
 	_submit->sizeValue() | rpl::on_next([=] {
 		resizeToParent();
 	}, lifetime());
@@ -120,7 +125,11 @@ void PasscodeCover::setHint(QString hint) {
 
 void PasscodeCover::setLight(SystemUnlockLight light) {
 	_light = light;
-	if (light == SystemUnlockLight::Armed && !anim::Disabled()) {
+	refreshPulse();
+}
+
+void PasscodeCover::refreshPulse() {
+	if (_light == SystemUnlockLight::Armed && !_resting && !anim::Disabled()) {
 		_pulse.start();
 	} else {
 		_pulse.stop();

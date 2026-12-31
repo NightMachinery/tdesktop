@@ -260,8 +260,13 @@ Forecast Upcoming(const Frame &frame) {
 	return result;
 }
 
-QString ShortHour(const Frame &frame, QTime time) {
-	if (frame.locale.timeFormat(QLocale::ShortFormat).contains(u'a', Qt::CaseInsensitive)) {
+// Asks the system each time, so look it up once for a row of hours.
+bool TwelveHours(const Frame &frame) {
+	return frame.locale.timeFormat(QLocale::ShortFormat).contains(u'a', Qt::CaseInsensitive);
+}
+
+QString ShortHour(const Frame &frame, QTime time, bool twelveHours) {
+	if (twelveHours) {
 		const auto hour = time.hour() % 12;
 		return frame.locale.toString(hour ? hour : 12);
 	}
@@ -382,8 +387,9 @@ Layout Measure(const Frame &frame, const QRect &bounds, const QFont &base) {
 	result.tall = tall;
 	auto all = Upcoming(frame);
 	auto minorWidth = 0;
+	const auto twelveHours = TwelveHours(frame);
 	for (const auto &hour : all.hours) {
-		minorWidth = std::max(minorWidth, Width(fonts.caption, ShortHour(frame, hour.time.time())));
+		minorWidth = std::max(minorWidth, Width(fonts.caption, ShortHour(frame, hour.time.time(), twelveHours)));
 	}
 	result.columns = inner >= 49 * u;
 	const auto full = tall && inner >= (kFullHours + 1) * (minorWidth + u);
@@ -667,6 +673,7 @@ struct AxisLabel {
 std::vector<AxisLabel> AxisLabels(const Frame &frame, const std::vector<HourlyWeather> &hours) {
 	auto result = std::vector<AxisLabel>();
 	result.reserve(hours.size());
+	const auto twelveHours = TwelveHours(frame);
 	for (auto i = 0; i != int(hours.size()); ++i) {
 		const auto &hour = hours[i];
 		const auto previousDate = i ? hours[i - 1].time.date()
@@ -677,7 +684,7 @@ std::vector<AxisLabel> AxisLabels(const Frame &frame, const std::vector<HourlyWe
 			? frame.locale.dayName(hour.time.date().dayOfWeek(), QLocale::ShortFormat) + u' '
 			: QString();
 		result.push_back({ day + HourTime(frame, hour, repeated),
-			ShortHour(frame, hour.time.time()), midnight, repeated });
+			ShortHour(frame, hour.time.time(), twelveHours), midnight, repeated });
 	}
 	return result;
 }

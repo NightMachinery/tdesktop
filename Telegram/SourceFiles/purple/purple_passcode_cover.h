@@ -34,6 +34,7 @@ protected:
 
 private:
 	void refreshPalette();
+	void refreshPulse();
 
 	const not_null<Ui::PasswordInput*> _input;
 	const not_null<Ui::RoundButton*> _submit;
@@ -46,6 +47,7 @@ private:
 	QRect _status;
 	SystemUnlockLight _light = SystemUnlockLight::Off;
 	QTimer _pulse;
+	bool _resting = false;
 };
 
 } // namespace Purple

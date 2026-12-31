@@ -13,5 +13,6 @@ namespace Purple {
 // repeat without end then pause as they do in an inactive window, and go on
 // within half a second of the next input anywhere.
 [[nodiscard]] bool AnimationsResting();
+[[nodiscard]] rpl::producer<bool> AnimationsRestingValue();
 
 } // namespace Purple
