@@ -1188,6 +1188,17 @@ lines, in `qtbase/src/gui/rhi/qrhi.cpp` — which is `git apply` finding the
 context somewhere other than where the patch said, not a conflict. Nothing had
 to be hand-fixed and nothing was skipped.
 
+After upstream's sets come this fork's own patches from `purple/qt`:
+
+- `stop-idle-display-link.patch`: Qt starts a `CVDisplayLink` for the first
+  repaint and keeps it running while any window is visible, so an idle or
+  locked app woke the CPU on every refresh of the screen (60 to 120 times a
+  second). The patch stops it after 300 refreshes without an update request,
+  2.5 to 5 seconds, and the next request starts it again. In 1,100 stops with
+  a restart soon after, no start was lost. A start took 0.03 ms, and the first
+  refresh came about 17 ms later, against 8 ms on average for a running one.
+  In the app, with another one in front, wakeups fell from 63 to 2.4 a second.
+
 Finally the script deletes the bundled third-party copies Homebrew's formula
 deletes (`double-conversion`, `freetype`, `harfbuzz-ng`, `libjpeg`, `libpng`,
 `md4c`, `pcre2`, `sqlite`, `xcb`, `zlib`, and `qtimageformats/src/3rdparty`),

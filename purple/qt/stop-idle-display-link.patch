@@ -1,0 +1,65 @@
+Stop the display link of a screen after about five seconds without an update
+request. Qt keeps it running while any window is visible, which wakes the CPU on
+every refresh of the screen (60 to 120 times a second) with nothing to draw.
+
+--- a/src/plugins/platforms/cocoa/qcocoascreen.h
++++ b/src/plugins/platforms/cocoa/qcocoascreen.h
+@@ -100,6 +100,8 @@
+     CFRunLoopSourceRef m_updateRunLoopSource = nullptr;
+     QAtomicInt m_pendingUpdateRequests;
+     QAtomicInt m_pendingDisplayLinkUpdates;
++    QAtomicInt m_displayLinkIdle;
++    int m_idleDisplayLinkCallbacks = 0; // Display link thread only.
+ 
+     void maybeStopDisplayLink();
+ 
+--- a/src/plugins/platforms/cocoa/qcocoascreen.mm
++++ b/src/plugins/platforms/cocoa/qcocoascreen.mm
+@@ -416,13 +416,28 @@
+ 
+         if (!pendingUpdateRequests) {
+             // There's a cost to stopping and starting the display link thread,
+-            // so once started we always keep it running, to avoid missing frames.
++            // so once started we keep it running, to avoid missing frames.
+             // In the case where we don't have any pending update requests we don't
+             // need to signal the main thread.
+-            qDeferredDebug(screenUpdates) << "; skipping signaling dispatch source";
++            //
++            // Patched: but not forever, it wakes the CPU on every refresh of
++            // the screen for as long as a window is visible. After about five
++            // seconds without an update request the main thread stops it, and
++            // the next request starts it again.
++            constexpr int IdleCallbacksBeforeStop = 300;
+             m_pendingDisplayLinkUpdates = 0;
++            if (++m_idleDisplayLinkCallbacks < IdleCallbacksBeforeStop
++                    || !m_updateRunLoopSource) {
++                qDeferredDebug(screenUpdates) << "; skipping signaling dispatch source";
++                return;
++            }
++            m_idleDisplayLinkCallbacks = 0;
++            m_displayLinkIdle = 1;
++            CFRunLoopSourceSignal(m_updateRunLoopSource);
++            CFRunLoopWakeUp(CFRunLoopGetMain());
+             return;
+         }
++        m_idleDisplayLinkCallbacks = 0;
+ 
+         // Patched: marshal via a version-0 CFRunLoopSource instead of a GCD
+         // source on the main dispatch queue. The dispatch queue is only
+@@ -507,6 +522,16 @@
+         }
+ 
+         m_pendingUpdateRequests = pendingUpdateRequests;
++
++        // Patched: requests are made on this thread, so none can come between
++        // the count above and the stop.
++        if (m_displayLinkIdle.fetchAndStoreRelaxed(0)
++                && !pendingUpdateRequests
++                && m_displayLink
++                && CVDisplayLinkIsRunning(m_displayLink)) {
++            qCDebug(lcQpaScreenUpdates) << "Stopping idle display link for" << this;
++            CVDisplayLinkStop(m_displayLink);
++        }
+ 
+         if (const int missedUpdates = m_pendingDisplayLinkUpdates.fetchAndStoreRelaxed(0) - pendingUpdates) {
+             qCWarning(lcQpaScreenUpdates) << "main thread missed" << missedUpdates

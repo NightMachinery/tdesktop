@@ -93,6 +93,7 @@ clone_patches qt6_highsierra \
 # which prepare.py applies since Qt 6.11.2. Applied one at a time rather
 # than in one xargs run so that a failure names the patch that failed instead
 # of taking the whole batch down with it.
+# Last come this fork's own patches from purple/qt, against qtbase.
 if [ -f "$Stamp" ]; then
     echo "=== patches already applied ($(cat "$Stamp")) ==="
 else
@@ -103,7 +104,8 @@ else
     fi
     for patch in $(ls "$SourcePath/qt6_highsierra"/*.patch | sort) \
                  $(ls "$SourcePath/patches/qtbase_$QtVersion"/*.patch | sort) \
-                 $SvgPatches; do
+                 $SvgPatches \
+                 $(ls "$RepoPath/purple/qt"/*.patch | sort); do
         case "$patch" in
             */qtsvg_*) Module=qtsvg ;;
             *) Module=qtbase ;;
