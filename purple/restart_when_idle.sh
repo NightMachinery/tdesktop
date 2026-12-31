@@ -48,11 +48,31 @@ while :; do
 done
 
 echo "$(stamp) Idle for ${idle} s; asking Purple to quit."
+# Quits the same way the Dock does. A shell that outlived the desktop login it
+# came from sees no running apps, so Hammerspoon, which belongs to the current
+# login, is asked next.
+ask_to_quit() {
+	local answer hs
+	answer="$(/usr/bin/osascript -l JavaScript -e "ObjC.import('AppKit');
+		const a = \$.NSRunningApplication.runningApplicationWithProcessIdentifier($1);
+		let answer = 'unseen';
+		if (a && !a.isNil()) { a.terminate; answer = 'asked'; }
+		answer;" 2>/dev/null || true)"
+	[[ "${answer}" == "asked" ]] && return 0
+	hs="$(command -v hs || true)"
+	[[ -n "${hs}" ]] || hs="${HOME}/bin/hs"
+	[[ -x "${hs}" ]] || return 1
+	answer="$("${hs}" -t 10 -q -c "local a = hs.application.applicationForPID($1)
+		if a then a:kill() end
+		return a and 'asked' or 'unseen'" 2>/dev/null </dev/null || true)"
+	[[ "${answer}" == *asked* ]]
+}
+
 for pid in ${original}; do
-	# NSRunningApplication.terminate quits the same way the Dock does.
-	/usr/bin/osascript -l JavaScript -e "ObjC.import('AppKit');
-		const a = \$.NSRunningApplication.runningApplicationWithProcessIdentifier(${pid});
-		if (a && !a.isNil()) a.terminate;" >/dev/null
+	if ! ask_to_quit "${pid}"; then
+		echo "$(stamp) This shell cannot see PID ${pid} as an app; leaving it running."
+		exit 1
+	fi
 done
 
 for _ in $(seq 1 60); do
