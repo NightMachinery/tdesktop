@@ -667,6 +667,13 @@ not something it can finish — never deployed, missing plugins or `qt.conf`, or
 linking a library the bundle does not carry, which is what a newly added
 dependency looks like. `ForceDeploy=1 purple/install.sh` skips it entirely.
 
+A rebuilt Qt needs one more step, because `macdeployqt` keeps every file the
+bundle already has and `ForceDeploy=1` does not change that. So the script
+compares the Mach-O UUID of each bundled Qt framework and plugin with the one in
+the Qt prefix, and copies in and relinks those that differ, printing
+`replaced ...: Qt was rebuilt` for each. Without it, a patched platform plugin
+sat in the prefix while the app went on shipping the old one.
+
 The three measurements, same machine, same bundle:
 
     625s   unstripped binary, macdeployqt

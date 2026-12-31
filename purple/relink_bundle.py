@@ -11,6 +11,11 @@ path: every absolute, non-system dependency is rewritten by its framework or
 file name, so the merged Homebrew prefix and the patched one are handled the
 same way.
 
+A rebuilt Qt is the exception, and macdeployqt does not help there either: it
+keeps every file the bundle already has. So with the Qt prefix as the second
+argument, each bundled Qt framework and plugin whose Mach-O UUID differs from
+the prefix's is copied in again and relinked first.
+
 macdeployqt fixes those by running install_name_tool once per dependency, and
 each run rewrites the whole binary. There are 81 of them, so a 232MB binary gets
 written 81 times: about 19GB of I/O, and seven minutes of it. This does the same
@@ -26,6 +31,7 @@ See docs/mac/build.md.
 
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -84,6 +90,14 @@ def rpaths(binary):
     return result
 
 
+def uuids(binary):
+    out = subprocess.run(
+        ["otool", "-l", binary],
+        capture_output=True, text=True, check=True).stdout
+    return [line.split()[1] for line in out.splitlines()
+            if line.strip().startswith("uuid ")]
+
+
 def bundled_path(dependency):
     """Where this dependency lives inside the bundle, relative to Frameworks."""
     match = FRAMEWORK_TAIL.search(dependency)
@@ -117,9 +131,66 @@ def unresolved(app):
     return missing
 
 
+def stale_qt_files(app, prefix):
+    """(bundled, original) for each Qt file that was rebuilt since the deploy."""
+    contents = os.path.join(app, "Contents")
+    pairs = []
+    frameworks = os.path.join(contents, "Frameworks")
+    for name in sorted(os.listdir(frameworks)):
+        if name.startswith("Qt") and name.endswith(".framework"):
+            inside = os.path.join(name, "Versions", "A", name[:-10])
+            pairs.append((os.path.join(frameworks, inside),
+                          os.path.join(prefix, "lib", inside)))
+    plugins = os.path.join(contents, "PlugIns")
+    for directory, _, files in os.walk(plugins):
+        for name in sorted(files):
+            bundled = os.path.join(directory, name)
+            pairs.append((bundled, os.path.join(
+                prefix, "share", "qt", "plugins",
+                os.path.relpath(bundled, plugins))))
+    return [(bundled, original) for bundled, original in pairs
+            if os.path.isfile(bundled) and os.path.isfile(original)
+            and uuids(bundled) != uuids(original)]
+
+
+def refresh(app, bundled, original):
+    """Replaces one bundled Qt file. False if it needs a new library."""
+    frameworks = os.path.join(app, "Contents", "Frameworks")
+    changes = []
+    for dependency in dependencies(original):
+        if dependency.startswith(SYSTEM_PREFIXES):
+            continue
+        inside = (dependency[len("@rpath/"):]
+                  if dependency.startswith("@rpath/")
+                  else bundled_path(dependency))
+        if os.path.basename(inside) == os.path.basename(bundled):
+            continue            # its own install name
+        if not os.path.exists(os.path.join(frameworks, inside)):
+            print(f"{original} needs {inside}, which the bundle lacks.\n"
+                  f"Delete {app} and build again for a full deploy.",
+                  file=sys.stderr)
+            return False
+        if dependency.startswith("/"):
+            changes += ["-change", dependency, f"{BUNDLE_RPATH}/{inside}"]
+    # A new file beside the old one, then a rename: the old one stays whole if
+    # any step fails, and a running copy keeps the file it has mapped.
+    fresh = bundled + ".new"
+    shutil.copyfile(original, fresh)
+    shutil.copymode(original, fresh)
+    os.chmod(fresh, os.stat(fresh).st_mode | 0o200)
+    subprocess.run(["strip", "-x", fresh], check=True,
+                   stderr=subprocess.DEVNULL)
+    if changes:
+        subprocess.run(["install_name_tool"] + changes + [fresh], check=True,
+                       stderr=subprocess.DEVNULL)
+    os.replace(fresh, bundled)
+    return True
+
+
 def main():
-    if len(sys.argv) != 2:
-        print("usage: relink_bundle.py <path to .app>", file=sys.stderr)
+    if len(sys.argv) not in (2, 3):
+        print("usage: relink_bundle.py <path to .app> [<Qt prefix>]",
+              file=sys.stderr)
         return 1
 
     app = sys.argv[1].rstrip("/")
@@ -142,6 +213,12 @@ def main():
     if not os.path.isfile(qtconf):
         print(f"not deployed yet: {qtconf} is missing")
         return 2
+
+    if len(sys.argv) == 3:
+        for bundled, original in stale_qt_files(app, sys.argv[2]):
+            if not refresh(app, bundled, original):
+                return 1
+            print(f"replaced {os.path.relpath(bundled, app)}: Qt was rebuilt")
 
     changes = []
     for dependency in dependencies(binary):

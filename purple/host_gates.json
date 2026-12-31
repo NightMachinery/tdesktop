@@ -1057,6 +1057,12 @@
       ]
     },
     {
+      "name": "test_relink_bundle",
+      "driver": "purple/test_relink_bundle.py",
+      "coverage": "Rebuilt Qt files reach an app bundle that was already deployed",
+      "compiles": true
+    },
+    {
       "name": "test_media_hooks",
       "driver": "purple/test_media_hooks.py"
     },

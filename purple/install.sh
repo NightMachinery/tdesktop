@@ -106,8 +106,9 @@ fi
 strip -S -x "$Binary"
 
 # macdeployqt only needs to do its real work once. After the first deploy the
-# frameworks and plugins in the bundle are already there and already relinked,
-# and the only thing that changed is the main binary. Fixing that up takes one
+# frameworks and plugins in the bundle are already there and already relinked
+# (relink_bundle.py replaces the ones a Qt rebuild changed), and the only
+# thing that changed is the main binary. Fixing that up takes one
 # install_name_tool pass; macdeployqt takes one per dependency, and there are
 # 121 of them, each rewriting the whole binary.
 #
@@ -118,7 +119,7 @@ if [ -n "$ForceDeploy" ]; then
     RelinkStatus=2
 else
     set +e
-    python3 "$RepoPath/purple/relink_bundle.py" "$Source"
+    python3 "$RepoPath/purple/relink_bundle.py" "$Source" "$QtPrefix"
     RelinkStatus=$?
     set -e
 fi
@@ -133,7 +134,7 @@ if [ "$RelinkStatus" -eq 2 ]; then
     # relink_bundle.py drops the absolute rpaths; there is nothing for it to
     # -change by now, so this is only that.
     echo "=== fixing rpaths after macdeployqt ==="
-    python3 "$RepoPath/purple/relink_bundle.py" "$Source"
+    python3 "$RepoPath/purple/relink_bundle.py" "$Source" "$QtPrefix"
 elif [ "$RelinkStatus" -ne 0 ]; then
     echo "Relinking failed." >&2
     exit "$RelinkStatus"
