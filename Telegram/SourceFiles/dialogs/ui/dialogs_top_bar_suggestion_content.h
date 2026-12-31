@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/shadow.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
+#include "purple/purple_painted_once.h"
 
 namespace Ui {
 class DynamicImage;
@@ -152,6 +153,7 @@ private:
 	rpl::lifetime _leadingWidgetLifetime;
 	Fn<void()> _hideCallback;
 	Fn<bool()> _emojiPaused;
+	Purple::PaintedOnce _purpleBackground;
 	Fn<void()> _suggestionClickCallback;
 	Fn<void()> _narrowExpandCallback;
 

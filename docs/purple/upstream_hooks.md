@@ -1222,6 +1222,27 @@ again. Messages, drafts and scroll positions are not touched.
 On an upstream conflict, keep upstream's drawing code and re-apply only when a
 sheet is loaded and released.
 
+## Animations at rest
+
+Animated emoji, GIFs and spoilers play as long as their window is the active
+one, also with nobody at the computer. An idle Mac spent about 10% of a core and
+86 wakeups a second on one emoji in the banner above the chat list.
+
+- `window/window_session_controller.cpp`: `isGifPausedAtLeastFor()` returns
+  true while `Purple::AnimationsResting()` does, which is after five minutes
+  without any input to the computer. Everything that already pauses in an
+  inactive window then pauses the same way. `purple/purple_animation_rest.cpp`
+  looks for new input twice a second while at rest, and repaints every visible
+  widget once when it comes, which starts the animations again. Updating only
+  the window is not enough: Qt then skips opaque children, like the chat list.
+- `dialogs/ui/dialogs_top_bar_suggestion_content.{h,cpp}`: the banner's
+  shadow, background and outline are kept as one picture
+  (`purple/purple_painted_once.h`). Each frame of its emoji used to draw them
+  again, which was most of the cost.
+
+On an upstream conflict, keep upstream's painting and wrap only the call to
+`PaintSuggestionBubbleBackground()` in `draw()`.
+
 ## Text shaping cache
 
 Every paint shapes its lines of text again, and a line cut with an ellipsis is

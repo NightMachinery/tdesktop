@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/window_session_controller.h"
 
+#include "purple/purple_animation_rest.h"
 #include "purple/purple_chat_palette.h"
 #include "purple/purple_window_session_controller.h"
 #include "purple/purple_chat_background.h"
@@ -2863,6 +2864,9 @@ void SessionController::disableGifPauseReason(GifPauseReason reason) {
 }
 
 bool SessionController::isGifPausedAtLeastFor(GifPauseReason reason) const {
+	if (Purple::AnimationsResting()) {
+		return true;
+	}
 	if (reason == GifPauseReason::Any) {
 		return (_gifPauseReasons != 0) || !widget()->isActive();
 	}

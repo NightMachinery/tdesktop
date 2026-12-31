@@ -546,11 +546,17 @@ void TopBarSuggestionContent::draw(QPainter &p) {
 	const auto &margins = st::dialogsTopBarSuggestionMargins;
 	const auto pill = outer - margins;
 
-	const auto radius = PaintSuggestionBubbleBackground(
+	const auto radius = _purpleBackground.paint(
 		p,
-		outer,
-		_shadow,
-		_geometry.cornerRadius);
+		outer.size(),
+		_geometry.cornerRadius,
+		[&](QPainter &p) {
+			return PaintSuggestionBubbleBackground(
+				p,
+				outer,
+				_shadow,
+				_geometry.cornerRadius);
+		});
 	if (pill.isEmpty()) {
 		return;
 	}
