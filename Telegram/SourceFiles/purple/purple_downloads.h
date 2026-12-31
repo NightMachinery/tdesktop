@@ -18,6 +18,9 @@ public:
 	static void Watch(not_null<Storage::DownloadManagerMtproto*> manager);
 
 private:
+	[[nodiscard]] static int CoversWaiting(
+		not_null<Storage::DownloadManagerMtproto*> manager,
+		MTP::DcId dcId);
 	[[nodiscard]] static QString Describe(
 		not_null<Storage::DownloadManagerMtproto*> manager,
 		MTP::DcId dcId,

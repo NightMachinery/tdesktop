@@ -740,6 +740,15 @@
       ]
     },
     {
+      "name": "test_download_pick",
+      "driver": "purple/test_download_pick.sh",
+      "coverage": "Other downloads go on while song covers wait for Telegram's limit",
+      "compiles": true,
+      "fixtures": [
+        "purple/test_download_pick.cpp"
+      ]
+    },
+    {
       "name": "test_time_pulse",
       "driver": "purple/test_time_pulse.sh",
       "coverage": "Active time pulse accounting, missed reminders, and session reset",

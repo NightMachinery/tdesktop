@@ -236,6 +236,12 @@ order for three parts in four and gives every fourth part to the ready
 request that has waited longest (at least two seconds), so older downloads
 still finish.
 
+At most three song cover requests are in flight per data center. Telegram
+answers too many of them with a wait of up to an hour, and a waiting request
+keeps its place in the download connection, which starts with only four. While
+three covers wait, everything else is served as if the covers were not queued,
+and the watchdog below does not take them for a stuck connection.
+
 A watchdog checks each download data center every ten seconds. When the
 network is up and a data center has parts in flight or ready requests but
 has sent nothing for 30 seconds, it writes one `Purple Downloads:` line to

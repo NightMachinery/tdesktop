@@ -137,7 +137,7 @@ def main():
             (body(manager, 'bool DownloadManagerMtproto::trySendNextPart(').count(
                 'Purple::NextDownloadTask(this, dcId, onlyHighestPriority)') == 1, 'download scheduler hook'),
             ('queue.nextTask(' not in body(manager, 'bool DownloadManagerMtproto::trySendNextPart('), 'stock pick bypassed'),
-            (manager_h.count('friend class Purple::DownloadScheduler;') == 2, 'scheduler friends'),
+            (manager_h.count('friend class Purple::DownloadScheduler;') == 3, 'scheduler friends'),
             ('kPlaybackLoaderPriority = 3;' in playback and 'instance->setPriority(kPlaybackLoaderPriority);' in playback,
                 'playing file outranks viewer streams'),
             ('if (++dc.sends % kFairShare == 0)' in downloads and 'queue.nextTask(onlyHighestPriority)' in downloads,

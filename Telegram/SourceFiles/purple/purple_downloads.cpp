@@ -1,6 +1,7 @@
 #include "purple/purple_downloads.h"
 
 #include "purple/hooks/downloads.h"
+#include "purple/purple_download_pick.h"
 
 #include "apiwrap.h"
 #include "main/main_session.h"
@@ -41,6 +42,10 @@ struct ManagerWatch {
 
 std::map<const Manager*, std::unique_ptr<ManagerWatch>> Watches;
 
+[[nodiscard]] bool IsCover(not_null<const Task*> task) {
+	return v::is<AudioAlbumThumbLocation>(task->location().data);
+}
+
 ManagerWatch &WatchFor(not_null<Manager*> manager) {
 	auto &watch = Watches[manager.get()];
 	if (!watch) {
@@ -55,6 +60,15 @@ ManagerWatch &WatchFor(not_null<Manager*> manager) {
 
 } // namespace
 
+int DownloadScheduler::CoversWaiting(
+		not_null<Manager*> manager,
+		MTP::DcId dcId) {
+	return CoversInFlight(
+		manager->_queues[dcId]._tasks,
+		[](const auto &enqueued) { return IsCover(enqueued.task); },
+		[](const auto &enqueued) { return enqueued.task->haveSentRequests(); });
+}
+
 Task *DownloadScheduler::Next(
 		not_null<Manager*> manager,
 		MTP::DcId dcId,
@@ -63,20 +77,33 @@ Task *DownloadScheduler::Next(
 	auto &watch = WatchFor(manager);
 	auto &dc = watch.dcs[dcId];
 	const auto now = crl::now();
+	const auto coversAllowed = (CoversWaiting(manager, dcId)
+		< kMaxCoversInFlight);
 	auto result = (Task*)nullptr;
 	if (++dc.sends % kFairShare == 0) {
 		auto longest = kStarvedAfter - 1;
 		for (const auto &enqueued : queue._tasks) {
 			const auto task = enqueued.task.get();
 			const auto since = watch.served.try_emplace(task, now).first->second;
-			if (now - since > longest && task->readyToLoadPart()) {
+			if (now - since > longest
+				&& (coversAllowed || !IsCover(task))
+				&& task->readyToLoadPart()) {
 				longest = now - since;
 				result = task;
 			}
 		}
 	}
-	if (!result) {
+	if (!result && coversAllowed) {
 		result = queue.nextTask(onlyHighestPriority);
+	} else if (!result) {
+		const auto i = PickWithoutCovers(
+			queue._tasks,
+			onlyHighestPriority,
+			[](const auto &enqueued) { return IsCover(enqueued.task); },
+			[](const auto &enqueued) {
+				return enqueued.task->readyToLoadPart();
+			});
+		result = (i != end(queue._tasks)) ? i->task.get() : nullptr;
 	}
 	if (result) {
 		watch.served[result] = now;
@@ -103,12 +130,16 @@ void DownloadScheduler::Watch(not_null<Manager*> manager) {
 		auto &dc = watch.dcs[dcId];
 		if (!dc.lastSend) dc.lastSend = now;
 		const auto balance = manager->_balanceData.find(dcId);
-		const auto inFlight = (balance != end(manager->_balanceData))
+		// Covers that wait for Telegram's limit are not a stuck connection.
+		const auto covers = CoversWaiting(manager, dcId);
+		const auto coversWait = (covers >= kMaxCoversInFlight);
+		const auto inFlight = ((balance != end(manager->_balanceData))
 			? balance->second.totalRequested
-			: 0;
+			: 0) - (coversWait ? (covers * Storage::kDownloadPartSize) : 0);
 		auto ready = 0;
 		for (const auto &enqueued : queue._tasks) {
-			ready += enqueued.task->readyToLoadPart() ? 1 : 0;
+			ready += ((!coversWait || !IsCover(enqueued.task))
+				&& enqueued.task->readyToLoadPart()) ? 1 : 0;
 		}
 		if (!online || (!inFlight && !ready)) {
 			dc.lastSend = now;

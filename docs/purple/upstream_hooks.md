@@ -2217,9 +2217,9 @@ Purple entry points to the provisional composer.
   `Purple::PrioritizePlayback` right after `lockPlayer`, so the playing song,
   voice message or round video streams ahead of every other download.
 - `storage/download_manager_mtproto.h`: forward-declares
-  `Purple::DownloadScheduler` and makes it a friend of the manager and of its
-  `Queue`, so Purple can read the queues and session balance without copying
-  them.
+  `Purple::DownloadScheduler` and makes it a friend of the manager, of its
+  `Queue` and of the task, so Purple can read the queues, the session balance
+  and which tasks have parts in flight without copying them.
 - `storage/download_manager_mtproto.cpp`: includes `purple/hooks/downloads.h`;
   `trySendNextPart` asks `Purple::NextDownloadTask` instead of
   `queue.nextTask`. Purple keeps the stock order, gives every fourth part to

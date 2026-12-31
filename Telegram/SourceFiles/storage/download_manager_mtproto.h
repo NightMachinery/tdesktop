@@ -140,6 +140,7 @@ private:
 };
 
 class DownloadMtprotoTask : public base::has_weak_ptr {
+	friend class Purple::DownloadScheduler;
 public:
 	struct Location {
 		std::variant<

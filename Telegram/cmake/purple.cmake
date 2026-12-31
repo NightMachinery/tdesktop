@@ -250,6 +250,7 @@ PRIVATE
     purple/purple_last_seen_ui.h
     purple/purple_list_menu.cpp
     purple/purple_list_menu.h
+    purple/purple_download_pick.h
     purple/purple_downloads.cpp
     purple/purple_downloads.h
     purple/hooks/downloads.h
