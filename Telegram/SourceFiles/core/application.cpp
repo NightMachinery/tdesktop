@@ -26,6 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "purple/purple_archive_v2_service.h"
 #include "purple/purple_keys.h"
 #include "purple/purple_playlist_song_list.h"
+#include "purple/purple_proxy_file.h"
 #include "purple/purple_settings_customize.h"
 #include "base/unixtime.h"
 #include "core/core_screenshot_protection.h"
@@ -344,6 +345,7 @@ void Application::run() {
 
 	ValidateScale();
 
+	Purple::ApplyProxyFile();
 	refreshGlobalProxy(); // Depends on app settings being read.
 
 	if (const auto old = Local::oldSettingsVersion(); old < AppVersion) {

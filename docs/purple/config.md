@@ -16,6 +16,9 @@ snooze count for a hard budget's cover, and `screentime_notices`, the soft
 budget bulletins already shown today. None of them exists while
 `[screen_time] enabled_p` is false, and none of them ever leaves the machine.
 
+`proxy.toml`, when present, sets this machine's proxies at launch; see
+[proxy_file.md](proxy_file.md). It is never synced either.
+
 ## Call snapshots
 
 The app-wide `[call_snapshot]` table controls eligible streams, labels,

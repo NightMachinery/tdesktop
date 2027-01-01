@@ -409,6 +409,10 @@ PRIVATE
     purple/purple_seek_rules.h
     purple/purple_session_settings.cpp
     purple/purple_session_settings.h
+    purple/purple_proxy_file.cpp
+    purple/purple_proxy_file.h
+    purple/purple_proxy_file_rules.cpp
+    purple/purple_proxy_file_rules.h
     purple/purple_search_pins.cpp
     purple/purple_search_pins.h
     purple/purple_search_pins_rules.h

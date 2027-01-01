@@ -222,6 +222,15 @@ CASES = {
         'libraries': [],
         'frameworks': ['QtCore'],
     },
+    'proxy-file': {
+        'program': 'proxy_file_cases.cpp',
+        'syntax_units': ['purple/purple_proxy_file.cpp',
+            'core/proxy_rotation_manager.cpp',
+            'core/application.cpp'],
+        'units': ['purple/purple_proxy_file_rules.cpp'],
+        'libraries': [],
+        'frameworks': ['QtCore'],
+    },
     'search-pins': {
         'program': 'search_pins_cases.cpp',
         'syntax_units': ['purple/purple_search_pins.cpp',

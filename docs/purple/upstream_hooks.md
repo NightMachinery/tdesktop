@@ -1280,6 +1280,11 @@ the cache uses Qt's private text structures.
 
 ## App-level hooks, passcode and notifications
 
+**`Telegram/SourceFiles/core/application.cpp`**: `Purple::ApplyProxyFile()` runs
+in `run()` just before `refreshGlobalProxy()`.
+**`core/proxy_rotation_manager.cpp`**: with nobody logged in, the logged-out
+accounts are watched and used for the probes. See [proxy_file.md](proxy_file.md).
+
 **`Telegram/SourceFiles/core/application.cpp`**: B15 leaves one Purple include,
 `Purple::StartAppServices()` at the former service-start site,
 `Purple::FinishAppServices()` before window teardown to stop the time pulse,

@@ -56,6 +56,38 @@ rewritten constantly, carries no comments and preserves nothing. That is the
 entire reason it is a separate file: it must never touch the mtime of the file
 you are editing by hand.
 
+## The proxy file
+
+`proxy.toml`, beside this file, is optional. It sets the proxies of this
+machine before you log in, and it never leaves the machine: no sync, no export.
+
+```toml
+auto_switch_p = true      # move to another proxy when one stops working
+auto_switch_after_s = 10  # 5, 10, 15, 30 or 60
+
+[[proxies]]               # the first one is used first
+type = "socks5"           # socks5, http or mtproto
+host = "127.0.0.1"
+port = 1080
+# user = "..."            # socks5 and http, when they need a login
+# password = "..."
+
+[[proxies]]
+type = "mtproto"
+host = "proxy.example.com"
+port = 443
+secret = "..."
+```
+
+It is read when the app starts, and only after it changed. Its proxies join the
+list in Settings > Advanced > Connection type. What you choose there afterwards
+stays, even when the file changes later. `enabled_p = false` at the top adds
+the proxies without using one. Removing a proxy from the file leaves it in the
+list. The log says what was applied and which lines were skipped.
+
+`proxy.toml.applied` is the app's copy of the file it applied last. Delete it
+to have the file read again.
+
 ## Keyboard hint badges
 
 In `[hints]`, `badge_opacity_percent = 80` sets the fill opacity (60 to 100).

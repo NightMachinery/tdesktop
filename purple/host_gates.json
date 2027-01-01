@@ -54,6 +54,7 @@
       "music-diagnostics": "Telegram/SourceFiles/purple/tests/music_diagnostics_cases.cpp",
       "music-progress": "Telegram/SourceFiles/purple/tests/music_progress_cases.cpp",
       "translation-exclusion": "Telegram/SourceFiles/purple/tests/translation_exclusion_cases.cpp",
+      "proxy-file": "Telegram/SourceFiles/purple/tests/proxy_file_cases.cpp",
       "search-pins": "Telegram/SourceFiles/purple/tests/search_pins_cases.cpp",
       "playlists-store": "Telegram/SourceFiles/purple/tests/playlists_store_cases.cpp",
       "playlists-service": "Telegram/SourceFiles/purple/tests/playlists_service_cases.cpp",
@@ -1184,6 +1185,23 @@
         "Telegram/SourceFiles/purple/tests/music_diagnostics_cases.cpp"
       ],
       "coverage": "Desktop Music empty-state diagnostics, roster dialog-list gating, fake-clock flood waits, bounded backoff and error reporting"
+    },
+    {
+      "name": "cases-proxy-file",
+      "driver": "purple/test_cases.py",
+      "compiles": true,
+      "args": [
+        "--build-dir",
+        "{build}",
+        "--output-dir",
+        "{out}",
+        "--case",
+        "proxy-file"
+      ],
+      "fixtures": [
+        "Telegram/SourceFiles/purple/tests/proxy_file_cases.cpp"
+      ],
+      "coverage": "Reading proxy.toml and what a changed file may do to the proxy in use"
     },
     {
       "name": "cases-search-pins",
