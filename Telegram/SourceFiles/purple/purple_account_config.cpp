@@ -1381,7 +1381,8 @@ bool DesktopAccountConfig::validateSettingsEdit(const AccountSettingsWriteTarget
 AccountSettingsEditResult DesktopAccountConfig::writeSettingsEdit(
 		const AccountSettingsWriteTarget &target,
 		const std::function<SpliceResult(const QString&)> &splice,
-		const std::function<bool()> &originCurrent) {
+		const std::function<bool()> &originCurrent,
+		std::optional<uint64_t> editorOrigin) {
 	if (!splice) { return { .error = u"Settings changed. Try again."_q }; }
 	return writeSettingsBytes(target, [&](const QByteArray &source) {
 		const auto result = splice(QString::fromUtf8(source));
@@ -1395,7 +1396,7 @@ AccountSettingsEditResult DesktopAccountConfig::writeSettingsEdit(
 				: result.changed ? SettingsEditStatus::Changed : SettingsEditStatus::Unchanged,
 			.error = result.error,
 		};
-	}, originCurrent);
+	}, originCurrent, editorOrigin);
 }
 
 AccountSettingsEditResult DesktopAccountConfig::writeSettingsBytes(

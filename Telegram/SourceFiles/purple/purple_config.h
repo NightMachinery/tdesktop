@@ -229,6 +229,10 @@ void DeleteAccountListMembersBox(
 
 [[nodiscard]] std::optional<AccountSettingsWriteTarget> AccountMediaReplyEditTarget(
 	not_null<Main::Session*> session);
+// One edit to this account's own file, read and written in the same call.
+[[nodiscard]] AccountSettingsEditResult WriteOwnAccountSettings(
+	not_null<Main::Session*> session,
+	const Fn<SpliceResult(const QString &text, const QString &path)> &edit);
 [[nodiscard]] AccountSettingsEditResult WriteAccountMediaReply(
 	not_null<Main::Session*> session,
 	const AccountSettingsWriteTarget &target,

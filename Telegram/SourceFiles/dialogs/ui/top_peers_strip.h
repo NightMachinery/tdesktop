@@ -29,10 +29,12 @@ struct TopPeersEntry {
 	uint32 unread : 1 = 0;
 	uint32 muted : 1 = 0;
 	uint32 online : 1 = 0;
+	uint32 pinned : 1 = 0;
 };
 
 struct TopPeersList {
 	std::vector<TopPeersEntry> entries;
+	bool pinnedOnly = false;
 };
 
 struct ShowTopPeerMenuRequest {
@@ -115,6 +117,7 @@ private:
 
 	std::vector<Entry> _entries;
 	rpl::variable<int> _count = 0;
+	rpl::variable<bool> _pinnedOnly = false;
 	base::flat_set<uint64> _removed;
 	rpl::variable<Ui::LinkButton*> _toggleExpanded = nullptr;
 

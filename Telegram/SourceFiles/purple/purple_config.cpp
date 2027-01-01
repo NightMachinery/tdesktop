@@ -350,6 +350,12 @@ applies_to = "already_in_view"
 # and the Ctrl+Tab switcher are never touched: this is about what the app
 # suggests, not about what you can still reach.
 hide_invisible_p = true
+
+# People pinned first in the round row at the top of the search panel. Right
+# click somebody there to pin them. They stay while frequent contacts are
+# switched off, unless the second key says no.
+# pinned = []
+pinned_when_off_p = true
 )";
 
 [[nodiscard]] std::optional<QString> ReadFile(const QString &path) {
@@ -1237,6 +1243,44 @@ std::optional<AccountSettingsWriteTarget> AccountMediaReplyEditTarget(
 		not_null<Main::Session*> session) {
 	if (session->account().loggingOut() || session->account().maybeSession() != session.get()) return std::nullopt;
 	return AccountRouting().settingsEditTarget(SessionAccountKey(session), SettingsOpenRole::Own);
+}
+
+AccountSettingsEditResult WriteOwnAccountSettings(
+		not_null<Main::Session*> session,
+		const Fn<SpliceResult(const QString&, const QString&)> &edit) {
+	const auto weak = base::make_weak(session.get());
+	const auto live = [=] {
+		const auto strong = weak.get();
+		return strong
+			&& !strong->account().loggingOut()
+			&& strong->account().maybeSession() == strong;
+	};
+	if (!live()) {
+		return { .error = u"The opening account is no longer available."_q };
+	}
+	Instance().observeAccountFiles();
+	auto error = QString();
+	const auto target = AccountRouting().settingsEditTarget(
+		SessionAccountKey(session),
+		SettingsOpenRole::Own,
+		&error);
+	if (!target) {
+		return { .error = error.isEmpty()
+			? u"This account's settings file is unavailable."_q
+			: error };
+	}
+	const auto &destination = target->destination;
+	const auto result = AccountRouting().writeSettingsEdit(*target, [&](
+			const QString &text) {
+		return edit(text, destination.file.path);
+	}, [&] {
+		return live() && ConfigDirectory() == destination.root;
+	}, 0); // Recorded as the app's own save, so the reload notice skips it.
+	if (result.changed) {
+		Instance().refreshAccountRows();
+		Instance().observeAccountFiles();
+	}
+	return result;
 }
 
 AccountSettingsEditResult WriteAccountMediaReply(

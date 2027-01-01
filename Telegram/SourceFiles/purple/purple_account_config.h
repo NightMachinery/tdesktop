@@ -353,7 +353,8 @@ public:
 	[[nodiscard]] AccountSettingsEditResult writeSettingsEdit(
 		const AccountSettingsWriteTarget &target,
 		const std::function<SpliceResult(const QString&)> &splice,
-		const std::function<bool()> &originCurrent);
+		const std::function<bool()> &originCurrent,
+		std::optional<uint64_t> editorOrigin = std::nullopt);
 	[[nodiscard]] AccountSettingsEditResult writeSettingsBytes(
 		const AccountSettingsWriteTarget &target,
 		const std::function<SettingsEditResult(const QByteArray&)> &splice,

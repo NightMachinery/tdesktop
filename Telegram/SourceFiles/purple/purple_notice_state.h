@@ -373,7 +373,9 @@ struct DeliveryContext {
 	const auto k = key.toCaseFolded();
 	const auto t = table.toCaseFolded();
 	return (k == QStringLiteral("members") && t.startsWith(QStringLiteral("lists.")))
-		|| (k == QStringLiteral("pinned") && t.startsWith(QStringLiteral("presets.")));
+		|| (k == QStringLiteral("pinned")
+			&& (t == QStringLiteral("suggestions")
+				|| t.startsWith(QStringLiteral("presets."))));
 }
 
 // Replaces numeric PeerId tokens in peer-list config values using a caller-provided

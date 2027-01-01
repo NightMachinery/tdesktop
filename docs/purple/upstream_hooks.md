@@ -918,7 +918,18 @@ around controller-owned lists.
   Purple::RecommendedChannelsSelectable gates retained-row navigation,
   submission, drag/touch selection and direct row activation on positive
   count and current policy. Hiding clears selection without deleting rows.
-- TopPeersContent returns to its upstream body.
+- TopPeersContent asks Purple::SearchRowPeers for its people and marks the
+  pinned ones. FillEntryMenu calls Purple::AddSearchPinAction. A pinned person
+  has no "Remove from Recent", and the rows that switch frequent contacts off
+  are left out when they already are. Removing everybody keeps the strip alive
+  while Purple::SearchPinsOutliveFrequent.
+
+**Telegram/SourceFiles/dialogs/ui/top_peers_strip.{h,cpp}** carries a pinned
+flag per entry, so pinning somebody undoes an earlier removal in the same panel,
+and titles the row **Pinned people** while frequent contacts are off.
+
+**Telegram/SourceFiles/settings/sections/settings_privacy_security.cpp** calls
+Purple::AddSearchPinSettings below **Suggest frequent contacts**.
 
 **Telegram/SourceFiles/dialogs/ui/dialogs_stories_content.cpp** keeps the
 Purple::StoryShown guards in State::next() now also cover the separate
@@ -930,7 +941,8 @@ Purple::WithPresetChanges(...). Data::Stories itself stays unfiltered.
 TopPeers::list() result once with Purple::WithoutHiddenSuggestions. Peer
 ownership supplies each history used by that predicate.
 dialogs_widget.cpp wraps the panel's TopPeersContent(&session()) factory in
-Purple::RestartOnPresetChange(...). The gift and share-selector consumers
+Purple::RestartOnPresetChange(...), itself inside
+Purple::RestartOnSearchRowChange(...). The gift and share-selector consumers
 return to upstream and inherit the filtered source list.
 
 ## Chat menus

@@ -86,7 +86,11 @@ void TopPeersStrip::setupHeader() {
 
 	const auto label = Ui::CreateChild<Ui::FlatLabel>(
 		&_header,
-		tr::lng_recent_frequent(),
+		_pinnedOnly.value() | rpl::map([](bool pinnedOnly) {
+			return pinnedOnly
+				? tr::lng_purple_search_pins()
+				: tr::lng_recent_frequent();
+		}) | rpl::flatten_latest(),
 		st::searchedBarLabel);
 	const auto single = outer().width();
 
@@ -636,6 +640,7 @@ void TopPeersStrip::apply(const TopPeersList &list) {
 	if (_hiddenLocally) {
 		return;
 	}
+	_pinnedOnly = list.pinnedOnly;
 	auto now = std::vector<Entry>();
 
 	const auto selectedId = (_selected >= 0) ? _entries[_selected].id : 0;
@@ -650,7 +655,9 @@ void TopPeersStrip::apply(const TopPeersList &list) {
 	};
 
 	for (const auto &entry : list.entries) {
-		if (_removed.contains(entry.id)) {
+		if (entry.pinned) {
+			_removed.remove(entry.id);
+		} else if (_removed.contains(entry.id)) {
 			continue;
 		}
 		const auto i = ranges::find(_entries, entry.id, &Entry::id);

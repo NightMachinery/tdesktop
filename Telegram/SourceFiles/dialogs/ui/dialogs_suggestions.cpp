@@ -47,6 +47,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "settings/sections/settings_premium.h"
 #include "purple/purple_list_menu.h"
+#include "purple/purple_search_pins.h"
 #include "purple/purple_suggestions.h"
 #include "settings/settings_common.h"
 #include "settings/settings_credits_graphics.h"
@@ -283,6 +284,7 @@ void FillEntryMenu(
 	// from there, and having the row in only one of the two menus made it look
 	// like the recents were somehow outside Work Mode.
 	Purple::AddListsSubmenu(add, controller->uiShow(), peer);
+	Purple::AddSearchPinAction(add, controller, peer);
 	const auto viewProfileText = community
 		? tr::lng_context_view_community(tr::now)
 		: group
@@ -294,14 +296,21 @@ void FillEntryMenu(
 		controller->showPeerInfo(peer);
 	}, peer->isUser() ? &st::menuIconProfile : &st::menuIconInfo);
 
+	// Purple: somebody pinned is unpinned instead of removed.
+	if (descriptor.removeOneText.isEmpty()
+		&& descriptor.removeAllText.isEmpty()) {
+		return;
+	}
 	add({ .separatorSt = &st::expandedMenuSeparator });
 
-	add({
-		.text = descriptor.removeOneText,
-		.handler = descriptor.removeOne,
-		.icon = &st::menuIconDeleteAttention,
-		.isAttention = true,
-	});
+	if (!descriptor.removeOneText.isEmpty()) {
+		add({
+			.text = descriptor.removeOneText,
+			.handler = descriptor.removeOne,
+			.icon = &st::menuIconDeleteAttention,
+			.isAttention = true,
+		});
+	}
 	if (!descriptor.removeAllText.isEmpty()) {
 		add({
 			.text = descriptor.removeAllText,
@@ -1969,18 +1978,22 @@ void Suggestions::setupChats() {
 		const auto session = &_controller->session();
 		const auto removeAll = crl::guard(session, [=] {
 			session->topPeers().toggleDisabled(true);
-			if (weak) {
+			if (weak && !Purple::SearchPinsOutliveFrequent(session)) {
 				_topPeers->removeLocally();
 			}
 		});
 		FillEntryMenu(request.callback, {
 			.controller = _controller,
 			.peer = peer,
-			.removeOneText = tr::lng_recent_remove(tr::now),
+			.removeOneText = (Purple::PinnedInSearch(peer)
+				? QString()
+				: tr::lng_recent_remove(tr::now)),
 			.removeOne = removeOne,
-			.removeAllText = tr::lng_recent_hide_top(
-				tr::now,
-				Ui::Text::FixAmpersandInAction),
+			.removeAllText = (session->topPeers().disabled()
+				? QString()
+				: tr::lng_recent_hide_top(
+					tr::now,
+					Ui::Text::FixAmpersandInAction)),
 			.removeAllConfirm = tr::lng_recent_hide_sure(tr::now),
 			.removeAll = removeAll,
 			.closeCallback = crl::guard(
@@ -3841,7 +3854,8 @@ rpl::producer<TopPeersList> TopPeersContent(
 			auto &indices = state->indices;
 			entries.clear();
 			indices.clear();
-			const auto top = session->topPeers().list();
+			const auto top = Purple::SearchRowPeers(session);
+			state->data.pinnedOnly = session->topPeers().disabled();
 			entries.reserve(top.size());
 			indices.reserve(top.size());
 			const auto now = base::unixtime::now();
@@ -3866,6 +3880,7 @@ rpl::producer<TopPeersList> TopPeersContent(
 					.unread = badges.unread,
 					.muted = !self && history->muted(),
 					.online = user && !self && Data::IsUserOnline(user, now),
+					.pinned = Purple::PinnedInSearch(peer),
 				});
 				if (entries.back().online) {
 					user->owner().watchForOffline(user, now);

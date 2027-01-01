@@ -921,6 +921,13 @@ The "My channels" list beside it is a strip like any other and follows
 `hide_invisible_p`, not this key: those are your channels, and hiding one is
 the same decision as hiding any other chat.
 
+`[suggestions] pinned` is the people pinned at the head of the round row in the
+search panel, in order, and `pinned_when_off_p` (true by default) keeps them
+there while frequent contacts are switched off. See
+[search_pins.md](search_pins.md). These two are per account, unlike the rest of
+the table: `pinned` is never inherited from the app-wide file, and
+`pinned_when_off_p` is unless the account sets its own.
+
 Like `[peek]`, `[recent]` and `[overrides]` the table sits outside the presets,
 because it is a decision about those strips rather than about what any one
 preset lets through. The test `hide_invisible_p` applies is the preset's alone

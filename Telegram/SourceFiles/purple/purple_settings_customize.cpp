@@ -130,6 +130,7 @@ std::optional<PeerField> PeerFieldFor(SettingId id) {
 	switch (id) {
 	case SettingId::Members: return PeerField::Members;
 	case SettingId::PresetPins:
+	case SettingId::SuggestionPins:
 	case SettingId::ViewPins: return PeerField::Pins;
 	case SettingId::PreviewAlways: return PeerField::Notifications;
 	case SettingId::MediaPeers: return PeerField::Media;

@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_chat_filters.h"
 #include "apiwrap.h"
 #include "purple/purple_folder_strip.h"
+#include "purple/purple_search_pins.h"
 #include "purple/purple_suggestions.h"
 #include "base/qt/qt_key_modifiers.h"
 #include "base/call_delayed.h"
@@ -2111,8 +2112,10 @@ void Widget::updateSuggestions(anim::type animated) {
 		_suggestions = std::make_unique<Suggestions>(
 			this,
 			controller(),
-			Purple::RestartOnPresetChange([=] {
-				return TopPeersContent(&session());
+			Purple::RestartOnSearchRowChange(&session(), [=] {
+				return Purple::RestartOnPresetChange([=] {
+					return TopPeersContent(&session());
+				});
 			}),
 			RecentPeersContent(&session()));
 		if (tabsOnly) {

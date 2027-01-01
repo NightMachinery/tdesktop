@@ -1067,6 +1067,13 @@ docs/purple/upstream_hooks.md.
 "lng_purple_translate_excluded_toast" = "Translation disabled for this chat.";
 "lng_purple_translate_allowed_toast" = "Translation enabled for this chat.";
 
+// People pinned in the search panel
+"lng_purple_search_pin" = "Pin in Search";
+"lng_purple_search_unpin" = "Unpin from Search";
+"lng_purple_search_pins" = "Pinned people";
+"lng_purple_search_pins_none" = "None";
+"lng_purple_search_pins_when_off" = "Keep pins when suggestions are off";
+
 
 // Privacy cover forecast
 "lng_purple_privacy_weather_local" = "Local weather";

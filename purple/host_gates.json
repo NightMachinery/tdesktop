@@ -54,6 +54,7 @@
       "music-diagnostics": "Telegram/SourceFiles/purple/tests/music_diagnostics_cases.cpp",
       "music-progress": "Telegram/SourceFiles/purple/tests/music_progress_cases.cpp",
       "translation-exclusion": "Telegram/SourceFiles/purple/tests/translation_exclusion_cases.cpp",
+      "search-pins": "Telegram/SourceFiles/purple/tests/search_pins_cases.cpp",
       "playlists-store": "Telegram/SourceFiles/purple/tests/playlists_store_cases.cpp",
       "playlists-service": "Telegram/SourceFiles/purple/tests/playlists_service_cases.cpp",
       "playlists-resolver": "Telegram/SourceFiles/purple/tests/playlists_resolver_cases.cpp",
@@ -1183,6 +1184,23 @@
         "Telegram/SourceFiles/purple/tests/music_diagnostics_cases.cpp"
       ],
       "coverage": "Desktop Music empty-state diagnostics, roster dialog-list gating, fake-clock flood waits, bounded backoff and error reporting"
+    },
+    {
+      "name": "cases-search-pins",
+      "driver": "purple/test_cases.py",
+      "compiles": true,
+      "args": [
+        "--build-dir",
+        "{build}",
+        "--output-dir",
+        "{out}",
+        "--case",
+        "search-pins"
+      ],
+      "fixtures": [
+        "Telegram/SourceFiles/purple/tests/search_pins_cases.cpp"
+      ],
+      "coverage": "Order and membership of the people pinned in the search panel's round row"
     },
     {
       "name": "cases-translation-exclusion",

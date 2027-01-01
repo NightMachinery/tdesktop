@@ -409,6 +409,9 @@ PRIVATE
     purple/purple_seek_rules.h
     purple/purple_session_settings.cpp
     purple/purple_session_settings.h
+    purple/purple_search_pins.cpp
+    purple/purple_search_pins.h
+    purple/purple_search_pins_rules.h
     purple/purple_suggestions.cpp
     purple/purple_suggestions.h
     purple/purple_birthday_reminders.cpp

@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "purple/purple_settings_editor.h"
 #include "purple/purple_settings_structures.h"
+#include "purple/purple_splice.h"
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDir>
@@ -445,6 +446,19 @@ void SaveCases() {
 		CHECK(f.routing.observeListReloads({ A, B }).empty());
 		Put(f.root, after + "[suggestions]\nhide_invisible_p=false\n");
 		CHECK(!f.routing.observeListReloads({ A, B }).empty());
+	}
+	for (const auto own : { true, false }) {
+		// A write the app makes itself is not announced as an outside edit.
+		auto f = Fixture();
+		CHECK(f.routing.observeListReloads({ A, B }).empty());
+		const auto target = f.routing.settingsEditTarget(A, SettingsOpenRole::Own);
+		CHECK(target.has_value());
+		if (!target) { return; }
+		const auto result = f.routing.writeSettingsEdit(*target, [&](const QString &text) {
+			return SetSuggestionPinned(text, target->destination.file.path, { 7 }, {});
+		}, Current, own ? std::make_optional(uint64_t()) : std::nullopt);
+		CHECK(result.ok && result.changed);
+		CHECK(f.routing.observeListReloads({ A, B }).empty() == own);
 	}
 	{
 		auto f = Fixture();

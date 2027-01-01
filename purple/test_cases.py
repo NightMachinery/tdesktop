@@ -222,6 +222,16 @@ CASES = {
         'libraries': [],
         'frameworks': ['QtCore'],
     },
+    'search-pins': {
+        'program': 'search_pins_cases.cpp',
+        'syntax_units': ['purple/purple_search_pins.cpp',
+            'dialogs/ui/top_peers_strip.cpp',
+            'dialogs/ui/dialogs_suggestions.cpp',
+            'settings/sections/settings_privacy_security.cpp'],
+        'units': [],
+        'libraries': [],
+        'frameworks': ['QtCore'],
+    },
     'sync-auto-service': {
         'program': 'sync_auto_service_cases.cpp',
         'generated': ['sync-auto-service.inc', 'sync-setup-status.inc', 'sync-first-use-boundary.inc', 'sync-pickup.inc'],

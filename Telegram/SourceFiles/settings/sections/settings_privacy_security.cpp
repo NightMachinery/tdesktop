@@ -37,6 +37,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_domain.h"
 #include "main/main_session.h"
 #include "platform/platform_webauthn.h"
+#include "purple/purple_search_pins.h"
 #include "settings/cloud_password/settings_cloud_password_email_confirm.h"
 #include "settings/cloud_password/settings_cloud_password_input.h"
 #include "settings/cloud_password/settings_cloud_password_start.h"
@@ -1058,6 +1059,7 @@ void BuildTopPeersSection(SectionBuilder &builder) {
 			session->topPeers().toggleDisabled(!enabled);
 		}, toggle->lifetime());
 	}
+	Purple::AddSearchPinSettings(builder);
 
 	builder.addSkip();
 	builder.addDividerText(tr::lng_settings_top_peers_about());

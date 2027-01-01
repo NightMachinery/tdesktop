@@ -505,6 +505,7 @@ int main() {
 			"bare IDs resolve and hidden, unknown, and Bot API IDs stay literal");
 		Check(IsPeerIdConfigKey(QStringLiteral("lists.work"), QStringLiteral("members"))
 			&& IsPeerIdConfigKey(QStringLiteral("presets.work.views.list"), QStringLiteral("pinned"))
+			&& IsPeerIdConfigKey(QStringLiteral("suggestions"), QStringLiteral("pinned"))
 			&& !IsPeerIdConfigKey(QStringLiteral("notifications"), QStringLiteral("preview_always"))
 			&& !IsPeerIdConfigKey(QStringLiteral("peek"), QStringLiteral("delay_seconds")),
 			"only settings storing bare IDs get bare ID lookup");
