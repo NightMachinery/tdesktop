@@ -56,20 +56,27 @@ bool ProxyRotationManager::shouldObserve() const {
 
 std::vector<not_null<Main::Account*>> ProxyRotationManager::productionAccounts() const {
 	auto result = std::vector<not_null<Main::Account*>>();
+
+	// Purple: with nobody logged in, the login screen's own connection counts,
+	// so that a dead proxy is left before the first login as well.
+	auto loggedOut = std::vector<not_null<Main::Account*>>();
 	for (const auto &entry : App().domain().accounts()) {
 		const auto account = entry.account.get();
-		if (!account->sessionExists() || account->mtp().isTestMode()) {
+		if (account->mtp().isTestMode()) {
 			continue;
 		}
-		result.push_back(account);
+		(account->sessionExists() ? result : loggedOut).push_back(account);
 	}
-	return result;
+	return result.empty() ? loggedOut : result;
 }
 
 not_null<Main::Account*> ProxyRotationManager::accountForChecks() const {
-	const auto result = App().domain().maybeProductionAccount();
-	Expects(result != nullptr);
-	return result;
+	if (const auto result = App().domain().maybeProductionAccount()) {
+		return result;
+	}
+	const auto accounts = productionAccounts();
+	Expects(!accounts.empty());
+	return accounts.front();
 }
 
 auto ProxyRotationManager::find(
