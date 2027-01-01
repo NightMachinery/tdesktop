@@ -2067,6 +2067,11 @@ void Filler::fillProfileActions() {
 	addDirectMessages();
 	addExportChat();
 	addToggleNoForwards();
+	// Purple: archive from the profile too, for a chat that is in the list.
+	if (const auto history = _request.key.history()
+		; history && history->inChatList()) {
+		addToggleArchive();
+	}
 	addToggleFolder();
 	Purple::AddPeerListsSubmenu(_controller, _peer, _topic, _sublist, _addAction);
 	addBlockUser();

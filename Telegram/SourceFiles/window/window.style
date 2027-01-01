@@ -331,7 +331,7 @@ windowFilterChatsSectionSubtitle: FlatLabel(defaultFlatLabel) {
 windowFilterChatsSectionSubtitlePadding: margins(22px, 5px, 22px, 5px);
 
 windowArchiveToast: Toast(defaultToast) {
-	minWidth: boxWideWidth;
+	minWidth: 160px;
 	maxWidth: boxWideWidth;
 }
 

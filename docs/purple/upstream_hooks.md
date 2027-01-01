@@ -2242,6 +2242,10 @@ worker's pending database transactions. The existing playlist menu hook in
   facade.
 - `window/window_peer_menu.cpp`: `Filler::addToggleMuteSubmenu` drops upstream's
   refusal of chats with topics, so they can be muted from the chat list.
+- `window/window_peer_menu.cpp`: `Filler::fillProfileActions` adds upstream's
+  own Archive / Unarchive, above Add to folder, for a chat in the chat list.
+- `window/window.style`: `windowArchiveToast` has a smaller `minWidth`, so its
+  text wraps beside the icon instead of losing the last word.
 - `window/window_peer_menu.cpp`: delegates the chat menu toggle to
   `Purple::AddPeerTranslateMenuAction` at the start of `Filler::addTranslate`.
 - `boxes/language_box.cpp`: adds the **Don't Translate Chats** row in
