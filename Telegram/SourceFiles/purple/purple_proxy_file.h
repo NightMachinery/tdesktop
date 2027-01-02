@@ -17,16 +17,9 @@ namespace Purple {
 // already applied is skipped: what is chosen in Settings afterwards stays.
 void ApplyProxyFile();
 
-// The proxy marked low_data: for the low data mode alone, never in the list.
-struct LowDataProxy {
-	MTP::ProxyData proxy; // None when the file has no such proxy.
-	bool always = false; // Otherwise only while nothing else connects.
-
-	friend inline bool operator==(
-		const LowDataProxy &,
-		const LowDataProxy &) = default;
-};
-[[nodiscard]] LowDataProxy ReadLowDataProxy();
+// The proxy marked low_data, which is never in the list. None when the file
+// has no such proxy.
+[[nodiscard]] MTP::ProxyData ReadLowDataProxy();
 
 [[nodiscard]] QString ProxyFilePath();
 

@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "mtproto/details/mtproto_serialized_request.h"
 #include "scheme.h"
 
 namespace Purple {
@@ -117,9 +118,17 @@ namespace Purple {
 	return false;
 }
 
-// Fires on the main thread when the mode is turned off.
-[[nodiscard]] inline rpl::event_stream<> &LowDataTurnedOff() {
-	static const auto result = new rpl::event_stream<>();
+// The request as its sender serialized it.
+[[nodiscard]] inline bool LowDataHolds(
+		const MTP::details::SerializedRequest &request) {
+	using Request = MTP::details::SerializedRequest;
+	return request->needsLayer
+		&& LowDataHolds(mtpTypeId((*request)[Request::kMessageBodyPosition]));
+}
+
+// Fires on the main thread after the mode is turned on or off.
+[[nodiscard]] inline rpl::event_stream<bool> &LowDataChanges() {
+	static const auto result = new rpl::event_stream<bool>();
 	return *result;
 }
 

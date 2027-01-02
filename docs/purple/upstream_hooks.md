@@ -1290,7 +1290,8 @@ of an upstream constant, whose definition stays:
 - `mtproto/connection_{tcp,http,resolving}.cpp`, `mtproto/config_loader.cpp`,
   `core/proxy_rotation_manager.cpp`: timeouts.
 - `mtproto/mtp_instance.cpp`: `sendRequest()` keeps decorative requests back,
-  `sendHeldRequests()` sends them when the mode is turned off.
+  `holdQueuedRequests()` takes back those still unsent or unanswered when
+  the mode is turned on, `sendHeldRequests()` sends them when it is turned off.
 - `storage/download_manager_mtproto.cpp`: one part at a time.
 - `data/data_auto_download.cpp`: every `Should` and `ShouldAutoPlay` answers
   no. `data/data_cloud_file.cpp`, `data/data_document.cpp`,
@@ -1307,9 +1308,11 @@ of an upstream constant, whose definition stays:
 - `data/data_message_reactions.cpp`: `PlainReactionImage()` while the real image
   is not there. `boxes/peers/prepare_short_info_box.cpp`,
   `info/profile/info_profile_inner_widget.cpp`: no full profile pictures.
-- The [proxy for this mode only](low_data.md#a-proxy-for-this-mode-only):
+- The [DNS tunnel](low_data.md#a-dns-tunnel-as-the-last-resort):
   `Session::refreshOptions()` takes `Purple::TunnelProxy()`, and
   `SessionPrivate::connectToServer()` waits unless `Purple::TunnelServes()`.
+  `window/window_connecting_widget.{h,cpp}`: the offer and the time left, as
+  the text and the link of the strip.
 
 ## App-level hooks, passcode and notifications
 

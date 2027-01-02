@@ -21,9 +21,10 @@ port = 1080
   **Auto-switch proxies**. Left out, they stay as they are in the app.
 - `[[proxies]]`: `type` (`socks5`, `http`, `mtproto`), `host`, `port`, then
   `user` and `password`, or `secret` for `mtproto`. One `socks5` proxy may
-  have `low_data`: it then serves only the
-  [low data mode](low_data.md#a-proxy-for-this-mode-only), is not added to the
-  app's list, and the rest of this page does not apply to it.
+  have `low_data = "ask"`: the app then only
+  [offers it as a last resort](low_data.md#a-dns-tunnel-as-the-last-resort), it
+  is not added to the app's list, and the rest of this page does not apply to
+  it.
 
 The file may hold a password, so keep it readable by its owner only.
 

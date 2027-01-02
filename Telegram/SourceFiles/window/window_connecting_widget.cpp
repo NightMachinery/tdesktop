@@ -103,7 +103,7 @@ public:
 		return QAccessible::Role::StatusBar;
 	}
 
-	void refreshRetryLink(bool hasRetry);
+	void refreshRetryLink();
 	void setLayout(const Layout &layout);
 	void setProgressVisibility(bool visible);
 
@@ -221,7 +221,8 @@ bool ConnectionState::State::operator==(const State &other) const {
 		&& (exposed == other.exposed)
 		&& (underCursor == other.underCursor)
 		&& (updateReady == other.updateReady)
-		&& (waitTillRetry == other.waitTillRetry);
+		&& (waitTillRetry == other.waitTillRetry)
+		&& (tunnel == other.tunnel);
 }
 
 ConnectionState::ConnectionState(
@@ -257,6 +258,12 @@ ConnectionState::ConnectionState(
 		Core::App().settings().proxy().connectionTypeValue(),
 		rpl::single(QRect()) | rpl::then(_parent->paintRequest())
 	) | rpl::on_next([=] {
+		refreshState();
+	}, _lifetime);
+
+	Purple::TunnelStatusValue(
+	) | rpl::on_next([=](Purple::TunnelStatus tunnel) {
+		_tunnel = tunnel;
 		refreshState();
 	}, _lifetime);
 }
@@ -316,7 +323,7 @@ void ConnectionState::setBottomSkip(int skip) {
 
 void ConnectionState::refreshState() {
 	using Checker = Core::UpdateChecker;
-	const auto state = [&]() -> State {
+	auto state = [&]() -> State {
 		const auto exposed = _parent->window()->windowHandle()
 			&& _parent->window()->windowHandle()->isExposed();
 		const auto under = _widget && _widget->isOver();
@@ -338,6 +345,7 @@ void ConnectionState::refreshState() {
 		}
 		return { State::Type::Connected, proxy, exposed, under, ready };
 	}();
+	state.tunnel = _tunnel;
 	if (state.exposed && state.waitTillRetry > 0) {
 		_refreshTimer.callOnce(kRefreshTimeout);
 	}
@@ -471,19 +479,33 @@ auto ConnectionState::computeLayout(const State &state) const -> Layout {
 			state.waitTillRetry);
 		break;
 	}
+	if (state.type == State::Type::Waiting) {
+		result.link = tr::lng_reconnecting_try_now(tr::now);
+	}
+	result.tunnel = state.tunnel.use;
+	if (result.tunnel != Purple::TunnelUse::None) {
+		const auto on = (result.tunnel == Purple::TunnelUse::On);
+		result.visible = state.exposed;
+		result.text = on
+			? u"DNS tunnel, %1 min left"_q.arg(state.tunnel.minutesLeft)
+			: QString();
+		result.link = on ? u"Stop"_q : u"Use DNS tunnel for 30 min"_q;
+	}
 	result.textWidth = st::normalFont->width(result.text);
 	result.contentWidth = (result.textWidth > 0)
 		? (st::connectingTextPadding.left()
 			+ result.textWidth
 			+ st::connectingTextPadding.right())
 		: 0;
-	if (state.type == State::Type::Waiting) {
+	if (!result.link.isEmpty()) {
+		if (!result.contentWidth) {
+			result.contentWidth = st::connectingTextPadding.left()
+				+ st::connectingTextPadding.right();
+		}
 		result.contentWidth += st::connectingRetryLink.padding.left()
-			+ st::connectingRetryLink.font->width(
-				tr::lng_reconnecting_try_now(tr::now))
+			+ st::connectingRetryLink.font->width(result.link)
 			+ st::connectingRetryLink.padding.right();
 	}
-	result.hasRetry = (state.type == State::Type::Waiting);
 	return result;
 }
 
@@ -635,9 +657,13 @@ void ConnectionState::Widget::updateRetryGeometry() {
 void ConnectionState::Widget::setLayout(const Layout &layout) {
 	_currentLayout = layout;
 	_proxyIcon->setToggled(_currentLayout.proxyEnabled);
-	refreshRetryLink(_currentLayout.hasRetry);
+	refreshRetryLink();
 	updateRetryGeometry();
 	setAccessibleName(_currentLayout.text);
+	setToolTip((_currentLayout.tunnel == Purple::TunnelUse::None)
+		? QString()
+		: u"A very slow way for texts only, when nothing else connects. It "
+		"stops after 30 minutes, or once the usual connection works."_q);
 }
 
 void ConnectionState::Widget::setProgressVisibility(bool visible) {
@@ -646,18 +672,30 @@ void ConnectionState::Widget::setProgressVisibility(bool visible) {
 	}
 }
 
-void ConnectionState::Widget::refreshRetryLink(bool hasRetry) {
-	if (hasRetry && !_retry) {
+void ConnectionState::Widget::refreshRetryLink() {
+	const auto &text = _currentLayout.link;
+	if (text.isEmpty()) {
+		_retry = nullptr;
+	} else if (_retry) {
+		_retry->setText(text);
+	} else {
 		_retry = base::make_unique_q<Ui::LinkButton>(
 			this,
-			tr::lng_reconnecting_try_now(tr::now),
+			text,
 			st::connectingRetryLink);
 		_retry->addClickHandler([=] {
-			_account->mtp().restart();
+			// Queued: a change of the tunnel may remove this link at once.
+			switch (_currentLayout.tunnel) {
+			case Purple::TunnelUse::None: _account->mtp().restart(); break;
+			case Purple::TunnelUse::Offered: crl::on_main([] {
+				Purple::UseTunnel();
+			}); break;
+			case Purple::TunnelUse::On: crl::on_main([] {
+				Purple::LeaveTunnel();
+			}); break;
+			}
 		});
 		updateRetryGeometry();
-	} else if (!hasRetry) {
-		_retry = nullptr;
 	}
 }
 

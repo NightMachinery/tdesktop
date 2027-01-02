@@ -22,14 +22,15 @@ namespace Purple {
 // any connection starts.
 void StartLowDataMode();
 
-[[nodiscard]] rpl::producer<bool> LowDataModeValue();
+// The switch. The mode is also on while the tunnel of purple_tunnel.h is used.
+[[nodiscard]] rpl::producer<bool> LowDataSwitchValue();
 
 // Writes the file, then applies it. False when the file cannot be written.
 bool SetLowDataMode(bool enabled);
 
 void BuildLowDataSetting(::Settings::Builder::SectionBuilder &builder);
 
-// Shown only while the mode is on, to tell why there are no pictures and to
+// Shown only while the switch is on, to tell why there are no pictures and to
 // turn it off.
 void AddLowDataMenuRow(not_null<Ui::VerticalLayout*> menu);
 

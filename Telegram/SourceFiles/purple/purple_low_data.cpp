@@ -48,7 +48,10 @@ public:
 	LowData();
 
 	[[nodiscard]] rpl::producer<bool> value() const {
-		return _enabled.value();
+		return _switch.value();
+	}
+	[[nodiscard]] bool current() const {
+		return _switch.current();
 	}
 	bool set(bool enabled);
 
@@ -57,10 +60,11 @@ private:
 	void rearm();
 	void apply(bool enabled);
 
-	rpl::variable<bool> _enabled = false;
+	rpl::variable<bool> _switch = false;
 	SettingsFileInput _input;
 	QFileSystemWatcher _watcher;
 	base::Timer _reload;
+	rpl::lifetime _lifetime;
 
 };
 
@@ -78,6 +82,13 @@ LowData::LowData()
 		&_watcher,
 		queue);
 	reload();
+
+	rpl::combine(
+		_switch.value(),
+		TunnelStatusValue()
+	) | rpl::on_next([=](bool enabled, TunnelStatus tunnel) {
+		apply(enabled || tunnel.use == TunnelUse::On);
+	}, _lifetime);
 }
 
 void LowData::rearm() {
@@ -97,14 +108,14 @@ void LowData::rearm() {
 
 void LowData::reload() {
 	rearm();
+	SetTunnel(ReadLowDataProxy());
 	auto input = ReadSettingsFileInput(FilePath());
 	if (input == _input) {
-		SetTunnel(LowDataMode() ? ReadLowDataProxy() : LowDataProxy());
 		return;
 	}
 	_input = std::move(input);
 	if (_input.state == SettingsFileState::Missing) {
-		apply(false);
+		_switch = false;
 		return;
 	} else if (_input.state == SettingsFileState::ReadError) {
 		LOG(("Purple Low Data: Error: low_data.toml could not be read."));
@@ -115,7 +126,7 @@ void LowData::reload() {
 		LOG(("Purple Low Data: low_data.toml %1.").arg(file.warning));
 	}
 	if (file.enabled) {
-		apply(*file.enabled);
+		_switch = *file.enabled;
 	}
 }
 
@@ -129,19 +140,18 @@ bool LowData::set(bool enabled) {
 		return false;
 	}
 	reload();
-	return (_enabled.current() == enabled);
+	return (_switch.current() == enabled);
 }
 
 void LowData::apply(bool enabled) {
-	SetTunnel(enabled ? ReadLowDataProxy() : LowDataProxy());
-	if (_enabled.current() == enabled) {
+	if (LowDataMode() == enabled) {
 		return;
 	}
 	details::LowDataFlag = enabled;
 	Ui::Text::SetPlainCustomEmoji(enabled);
 	LOG(("Purple Low Data: %1.").arg(enabled ? "on" : "off"));
+	LowDataChanges().fire_copy(enabled);
 	if (!enabled) {
-		LowDataTurnedOff().fire({});
 		for (const auto &entry : Core::App().domain().accounts()) {
 			const auto account = entry.account.get();
 			if (const auto session = account->maybeSession()) {
@@ -151,7 +161,6 @@ void LowData::apply(bool enabled) {
 			}
 		}
 	}
-	_enabled = enabled;
 }
 
 // Never destroyed: nothing may be torn down after Qt is gone.
@@ -162,7 +171,7 @@ void LowData::apply(bool enabled) {
 
 void FollowToggle(not_null<Ui::SettingsButton*> button) {
 	button->toggledChanges() | rpl::filter([](bool value) {
-		return (value != LowDataMode());
+		return (value != Instance().current());
 	}) | rpl::on_next([](bool value) {
 		SetLowDataMode(value);
 	}, button->lifetime());
@@ -174,7 +183,7 @@ void StartLowDataMode() {
 	[[maybe_unused]] const auto &instance = Instance();
 }
 
-rpl::producer<bool> LowDataModeValue() {
+rpl::producer<bool> LowDataSwitchValue() {
 	return Instance().value();
 }
 
@@ -187,7 +196,7 @@ void BuildLowDataSetting(::Settings::Builder::SectionBuilder &builder) {
 		.id = u"advanced/purple_low_data"_q,
 		.title = rpl::single(u"Low data mode"_q),
 		.icon = { &st::menuIconDownload },
-		.toggled = LowDataModeValue(),
+		.toggled = LowDataSwitchValue(),
 		.keywords = {
 			u"low data"_q,
 			u"slow"_q,
@@ -204,7 +213,8 @@ void BuildLowDataSetting(::Settings::Builder::SectionBuilder &builder) {
 		u"Text only, for a very slow connection. Photos, files and voice "
 		"messages load when you open them. Avatars, stickers, reactions, "
 		"stories and link previews do not load. Muted and archived chats "
-		"update when you open them. This device only."_q));
+		"update when you open them. It also turns on by itself while the DNS "
+		"tunnel is in use. This device only."_q));
 }
 
 void AddLowDataMenuRow(not_null<Ui::VerticalLayout*> menu) {
@@ -215,9 +225,9 @@ void AddLowDataMenuRow(not_null<Ui::VerticalLayout*> menu) {
 			rpl::single(u"Low data mode"_q),
 			st::mainMenuButton,
 			{ &st::menuIconDownload })));
-	row->entity()->toggleOn(LowDataModeValue());
+	row->entity()->toggleOn(LowDataSwitchValue());
 	FollowToggle(row->entity());
-	row->toggleOn(LowDataModeValue());
+	row->toggleOn(LowDataSwitchValue());
 	row->finishAnimating();
 }
 

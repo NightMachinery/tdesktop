@@ -87,15 +87,13 @@ QString ProxyFilePath() {
 	return ConfigDirectory() + u"/proxy.toml"_q;
 }
 
-LowDataProxy ReadLowDataProxy() {
+Data ReadLowDataProxy() {
 	const auto input = ReadSettingsFileInput(ProxyFilePath());
 	if (input.state != SettingsFileState::Readable) {
 		return {};
 	}
 	const auto file = ParseProxyFile(input.bytes).file;
-	return (file && file->lowData)
-		? LowDataProxy{ ToData(*file->lowData), file->lowDataAlways }
-		: LowDataProxy();
+	return (file && file->lowData) ? ToData(*file->lowData) : Data();
 }
 
 void ApplyProxyFile() {

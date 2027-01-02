@@ -15,41 +15,51 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/facade.h"
 #include "mtproto/mtp_instance.h"
 #include "mtproto/proxy_check.h"
-#include "purple/purple_proxy_file.h"
 #include "purple/purple_tunnel_flag.h"
+
+#include <QtCore/QDateTime>
 
 namespace Purple {
 namespace {
 
-// Counted in ticks, so that the computer's sleep does not count.
+constexpr auto kUseSeconds = 30 * 60; // By the clock, also during sleep.
+
+// The rest is counted in ticks, so that sleep does not count.
 constexpr auto kTick = 5 * crl::time(1000);
-constexpr auto kOfflineTicks = 90 / 5;
+constexpr auto kOfflineTicks = 60 / 5;
+constexpr auto kSteadyTicks = 10 * 60 / 5;
 constexpr auto kProbeTicks = 60 / 5;
-constexpr auto kProbeEachTicks = 5 * 60 / 5;
-constexpr auto kProbeEachTicksMax = 30 * 60 / 5;
+constexpr auto kProbeEachTicks = 60 / 5;
+constexpr auto kProbeEachTicksMax = 16 * 60 / 5;
 
 class Tunnel final {
 public:
 	Tunnel();
 
-	void set(const LowDataProxy &tunnel);
+	void set(const MTP::ProxyData &proxy);
 	[[nodiscard]] const MTP::ProxyData &proxy() const {
-		return _tunnel.proxy;
+		return _proxy;
 	}
+	[[nodiscard]] rpl::producer<TunnelStatus> status() const {
+		return _status.value();
+	}
+	void enter();
+	void leave(const QString &reason, TunnelUse now = TunnelUse::None);
 
 private:
 	void tick();
-	void enter(const QString &reason);
-	void leave(const QString &reason);
 	void publish();
 	void probe();
 	void probeNext();
 	void probeStop();
 	void probeDone(const MTP::ProxyData &proxy);
 
-	LowDataProxy _tunnel;
+	MTP::ProxyData _proxy;
+	rpl::variable<TunnelStatus> _status;
 	base::Timer _timer;
+	qint64 _until = 0;
 	int _offlineTicks = 0;
+	int _onlineTicks = 0;
 	int _probeEach = kProbeEachTicks;
 	int _probeIn = 0;
 	int _probeLeft = 0;
@@ -91,59 +101,78 @@ void RestartConnections() {
 Tunnel::Tunnel() : _timer([=] { tick(); }) {
 }
 
-void Tunnel::set(const LowDataProxy &tunnel) {
-	if (_tunnel == tunnel) {
+void Tunnel::set(const MTP::ProxyData &proxy) {
+	if (_proxy == proxy) {
 		return;
 	}
-	_tunnel = tunnel;
-	_offlineTicks = 0;
-	_probeEach = kProbeEachTicks;
 	if (TunnelActive()) {
-		leave(u"the settings changed"_q);
+		leave(u"proxy.toml changed"_q);
 	}
-	LOG(("Purple Tunnel: low_data proxy %1.").arg(!_tunnel.proxy
-		? u"removed or not in use"_q
-		: _tunnel.always
-		? u"ready, always"_q
-		: u"ready, as a fallback"_q));
-	if (!_tunnel.proxy) {
-		_timer.cancel();
-	} else {
+	_proxy = proxy;
+	_offlineTicks = _onlineTicks = 0;
+	_probeEach = kProbeEachTicks;
+	LOG(("Purple Tunnel: %1.").arg(_proxy
+		? u"ready, to offer"_q
+		: u"removed"_q));
+	if (_proxy) {
 		_timer.callEach(kTick);
-		crl::on_main([=] { tick(); });
+	} else {
+		_timer.cancel();
+		_status = TunnelStatus();
 	}
 }
 
 void Tunnel::tick() {
 	const auto account = CurrentAccount();
-	if (!account || !_tunnel.proxy) {
+	if (!account) {
 		return;
 	} else if (TunnelActive()) {
-		publish();
-		if (!_tunnel.always) {
-			probe();
+		const auto left = _until - QDateTime::currentSecsSinceEpoch();
+		if (left <= 0 || left > kUseSeconds) { // The clock may be set back.
+			leave(u"the time is over"_q, TunnelUse::Offered);
+			return;
 		}
-	} else if (_tunnel.always) {
-		enter(u"as proxy.toml asks"_q);
+		_status = TunnelStatus{ TunnelUse::On, int((left + 59) / 60) };
+		publish();
+		probe();
 	} else if (account->mtp().dcstate() == MTP::ConnectedState) {
 		_offlineTicks = 0;
-	} else if (++_offlineTicks > kOfflineTicks) {
-		enter(u"no connection for 90 seconds"_q);
+		if (++_onlineTicks == kSteadyTicks) {
+			_probeEach = kProbeEachTicks;
+		}
+		_status = TunnelStatus();
+	} else {
+		_onlineTicks = 0;
+		if (++_offlineTicks == kOfflineTicks) {
+			LOG(("Purple Tunnel: offered, no connection for a minute."));
+			_status = TunnelStatus{ TunnelUse::Offered };
+		}
 	}
 }
 
-void Tunnel::enter(const QString &reason) {
-	LOG(("Purple Tunnel: on, %1.").arg(reason));
-	_offlineTicks = 0;
+void Tunnel::enter() {
+	if (!_proxy || TunnelActive() || !CurrentAccount()) {
+		return;
+	}
+	LOG(("Purple Tunnel: on for half an hour."));
+	_until = QDateTime::currentSecsSinceEpoch() + kUseSeconds;
 	_probeIn = _probeEach;
+
+	// Low data mode follows the status: before anything connects.
+	_status = TunnelStatus{ TunnelUse::On, kUseSeconds / 60 };
 	publish();
 }
 
-void Tunnel::leave(const QString &reason) {
+void Tunnel::leave(const QString &reason, TunnelUse now) {
+	if (!TunnelActive()) {
+		return;
+	}
 	LOG(("Purple Tunnel: off, %1.").arg(reason));
 	probeStop();
+	_offlineTicks = _onlineTicks = 0;
 	details::TunnelInstance = nullptr;
 	RestartConnections();
+	_status = TunnelStatus{ now };
 }
 
 void Tunnel::publish() {
@@ -221,12 +250,24 @@ void Tunnel::probeDone(const MTP::ProxyData &proxy) {
 
 } // namespace
 
-void SetTunnel(const LowDataProxy &tunnel) {
-	Instance().set(tunnel);
+void SetTunnel(const MTP::ProxyData &proxy) {
+	Instance().set(proxy);
 }
 
 const MTP::ProxyData &TunnelProxy() {
 	return Instance().proxy();
+}
+
+rpl::producer<TunnelStatus> TunnelStatusValue() {
+	return Instance().status();
+}
+
+void UseTunnel() {
+	Instance().enter();
+}
+
+void LeaveTunnel() {
+	Instance().leave(u"stopped by hand"_q);
 }
 
 } // namespace Purple

@@ -205,6 +205,7 @@ private:
 		const Error &error);
 	bool onErrorDefault(const Error &error, const Response &response);
 
+	void holdQueuedRequests();
 	void sendHeldRequests();
 	void unpaused();
 
@@ -344,8 +345,12 @@ Instance::Private::Private(
 	const auto idealThreadPoolSize = QThread::idealThreadCount();
 	_fileSessionThreads.resize(2 * std::max(idealThreadPoolSize / 2, 1));
 
-	Purple::LowDataTurnedOff().events() | rpl::on_next([=] {
-		sendHeldRequests();
+	Purple::LowDataChanges().events() | rpl::on_next([=](bool enabled) {
+		if (enabled) {
+			holdQueuedRequests();
+		} else {
+			sendHeldRequests();
+		}
 	}, _lifetime);
 
 	details::unpaused(
@@ -1114,14 +1119,34 @@ void Instance::Private::sendRequest(
 		}
 	}
 
-	if (Purple::LowDataMode()
-		&& needsLayer
-		&& Purple::LowDataHolds(mtpTypeId(
-			(*request)[SerializedRequest::kMessageBodyPosition]))) {
+	if (Purple::LowDataMode() && Purple::LowDataHolds(request)) {
 		_heldRequests.push_back(requestId);
 		return;
 	}
 	session->sendPrepared(request, msCanWait);
+}
+
+// The mode often starts after a while without a connection, with many of these
+// waiting for one.
+void Instance::Private::holdQueuedRequests() {
+	auto queued = std::vector<std::pair<mtpRequestId, mtpMsgId>>();
+	{
+		QReadLocker locker(&_requestMapLock);
+		for (const auto &[requestId, request] : _requestMap) {
+			if (Purple::LowDataHolds(request)
+				&& !ranges::contains(_heldRequests, requestId)) {
+				queued.emplace_back(
+					requestId,
+					*(mtpMsgId*)(request->constData() + 4));
+			}
+		}
+	}
+	for (const auto &[requestId, msgId] : queued) {
+		if (const auto shiftedDcId = queryRequestByDc(requestId)) {
+			getSession(std::abs(*shiftedDcId))->cancel(requestId, msgId);
+			_heldRequests.push_back(requestId);
+		}
+	}
 }
 
 void Instance::Private::sendHeldRequests() {

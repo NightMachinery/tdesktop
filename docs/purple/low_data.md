@@ -27,7 +27,8 @@ shows it above **Night mode**, so it can be turned off there.
 - **Requests that wait:** sticker sets, reactions, effects, stories, gifts,
   link previews while writing, view counters, translations of the interface,
   offers and similar. They are sent when the mode is turned off. The list is in
-  `purple_low_data_requests.h`. So the sticker panel and the stories of a
+  `purple_low_data_requests.h`; the ones already queued when the mode starts
+  wait as well. So the sticker panel and the stories of a
   profile stay empty meanwhile, and a data export that asks for frequent
   contacts does not finish.
 - **Chat list:** 20 chats at a time, more when scrolling down. The archive
@@ -47,10 +48,10 @@ shows it above **Night mode**, so it can be turned off there.
 Texts already on the screen keep their custom emoji until the chat is drawn
 anew, for example after a restart.
 
-## A proxy for this mode only
+## A DNS tunnel as the last resort
 
-A narrow tunnel (over DNS, for example) can serve as the last resort. Give it
-a SOCKS5 port on this computer and mark it with `low_data` in
+A narrow tunnel (over DNS, for example) can carry texts when nothing else
+connects. Give it a SOCKS5 port on this computer and mark it with `low_data` in
 [`proxy.toml`](proxy_file.md):
 
 ```toml
@@ -60,17 +61,23 @@ host = "127.0.0.1"
 port = 1085
 user = "purple"
 password = "..."
-low_data = "fallback"   # or "always"
+low_data = "ask"
 ```
 
-The app uses it only while low data mode is on. It never enters Telegram's
-proxy list, so automatic switching cannot pick it. Saving the file is enough,
-without a restart.
+It never enters Telegram's proxy list, so automatic switching cannot pick it.
+Saving the file is enough, without a restart.
 
-With `fallback` it takes over after 90 seconds without a connection. Every 5
-minutes (up to 30 when it keeps coming back) the app tries the chosen proxy,
-then the others if automatic switching is on, and returns to the first that
-answers. With `always` it uses nothing else.
+- **The offer:** after a minute without a connection, the connection strip at
+  the bottom left shows **Use DNS tunnel for 30 min**. Nothing touches the
+  tunnel before that click, not even to test it, and the app does not remember
+  the click after a restart.
+- **While in use** the strip shows the minutes left and **Stop**. Low data mode
+  is on, whatever its switch says, and afterwards the switch decides again.
+- **The end:** after 30 minutes by the clock, with a new offer if there is still
+  no connection, or earlier, when the usual connection answers. The app tries
+  the chosen proxy every minute, then the others if automatic switching is on.
+  Each time such an answer ends the tunnel, the next tries are half as frequent
+  (every 16 minutes at most), until a connection holds for 10 minutes.
 
 One connection at a time goes through it, to port 443 of an IPv4 address of
 Telegram. It carries the main connection of the active account: texts, chats
@@ -92,8 +99,8 @@ What the other side should do:
 `Instance::Private::sendRequest` of `mtp_instance.cpp`. Upstream files use
 `Purple::LowDataOr(low, usual)` at each limit.
 
-`purple_tunnel.{h,cpp}` decides when that proxy is in use and by which session,
-and `purple_tunnel_flag.h` tells the network threads. The code calls it the
-tunnel.
+`purple_tunnel.{h,cpp}` decides when the tunnel is offered and in use and by
+which session, and `purple_tunnel_flag.h` tells the network threads. The offer
+is in `window/window_connecting_widget.cpp`.
 
 To measure: run the app behind a SOCKS5 proxy that counts and limits bytes.

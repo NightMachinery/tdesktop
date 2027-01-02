@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/timer.h"
 #include "base/unique_qptr.h"
+#include "purple/purple_tunnel.h"
 #include "ui/effects/animations.h"
 
 namespace Ui {
@@ -50,13 +51,15 @@ private:
 		bool underCursor = false;
 		bool updateReady = false;
 		int waitTillRetry = 0;
+		Purple::TunnelStatus tunnel;
 
 		bool operator==(const State &other) const;
 
 	};
 	struct Layout {
 		bool visible = false;
-		bool hasRetry = false;
+		QString link;
+		Purple::TunnelUse tunnel = Purple::TunnelUse::None;
 		bool proxyEnabled = false;
 		bool progressShown = false;
 		int contentWidth = 0;
@@ -85,6 +88,7 @@ private:
 	bool _forceHidden = false;
 	base::Timer _refreshTimer;
 	State _state;
+	Purple::TunnelStatus _tunnel;
 	Layout _currentLayout;
 	crl::time _connectingStartedAt = 0;
 	Ui::Animations::Simple _contentWidth;

@@ -150,8 +150,8 @@ private:
 		result.password = password.value_or(QString());
 	}
 	if (restricted) {
-		if (lowData != "fallback" && lowData != "always") {
-			return skip("low_data should be \"fallback\" or \"always\"");
+		if (lowData != "ask") {
+			return skip("low_data should be \"ask\"");
 		} else if (result.type != Type::Socks5) {
 			return skip("a low_data proxy should be socks5");
 		}
@@ -231,7 +231,6 @@ ProxyFileParsed ParseProxyFile(const QByteArray &bytes) {
 								"is enough").arg(Line(item)));
 						} else {
 							file.lowData = *entry;
-							file.lowDataAlways = (*lowData == "always");
 						}
 					} else if (std::ranges::find(file.proxies, *entry)
 						== file.proxies.end()) {
