@@ -83,7 +83,8 @@ private:
 [[nodiscard]] QString ControlGroupName(int index);
 [[nodiscard]] QJsonArray ControlCommandNames(
 	bool sendEnabled = false,
-	bool postsEnabled = false);
+	bool postsEnabled = false,
+	bool readEnabled = false);
 [[nodiscard]] bool ControlAllowedWhileLocked(
 	const ControlPolicy &policy,
 	ControlLockUnit unit);

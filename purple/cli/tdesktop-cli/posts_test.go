@@ -220,6 +220,32 @@ func TestPostsEditAndErrors(t *testing.T) {
 	}
 }
 
+func TestPostsPhotos(t *testing.T) {
+	dir := t.TempDir()
+	from := filepath.Join(dir, "from.jpg")
+	if err := os.WriteFile(from, []byte("jpeg"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	server := newPostsServer(t,
+		fmt.Sprintf(`{"ok":true,"result":{"path":%q}}`, from),
+		`{"ok":false,"error":{"code":"no-photo","message":"This post has no photo."}}`)
+	code, out, diagnostic := runPostsTest(t, server, dir, "photos", "--output", filepath.Join(dir, "out"), "@news", "7", "8")
+	to := filepath.Join(dir, "out", "news-7.jpg")
+	if body, err := os.ReadFile(to); err != nil || string(body) != "jpeg" || out != to+"\n" {
+		t.Fatalf("out=%q err=%v", out, err)
+	}
+	if code == 0 || !strings.Contains(diagnostic, "Post 8: no-photo") {
+		t.Fatalf("code=%d diagnostic=%q", code, diagnostic)
+	}
+	if _, err := os.Stat(from); !os.IsNotExist(err) {
+		t.Fatal("the temporary file stays")
+	}
+	// A photo already there is not asked for again: the server has no reply left.
+	if code, out, _ = runPostsTest(t, server, dir, "photos", "--output", filepath.Join(dir, "out"), "@news", "7"); code != 0 || out != to+"\n" {
+		t.Fatalf("again: code=%d out=%q", code, out)
+	}
+}
+
 func TestPostsChats(t *testing.T) {
 	server := newPostsServer(t, `{"ok":true,"result":{"chats":[{"id":-1000000000123,"title":"Todo"}]}}`)
 	if code, out, diagnostics := runPostsTest(t, server, t.TempDir(), "chats"); code != 0 || out != "{\"id\":-1000000000123,\"title\":\"Todo\"}\n" {

@@ -37,6 +37,7 @@ struct ControlPostTarget {
 	QString key;
 	bool change = false;
 	bool approved = false; // In the current lock state.
+	bool publicChannel = false; // Anyone can read it on Telegram.
 };
 
 struct ControlResult {

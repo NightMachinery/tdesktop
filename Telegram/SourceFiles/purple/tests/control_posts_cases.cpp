@@ -35,7 +35,24 @@ void CheckPolicy() {
 	Check(AuthorizeControlCommand(u"posts.delete"_q, policy).code == u"capability-off"_q, "group gate without a target");
 	Check(!ControlCommandNames(true).contains(read) && ControlCommandNames(false, true).contains(read),
 		"hello advertises posts only when enabled");
-	policy.groups[kControlPostsGroup] = true;
+	const auto open = ControlPostTarget{ .key = u"9/9"_q, .publicChannel = true };
+	auto openChange = open;
+	openChange.change = true;
+	for (const auto group : { false, true }) {
+		for (const auto locked : { false, true }) {
+			policy.groups[kControlPostsGroup] = group;
+			policy.locked = locked;
+			Check(AuthorizeControlPosts(read, policy, open).code.isEmpty(), "anyone may read a public channel");
+			Check(!AuthorizeControlPosts(u"posts.delete"_q, policy, openChange).code.isEmpty(), "but not change it");
+			policy.enabled = false;
+			Check(AuthorizeControlPosts(read, policy, open).code == u"automation-disabled"_q, "only with automation on");
+			policy.enabled = true;
+		}
+	}
+	policy.locked = false;
+	const auto names = ControlCommandNames(false, false, true);
+	Check(names.contains(read) && names.contains(u"posts.photo"_q)
+		&& !names.contains(u"posts.chats"_q) && !names.contains(u"posts.delete"_q), "hello names the reading commands");
 	Check(AuthorizeControlPosts(read, policy, { .key = u"3/2"_q }).code == u"not-allowed"_q,
 		"the same chat in another account is not allowed");
 	for (const auto list : { ControlPostList::Ask, ControlPostList::Unlocked, ControlPostList::Locked }) {

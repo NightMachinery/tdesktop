@@ -9,6 +9,7 @@
 #include "data/data_document.h"
 #include "data/data_media_types.h"
 #include "data/data_photo.h"
+#include "data/data_photo_media.h"
 #include "data/data_poll.h"
 #include "data/data_session.h"
 #include "data/data_todo_list.h"
@@ -23,7 +24,9 @@
 #include "purple/purple_transcripts.h"
 #include "ui/text/text_html_tags.h"
 #include <QtCore/QCoreApplication>
+#include <QtCore/QDir>
 #include <QtCore/QPointer>
+#include <QtCore/QTemporaryFile>
 #include <QtCore/QTimer>
 
 namespace Purple {
@@ -64,6 +67,10 @@ int ActivePosts = 0;
 		if (const auto name = document->filename(); !name.isEmpty()) {
 			result.insert(u"name"_q, name);
 		}
+		result.insert(u"size"_q, qint64(document->size));
+		if (document->hasDuration()) {
+			result.insert(u"seconds"_q, qint64(document->duration() / 1000));
+		}
 	} else if (media->photo()) {
 		result.insert(u"type"_q, u"photo"_q);
 	} else if (const auto todo = media->todolist()) {
@@ -91,12 +98,39 @@ int ActivePosts = 0;
 	return result;
 }
 
+// A channel with a public name, which anyone can read on Telegram. Groups are
+// left out: people write there.
+[[nodiscard]] bool IsPublicChannel(not_null<PeerData*> peer) {
+	const auto channel = peer->asChannel();
+	return channel && channel->isBroadcast() && channel->hasUsername();
+}
+
+[[nodiscard]] QJsonArray DescribeButtons(not_null<HistoryItem*> item) {
+	auto result = QJsonArray();
+	if (const auto markup = item->Get<HistoryMessageReplyMarkup>()) {
+		for (const auto &row : markup->data.rows) {
+			for (const auto &button : row) {
+				if (button.type == HistoryMessageMarkupButton::Type::Url) {
+					result.append(QJsonObject{
+						{ u"text"_q, button.text },
+						{ u"url"_q, QString::fromUtf8(button.data) },
+					});
+				}
+			}
+		}
+	}
+	return result;
+}
+
 [[nodiscard]] bool HasOwnMedia(not_null<HistoryItem*> item) {
 	const auto media = item->media();
 	return media && !media->webpage();
 }
 
-[[nodiscard]] QJsonObject DescribePost(not_null<HistoryItem*> item) {
+// Of a chat on no list only what Telegram shows to everyone.
+[[nodiscard]] QJsonObject DescribePost(
+		not_null<HistoryItem*> item,
+		bool listed) {
 	auto result = QJsonObject{
 		{ u"id"_q, qint64(item->id.bare) },
 		{ u"date"_q, qint64(item->date()) },
@@ -123,7 +157,9 @@ int ActivePosts = 0;
 				prefix.size(),
 				html.size() - prefix.size() - suffix.size());
 		}
-		result.insert(u"html"_q, html);
+		if (!html.isEmpty()) {
+			result.insert(u"html"_q, html);
+		}
 	}
 	if (const auto edited = item->Get<HistoryMessageEdited>()) {
 		result.insert(u"edited"_q, qint64(edited->date));
@@ -144,6 +180,14 @@ int ActivePosts = 0;
 	}
 	if (HasOwnMedia(item)) {
 		result.insert(u"media"_q, DescribeMedia(item->media()));
+	} else if (const auto media = item->media()) {
+		result.insert(u"preview"_q, media->webpage()->url);
+	}
+	if (const auto buttons = DescribeButtons(item); !buttons.isEmpty()) {
+		result.insert(u"buttons"_q, buttons);
+	}
+	if (!listed) {
+		return result;
 	}
 	if (const auto saved = SavedTranscriptText(item); !saved.isEmpty()) {
 		result.insert(u"transcript"_q, saved);
@@ -195,6 +239,8 @@ private:
 	void load();
 	void loaded(const MTPmessages_Messages &result);
 	void replyWith(const std::vector<not_null<HistoryItem*>> &items);
+	void photo(not_null<HistoryItem*> item);
+	void savePhoto();
 	void edit(not_null<HistoryItem*> item);
 	void remove(const std::vector<not_null<HistoryItem*>> &items);
 	void finish(ControlResult result);
@@ -216,6 +262,7 @@ private:
 	rpl::lifetime _lifetime;
 	int _oldest = 0;
 	QJsonArray _missing;
+	std::shared_ptr<Data::PhotoMedia> _photo;
 	bool _asking = false;
 	bool _finished = false;
 
@@ -294,6 +341,7 @@ ControlResult PostsOperation::authorization() const {
 			key,
 			changing(),
 			policy.locked) != 0),
+		.publicChannel = IsPublicChannel(current),
 	});
 	if ((error.code.isEmpty() || error.code == u"approval-needed"_q)
 		&& _generation != policy.generation) {
@@ -431,10 +479,13 @@ void PostsOperation::loaded(const MTPmessages_Messages &result) {
 			_missing.append(id);
 		}
 	}
-	if (!changing()) {
+	const auto photos = (_command == u"posts.photo"_q);
+	if (!changing() && !photos) {
 		replyWith(items);
 	} else if (items.empty()) {
 		finish(ControlError(u"not-found"_q, u"None of these posts exist in this chat."_q));
+	} else if (photos) {
+		photo(items.front());
 	} else if (_command == u"posts.edit"_q) {
 		edit(items.front());
 	} else {
@@ -443,9 +494,12 @@ void PostsOperation::loaded(const MTPmessages_Messages &result) {
 }
 
 void PostsOperation::replyWith(const std::vector<not_null<HistoryItem*>> &items) {
+	const auto policy = _policy();
+	const auto listed = policy.groups[kControlPostsGroup]
+		&& policy.postChats.contains(ControlSendExceptionKey(peer()));
 	auto posts = QJsonArray();
 	for (const auto &item : items) {
-		posts.append(DescribePost(item));
+		posts.append(DescribePost(item, listed));
 	}
 	const auto count = FitControlPosts(posts, kControlPostsBytes);
 	auto rest = QJsonArray();
@@ -463,6 +517,42 @@ void PostsOperation::replyWith(const std::vector<not_null<HistoryItem*>> &items)
 			: posts.last().toObject().value(u"id"_q));
 	}
 	finish({ value });
+}
+
+void PostsOperation::photo(not_null<HistoryItem*> item) {
+	const auto photo = HasOwnMedia(item) ? item->media()->photo() : nullptr;
+	if (!photo || photo->extendedMediaPreview()) {
+		finish(ControlError(u"no-photo"_q, u"This post has no photo."_q));
+		return;
+	}
+	_photo = photo->createMediaView();
+	_photo->wanted(Data::PhotoSize::Large, item->fullId());
+	_session->downloaderTaskFinished() | rpl::on_next([=] {
+		savePhoto();
+	}, _lifetime);
+	savePhoto();
+}
+
+void PostsOperation::savePhoto() {
+	if (_finished) {
+		return;
+	} else if (!_photo->loaded()) {
+		if (_photo->owner()->failed(Data::PhotoSize::Large)) {
+			finish(ControlError(u"telegram-error"_q, u"The photo could not be downloaded."_q));
+		}
+		return;
+	} else if (!authorized()) {
+		return;
+	}
+	// Only this user can read the folder. The caller moves the file away.
+	auto file = QTemporaryFile(QDir::tempPath() + u"/purple-post-XXXXXX.jpg"_q);
+	file.setAutoRemove(false);
+	if (!file.open() || !_photo->saveToFile(file.fileName())) {
+		file.remove();
+		finish(ControlError(u"not-saved"_q, u"The photo could not be written to a temporary file."_q));
+		return;
+	}
+	finish({ QJsonObject{ { u"path"_q, file.fileName() } } });
 }
 
 void PostsOperation::edit(not_null<HistoryItem*> item) {

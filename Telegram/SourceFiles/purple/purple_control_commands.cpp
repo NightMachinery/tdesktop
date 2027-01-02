@@ -13,8 +13,15 @@ const auto Commands = std::array{
 	u"window.open-music"_q, u"emoji.render"_q,
 	u"media.toggle"_q, u"media.play"_q, u"media.pause"_q, u"media.now"_q, u"lock"_q, u"subscribe"_q, u"unsubscribe"_q,
 	u"media.music-link"_q, u"media.play-music-link"_q, u"message.send"_q,
-	u"posts.chats"_q, u"posts.list"_q, u"posts.get"_q, u"posts.edit"_q, u"posts.delete"_q,
+	u"posts.chats"_q, u"posts.list"_q, u"posts.get"_q, u"posts.photo"_q, u"posts.edit"_q, u"posts.delete"_q,
 };
+
+// Works on a public channel without any setting but Local automation.
+[[nodiscard]] bool ReadsPosts(const QString &command) {
+	return command == u"posts.list"_q
+		|| command == u"posts.get"_q
+		|| command == u"posts.photo"_q;
+}
 
 }
 
@@ -51,11 +58,16 @@ QString ControlGroupName(int index) {
 	return (index >= 0 && index < groups.size()) ? groups[index] : QString();
 }
 
-QJsonArray ControlCommandNames(bool sendEnabled, bool postsEnabled) {
+QJsonArray ControlCommandNames(
+		bool sendEnabled,
+		bool postsEnabled,
+		bool readEnabled) {
 	auto result = QJsonArray();
 	for (const auto &name : Commands) {
 		if ((name != u"message.send"_q || sendEnabled)
-			&& (!name.startsWith(u"posts."_q) || postsEnabled)) {
+			&& (!name.startsWith(u"posts."_q)
+				|| postsEnabled
+				|| (readEnabled && ReadsPosts(name)))) {
 			result.append(name);
 		}
 	}
@@ -96,7 +108,9 @@ ControlResult AuthorizeControlCommand(const QString &command, const ControlPolic
 			}
 		}
 	}
-	if (command.startsWith(u"posts."_q) && !policy.groups[kControlPostsGroup]) {
+	if (command.startsWith(u"posts."_q)
+		&& !policy.groups[kControlPostsGroup]
+		&& !ReadsPosts(command)) { // See AuthorizeControlPosts.
 		return ControlError(u"capability-off"_q, u"Enable Read and change posts in Purple Settings."_q);
 	}
 	if (command.startsWith(u"window."_q)) {
@@ -143,6 +157,10 @@ ControlResult AuthorizeControlPosts(
 	auto error = AuthorizeControlCommand(command, policy);
 	if (!error.code.isEmpty()) {
 		return error;
+	} else if (target.publicChannel && !target.change) {
+		return {};
+	} else if (!policy.groups[kControlPostsGroup]) {
+		return ControlError(u"capability-off"_q, u"This is not a public channel. Enable Read and change posts in Purple Settings."_q);
 	}
 	const auto i = policy.postChats.find(target.key);
 	if (i == policy.postChats.end()) {
@@ -185,7 +203,8 @@ void DispatchControlRequest(
 			{ u"automation"_q, policy.enabled }, { u"groups"_q, groups },
 			{ u"commands"_q, ControlCommandNames(
 				policy.enabled && policy.groups[kControlSendGroup],
-				policy.enabled && policy.groups[kControlPostsGroup]) },
+				policy.enabled && policy.groups[kControlPostsGroup],
+				policy.enabled) },
 		} });
 		return;
 	}

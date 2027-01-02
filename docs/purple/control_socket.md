@@ -12,7 +12,9 @@ This version supports `hello`, `ping`, `window.list`, `window.activate`,
 primary-first order. Lock refusal is configurable per capability as described
 below. Window, media.control, media.info, lock and emoji start enabled. The
 send and posts capabilities start disabled. `hello` advertises the commands,
-build and enabled groups, including the commands of those two when enabled. All commands except `hello`,
+build and enabled groups, including the commands of those two when enabled.
+`posts.list`, `posts.get` and `posts.photo` need no capability for public
+channels ([agent_posts.md](agent_posts.md)), so `hello` lists them whenever automation is on. All commands except `hello`,
 including `ping`, require the master switch.
 
 ## Allow while locked

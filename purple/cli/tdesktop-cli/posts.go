@@ -19,6 +19,7 @@ import (
 const postsUsage = `       tdesktop-cli posts chats [--account N]
        tdesktop-cli posts list [--account N] [--limit N] [--before ID] [--search TEXT] [--all] [--] <chat>
        tdesktop-cli posts get [--account N] [--] <chat> <id>...
+       tdesktop-cli posts photos [--account N] [--output DIR] [--] <chat> <id>...
        tdesktop-cli posts edit [--account N] [--parse-mode md|html|none] [--] <chat> <id> <text>|-
        tdesktop-cli posts delete [--account N] [--with-media] [--] <chat> <id>...`
 const postsPage = 100
@@ -31,6 +32,7 @@ type postsReply struct {
 	NextBefore int32             `json:"next_before"`
 	Deleted    []int32           `json:"deleted"`
 	Changed    *bool             `json:"changed"`
+	Path       string            `json:"path"`
 }
 
 func parsePostsOptions(o options, args []string, input io.Reader) (options, error) {
@@ -56,6 +58,8 @@ func parsePostsOptions(o options, args []string, input io.Reader) (options, erro
 		flags.BoolVar(&o.allPosts, "all", false, "")
 	case "edit":
 		flags.StringVar(&parseMode, "parse-mode", "md", "")
+	case "photos":
+		flags.StringVar(&o.photoDir, "output", ".", "")
 	case "delete":
 		flags.BoolVar(&withMedia, "with-media", false, "")
 	default:
@@ -141,6 +145,10 @@ func parsePostsOptions(o options, args []string, input io.Reader) (options, erro
 		rest = rest[:1]
 	case "delete":
 		o.args["with_media"] = withMedia
+	case "photos":
+		if o.asJSON {
+			return o, errors.New("posts photos prints file paths; leave out --json")
+		}
 	}
 	ids, err := parsePostIDs(rest)
 	if err != nil {
@@ -290,6 +298,75 @@ func floodWait(err error) time.Duration {
 	return time.Duration(seconds+1) * time.Second
 }
 
+// Purple leaves each photo in the user's temporary folder; this moves it out.
+func takePhoto(from, to string) error {
+	defer os.Remove(from)
+	in, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err = io.Copy(out, in); err == nil {
+		err = out.Close()
+	} else {
+		out.Close()
+	}
+	if err != nil {
+		os.Remove(to)
+	}
+	return err
+}
+
+func (c *postsClient) photos(out io.Writer) (int, error) {
+	dir, err := filepath.Abs(c.base.photoDir)
+	if err != nil {
+		return 1, err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return 1, err
+	}
+	name := strings.TrimLeft(c.base.args["chat"].(string), "@-")
+	result := 0
+	for _, id := range c.base.args["ids"].([]int32) {
+		to := filepath.Join(dir, fmt.Sprintf("%s-%d.jpg", filepath.Base(name), id))
+		if _, err := os.Stat(to); err == nil {
+			fmt.Fprintln(out, to)
+			continue
+		}
+		args := map[string]any{"chat": c.base.args["chat"], "ids": []int32{id}}
+		_, value, code, err := c.call("posts.photo", args)
+		if err != nil {
+			if wait := floodWait(err); wait >= 0 {
+				select {
+				case <-time.After(wait):
+				case <-c.ctx.Done():
+					return 1, c.ctx.Err()
+				}
+				_, value, code, err = c.call("posts.photo", args)
+			}
+		}
+		if err == nil && !filepath.IsAbs(value.Path) {
+			code, err = 1, errors.New("invalid photo result")
+		}
+		if err == nil {
+			code, err = 1, takePhoto(value.Path, to)
+		}
+		if err != nil && strings.HasPrefix(err.Error(), "no-photo") {
+			fmt.Fprintf(c.diagnostic, "Post %d: %v\n", id, err)
+			result = code
+		} else if err != nil {
+			return code, err
+		} else {
+			fmt.Fprintln(out, to)
+		}
+	}
+	return result, nil
+}
+
 func (c *postsClient) listAll(out io.Writer) (int, error) {
 	args := map[string]any{}
 	for _, key := range []string{"chat", "limit", "before", "search"} {
@@ -338,6 +415,13 @@ func runPosts(ctx context.Context, path string, o options, getenv func(string) s
 			return fail(code, err)
 		}
 		return 0
+	}
+	if o.command == "posts.photos" {
+		code, err := client.photos(out)
+		if err != nil {
+			return fail(code, err)
+		}
+		return code
 	}
 	if o.command == "posts.edit" || o.command == "posts.delete" {
 		file := postsBackupFile(getenv, home)

@@ -87,6 +87,15 @@ per line, or `--json` for the full response.
 
 ## Read and change posts
 
+Any public channel can be read once **Local automation** is on:
+
+```sh
+tdesktop-cli posts list @durov
+tdesktop-cli posts photos --output ~/Downloads @durov 585
+```
+
+For your own chats:
+
 Turn on **Read and change posts** in **Settings → Purple → Local automation**
 and add chats under **Chats agents can use**.
 

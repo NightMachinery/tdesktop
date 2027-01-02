@@ -135,7 +135,8 @@ std::optional<ControlPostsArgs> ParseControlPosts(const ControlRequest &request)
 	const auto edit = (command == u"posts.edit"_q);
 	const auto remove = (command == u"posts.delete"_q);
 	const auto chats = (command == u"posts.chats"_q);
-	const auto byId = edit || remove || (command == u"posts.get"_q);
+	const auto photo = (command == u"posts.photo"_q);
+	const auto byId = edit || remove || photo || (command == u"posts.get"_q);
 	auto result = ControlPostsArgs();
 	const auto &arguments = request.arguments;
 	for (auto i = arguments.constBegin(); i != arguments.constEnd(); ++i) {
@@ -187,6 +188,7 @@ std::optional<ControlPostsArgs> ParseControlPosts(const ControlRequest &request)
 	}
 	const auto complete = (chats || arguments.contains(u"chat"_q))
 		&& (!byId || !result.ids.empty())
+		&& (!photo || result.ids.size() == 1)
 		&& (!edit || (result.ids.size() == 1 && !result.text.isEmpty()));
 	return (complete && ControlSendTimeout(request))
 		? std::make_optional(std::move(result))

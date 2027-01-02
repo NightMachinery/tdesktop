@@ -266,7 +266,11 @@ void BuildControlSettings(::Settings::Builder::SectionBuilder &builder) {
 			addLocked(unit, tr::lng_purple_control_locked());
 		}
 	}
-	builder.addDividerText(tr::lng_purple_control_groups_about());
+	builder.addDividerText(tr::lng_purple_control_groups_about(
+	) | rpl::map([](const QString &text) {
+		return text + u" Posts of public channels can be read, and nothing "
+			"else, whenever Local automation is on."_q;
+	}));
 }
 
 }

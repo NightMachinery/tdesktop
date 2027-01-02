@@ -4,6 +4,11 @@
 delete posts in the chats you choose. It works through the running Purple app,
 so it needs no separate Telegram login.
 
+**Public channels need no setup** beyond **Local automation**: a program may
+read any channel with a public name, also while Purple is locked, and save its
+pictures. It cannot change anything there, and groups, private channels and
+people stay closed. Everything below is for your own chats.
+
 ## Turn it on
 
 In **Settings → Purple → Local automation**:
@@ -25,7 +30,8 @@ A new chat starts as read-only while Purple is unlocked. The three lists are:
 - **While Purple is unlocked:** no prompt; refused while locked.
 - **Also while Purple is locked:** no prompt, always available.
 
-A chat on no list is refused. **Approvals last** sets the length (1 hour to 7
+A chat on no list is refused, unless it is a public channel that a program only
+reads. **Approvals last** sets the length (1 hour to 7
 days). A shorter length also shortens approvals already given. Saving a chat's
 settings, or removing it, ends its approval. Approvals survive a restart.
 
@@ -53,6 +59,7 @@ tdesktop-cli posts list --all -- -1001234567890 > todo.jsonl
 tdesktop-cli posts list --before 500 --limit 20 @todo
 tdesktop-cli posts list --search milk @todo
 tdesktop-cli posts get @todo 42 43
+tdesktop-cli posts photos --output ~/Downloads @durov 585
 tdesktop-cli posts edit @todo 42 'Buy milk **today**'
 tdesktop-cli posts edit --parse-mode html @todo 42 - < new.html
 tdesktop-cli posts delete @todo 42 43
@@ -64,9 +71,13 @@ a negative ID. Posts print newest first, one JSON object per line. `--json`
 prints the raw reply instead. `--account N` picks a signed-in account.
 `--timeout` (default 10 minutes) covers waiting for your approval.
 
-Each post has `id`, `date`, `text`, `can_edit` and `can_delete`. When they apply
-it also has `html` (the text with its formatting), `edited`, `forwarded_from`,
-`album`, `pinned`, `media`, `transcript` (a [saved voice
+`posts photos` saves each post's photo as `NAME-ID.jpg`, prints the paths and
+skips files that exist.
+
+Each post has `id`, `date` and `text`, and in your listed chats `can_edit` and
+`can_delete`. When they apply it also has `html` (the text with its formatting),
+`preview` (the previewed link), `buttons` (their texts and links), `edited`,
+`forwarded_from`, `album`, `pinned`, `media` and, in listed chats, `transcript` (a [saved voice
 transcript](voice_transcripts.md)), `rich` and `service`. A Telegram checklist
 arrives in `media` with its items and which are done. Reading does not mark
 anything as read and does not download files.
@@ -115,9 +126,12 @@ posts contain other people's words.
 ## Implementation
 
 - `purple_control_commands.cpp`: `AuthorizeControlPosts` is the only access rule.
+  `IsPublicChannel` in `purple_control_posts_app.cpp` decides what is public: a
+  broadcast channel with a username.
 - `purple_control_posts.cpp`: stored lists and approvals, arguments, page size.
 - `purple_control_posts_app.cpp`: Telegram requests. Access is checked before
-  each request and again when it returns.
+  each request and again when it returns. `posts.photo` leaves the file in the
+  user's temporary folder and the CLI moves it out.
 - `purple_control_posts_ui.cpp`: the prompt queue and the settings boxes.
 - `purple/cli/tdesktop-cli/posts.go`: the CLI and its backup.
 
@@ -126,4 +140,4 @@ Settings are the local keys `automation.posts`, `automation.posts.chats`,
 to them except a new approval cancels requests in progress. The `test_control`
 gate runs `control_posts_cases.cpp` and the Go tests.
 
-@Opus5.6 [2026-12-24]
+@Opus5.6 [2027-01-02]

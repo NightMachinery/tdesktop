@@ -32,6 +32,7 @@ type options struct {
 	args        map[string]any
 	sendTimeout time.Duration
 	printIDs    bool
+	photoDir    string
 	allPosts    bool
 }
 
