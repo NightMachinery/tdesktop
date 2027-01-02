@@ -119,7 +119,10 @@ void PolicyCases() {
 	Check(call(u"window.open-music"_q).value.value(u"opened"_q).toBool()
 		&& musicOpenCount == 1, "open Music dispatches once");
 	const auto advertised = call(u"hello"_q).value.value(u"commands"_q).toArray();
-	Check(advertised.size() == 16 && advertised.contains(u"window.open-music"_q)
+	Check(advertised.size() == 19 && advertised.contains(u"window.open-music"_q)
+		&& advertised.contains(u"posts.list"_q)
+		&& advertised.contains(u"posts.get"_q)
+		&& advertised.contains(u"posts.photo"_q)
 		&& advertised.contains(u"media.music-link"_q)
 		&& advertised.contains(u"media.play-music-link"_q),
 		"hello advertises implemented commands including music links");
