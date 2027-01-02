@@ -119,6 +119,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_controller.h"
 #include "window/window_lock_widgets.h"
 #include "window/window_session_controller.h"
+#include "purple/purple_low_data_flag.h"
 
 namespace {
 
@@ -1002,7 +1003,9 @@ void ApiWrap::requestMoreDialogs(Data::Folder *folder) {
 	}
 
 	const auto firstLoad = !state->offsetDate;
-	const auto loadCount = firstLoad ? kDialogsFirstLoad : kDialogsPerPage;
+	const auto loadCount = (firstLoad || Purple::LowDataMode())
+		? kDialogsFirstLoad
+		: kDialogsPerPage;
 	const auto flags = MTPmessages_GetDialogs::Flag::f_exclude_pinned
 		| MTPmessages_GetDialogs::Flag::f_folder_id;
 	const auto hash = uint64(0);
@@ -1082,6 +1085,9 @@ void ApiWrap::refreshDialogsLoadBlocked() {
 }
 
 void ApiWrap::requestMoreDialogsIfNeeded() {
+	if (Purple::LowDataMode()) {
+		return; // The list asks for more as it is scrolled.
+	}
 	const auto dialogsReady = !_dialogsLoadState
 		|| _dialogsLoadState->listReceived;
 	if (_session->data().chatsFilters().loadNextExceptions(dialogsReady)) {

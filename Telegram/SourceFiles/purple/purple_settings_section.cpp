@@ -29,6 +29,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "purple/purple_emoji_export.h"
 #include "purple/purple_control.h"
 #include "purple/purple_last_seen.h"
+#include "purple/purple_low_data.h"
 #include "purple/purple_keys.h"
 #include "purple/purple_settings_customize.h"
 #include "purple/purple_privacy_screen.h"
@@ -866,7 +867,7 @@ void BuildPurpleSection(SectionBuilder &builder) {
 			}
 		});
 	}
-	builder.addDivider();
+	BuildLowDataSetting(builder);
 	builder.addSkip();
 	for (const auto &page : kPages) {
 		builder.addSectionButton({

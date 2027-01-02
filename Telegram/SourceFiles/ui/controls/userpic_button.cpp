@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/controls/userpic_button.h"
+#include "purple/purple_low_data_flag.h"
 
 #include "api/api_peer_photo.h"
 #include "api/api_peer_photo.h"
@@ -930,7 +931,7 @@ void UserpicButton::updateVideo() {
 	Expects(_role == Role::OpenPhoto);
 
 	const auto id = _peer->userpicPhotoId();
-	if (!id) {
+	if (!id || Purple::LowDataMode()) {
 		clearStreaming();
 		return;
 	}

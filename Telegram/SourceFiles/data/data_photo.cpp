@@ -19,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/streaming/media_streaming_loader_mtproto.h"
 #include "storage/file_download.h"
 #include "storage/storage_account.h"
+#include "purple/purple_low_data_files.h"
 
 namespace {
 
@@ -337,7 +338,14 @@ void PhotoData::load(
 		Data::FileOrigin origin,
 		LoadFromCloudSetting fromCloud,
 		bool autoLoading) {
+	if (Purple::LowDataMode() && size != PhotoSize::Large) {
+		fromCloud = LoadFromLocalOnly;
+	}
 	const auto valid = validSizeIndex(size);
+	if (fromCloud == LoadFromLocalOnly
+		&& Purple::SkipLocalRetry(_images[valid])) {
+		return;
+	}
 	const auto existing = existingSizeIndex(size);
 
 	// Could've changed, if the requested size didn't have a location.
@@ -555,7 +563,7 @@ void PhotoData::loadVideo(Data::PhotoSize size, Data::FileOrigin origin) {
 		&session(),
 		videoFile(size),
 		origin,
-		LoadFromCloudOrLocal,
+		Purple::LoadPreviewSetting(),
 		autoLoading,
 		Data::kAnimationCacheTag,
 		finalCheck,

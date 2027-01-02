@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/mtproto_auth_key.h"
 #include "mtproto/mtproto_response.h"
 #include "purple/hooks/downloads.h"
+#include "purple/purple_low_data_flag.h"
 
 namespace Storage {
 namespace {
@@ -198,6 +199,9 @@ bool DownloadManagerMtproto::trySendNextPart(MTP::DcId dcId, Queue &queue) {
 		return false;
 	}
 	const auto onlyHighestPriority = (balanceData.totalRequested > 0);
+	if (onlyHighestPriority && Purple::LowDataMode()) {
+		return false; // One part at a time.
+	}
 	if (const auto task = Purple::NextDownloadTask(this, dcId, onlyHighestPriority)) {
 		task->loadPart(bestIndex);
 		return true;
@@ -255,7 +259,7 @@ void DownloadManagerMtproto::requestSucceeded(
 		return;
 	}
 
-	if (duration >= kBadRequestDurationThreshold) {
+	if (duration >= kBadRequestDurationThreshold && !Purple::LowDataMode()) {
 		DEBUG_LOG(("Duration too large, signaling time out."));
 		crl::on_main(this, [=] {
 			sessionTimedOut(dcId, index);

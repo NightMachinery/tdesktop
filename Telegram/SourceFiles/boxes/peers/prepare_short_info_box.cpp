@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/peers/prepare_short_info_box.h"
 #include "purple/purple_last_seen_ui.h"
+#include "purple/purple_low_data_flag.h"
 
 #include "base/unixtime.h"
 #include "boxes/peers/peer_short_info_box.h"
@@ -111,6 +112,9 @@ void Preload(
 		not_null<PeerData*> peer,
 		not_null<UserpicState*> state) {
 	auto taken = base::take(state->photoPreloads);
+	if (Purple::LowDataMode()) {
+		return;
+	}
 	if (state->userSlice && state->userSlice->size() > 0) {
 		const auto preload = [&](int index) {
 			const auto photo = peer->owner().photo(
@@ -152,7 +156,8 @@ void ProcessFullPhoto(
 		not_null<PhotoData*> photo) {
 	using PhotoSize = Data::PhotoSize;
 	const auto current = (peer->userpicPhotoId() == photo->id);
-	const auto video = photo->hasVideo();
+	const auto local = Purple::LowDataMode();
+	const auto video = !local && photo->hasVideo();
 	const auto originCurrent = peer->userpicPhotoOrigin();
 	const auto originOther = peer->isUser()
 		? Data::FileOriginUserPhoto(peerToUser(peer->id), photo->id)
@@ -160,7 +165,9 @@ void ProcessFullPhoto(
 	const auto origin = current ? originCurrent : originOther;
 	const auto was = base::take(state->current.videoDocument);
 	const auto view = photo->createMediaView();
-	if (!video) {
+	if (local) {
+		photo->load(PhotoSize::Large, origin, LoadFromLocalOnly, true);
+	} else if (!video) {
 		view->wanted(PhotoSize::Large, origin);
 	}
 	if (const auto image = view->image(PhotoSize::Large)) {
@@ -187,7 +194,7 @@ void ProcessFullPhoto(
 		}
 		state->waitingLoad = !video;
 		state->photoView = view;
-		state->current.photoLoadingProgress = photo->progress();
+		state->current.photoLoadingProgress = local ? 1. : photo->progress();
 	}
 	if (!video) {
 		return;

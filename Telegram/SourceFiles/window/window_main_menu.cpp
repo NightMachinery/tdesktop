@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/window_main_menu.h"
+#include "purple/purple_low_data.h"
 #include "purple/purple_version.h"
 
 #include "api/api_news_feed.h"
@@ -817,6 +818,8 @@ void MainMenu::setupMenu() {
 	)->setClickedCallback([=] {
 		controller->showSettings();
 	});
+
+	Purple::AddLowDataMenuRow(_menu);
 
 	_nightThemeToggle = addAction(
 		tr::lng_menu_night_mode(),

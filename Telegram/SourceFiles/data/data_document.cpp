@@ -42,6 +42,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "test/test_transfer.h"
 #include "ui/boxes/confirm_box.h"
 #include "window/window_session_controller.h"
+#include "purple/purple_low_data_files.h"
 
 #include <QtCore/QBuffer>
 #include <QtCore/QMimeType>
@@ -882,6 +883,9 @@ bool DocumentData::thumbnailFailed() const {
 }
 
 void DocumentData::loadThumbnail(Data::FileOrigin origin) {
+	if (Purple::SkipLocalRetry(_thumbnail)) {
+		return;
+	}
 	const auto autoLoading = false;
 	const auto finalCheck = [=] {
 		if (const auto active = activeMediaView()) {
@@ -899,7 +903,7 @@ void DocumentData::loadThumbnail(Data::FileOrigin origin) {
 		&session(),
 		_thumbnail,
 		origin,
-		LoadFromCloudOrLocal,
+		Purple::LoadPreviewSetting(),
 		autoLoading,
 		Data::kImageCacheTag,
 		finalCheck,
@@ -923,6 +927,9 @@ bool DocumentData::videoThumbnailLoading() const {
 }
 
 void DocumentData::loadVideoThumbnail(Data::FileOrigin origin) {
+	if (Purple::SkipLocalRetry(_videoThumbnail)) {
+		return;
+	}
 	const auto autoLoading = false;
 	const auto finalCheck = [=] {
 		if (const auto active = activeMediaView()) {
@@ -939,7 +946,7 @@ void DocumentData::loadVideoThumbnail(Data::FileOrigin origin) {
 		&session(),
 		_videoThumbnail,
 		origin,
-		LoadFromCloudOrLocal,
+		Purple::LoadPreviewSetting(),
 		autoLoading,
 		Data::kAnimationCacheTag,
 		finalCheck,

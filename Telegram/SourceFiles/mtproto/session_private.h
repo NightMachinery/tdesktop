@@ -220,6 +220,8 @@ private:
 	base::Timer _waitForBetterTimer;
 	crl::time _waitForReceived = 0;
 	crl::time _waitForConnected = 0;
+	int _singleAttempts = 0;
+	bool _throughTunnel = false;
 	crl::time _firstSentAt = -1;
 
 	mtpPingId _pingId = 0;

@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/mtproto_dc_options.h"
 #include "mtproto/mtproto_config.h"
 #include "mtproto/mtp_instance.h"
+#include "purple/purple_low_data_flag.h"
 
 namespace MTP {
 namespace details {
@@ -41,7 +42,7 @@ ConfigLoader::ConfigLoader(
 void ConfigLoader::load() {
 	if (!_instance->isKeysDestroyer()) {
 		sendRequest(_instance->mainDcId());
-		_enumDCTimer.callOnce(kEnumerateDcTimeout);
+		_enumDCTimer.callOnce(Purple::LowDataOr(90000, kEnumerateDcTimeout));
 	} else {
 		auto ids = _instance->dcOptions().configEnumDcIds();
 		Assert(!ids.empty());
@@ -110,7 +111,7 @@ void ConfigLoader::enumerate() {
 	}
 	_enumRequest = sendRequest(MTP::configDcId(_enumCurrent));
 
-	_enumDCTimer.callOnce(kEnumerateDcTimeout);
+	_enumDCTimer.callOnce(Purple::LowDataOr(90000, kEnumerateDcTimeout));
 
 	refreshSpecialLoader();
 }
@@ -217,7 +218,8 @@ void ConfigLoader::sendSpecialRequest() {
 	_triedSpecialEndpoints.push_back(*endpoint);
 	_specialEndpoints.erase(endpoint);
 
-	_specialEnumTimer.callOnce(kSpecialRequestTimeoutMs);
+	_specialEnumTimer.callOnce(
+		Purple::LowDataOr(90000, kSpecialRequestTimeoutMs));
 }
 
 void ConfigLoader::specialConfigLoaded(const MTPConfig &result) {

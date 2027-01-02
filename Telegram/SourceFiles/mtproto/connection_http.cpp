@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/random.h"
 #include "base/qthelp_url.h"
+#include "purple/purple_low_data_flag.h"
 
 namespace MTP {
 namespace details {
@@ -242,7 +243,7 @@ crl::time HttpConnection::pingTime() const {
 }
 
 crl::time HttpConnection::fullConnectTimeout() const {
-	return kFullConnectionTimeout;
+	return Purple::LowDataOr(crl::time(60000), kFullConnectionTimeout);
 }
 
 bool HttpConnection::usingHttpWait() {

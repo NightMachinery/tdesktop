@@ -26,6 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/painter.h"
 
 #include "styles/style_dialogs.h"
+#include "purple/purple_low_data_flag.h"
 
 namespace Data {
 namespace {
@@ -362,7 +363,8 @@ void Folder::applyDialog(const MTPDdialogFolder &data) {
 		_chatsList.clear();
 		updateChatListExistence();
 	}
-	if (_chatsList.indexed()->size() < kLoadedChatsMinCount) {
+	if (!Purple::LowDataMode()
+		&& _chatsList.indexed()->size() < kLoadedChatsMinCount) {
 		session().api().requestDialogs(this);
 	}
 }

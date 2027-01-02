@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/profile/info_profile_inner_widget.h"
 
+#include "purple/purple_low_data_flag.h"
 #include "api/api_peer_photo.h"
 #include "apiwrap.h"
 #include "data/data_changes.h"
@@ -152,7 +153,10 @@ object_ptr<Ui::RpWidget> InnerWidget::setupContent(
 			Data::PeerUpdate::Flag::FullInfo
 		) | rpl::on_next([=] {
 			const auto &photos = user->session().api().peerPhoto();
-			if (const auto original = photos.nonPersonalPhoto(user)) {
+			const auto original = Purple::LowDataMode()
+				? nullptr
+				: photos.nonPersonalPhoto(user);
+			if (original) {
 				// Preload it for the edit contact box.
 				_nonPersonalView = original->createMediaView();
 				const auto id = peerToUser(user->id);

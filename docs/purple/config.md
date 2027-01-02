@@ -19,6 +19,9 @@ budget bulletins already shown today. None of them exists while
 `proxy.toml`, when present, sets this machine's proxies at launch; see
 [proxy_file.md](proxy_file.md). It is never synced either.
 
+`low_data.toml`, when present, holds this machine's switch for the text-only
+mode for very slow connections; see [low_data.md](low_data.md).
+
 ## Call snapshots
 
 The app-wide `[call_snapshot]` table controls eligible streams, labels,

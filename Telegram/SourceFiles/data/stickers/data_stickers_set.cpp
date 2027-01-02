@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "storage/file_download.h"
 #include "ui/image/image.h"
+#include "purple/purple_low_data_files.h"
 
 namespace Data {
 
@@ -156,6 +157,9 @@ bool StickersSet::thumbnailFailed() const {
 }
 
 void StickersSet::loadThumbnail() {
+	if (Purple::SkipLocalRetry(_thumbnail)) {
+		return;
+	}
 	const auto autoLoading = false;
 	const auto finalCheck = [=] {
 		if (const auto active = activeThumbnailView()) {
@@ -172,7 +176,7 @@ void StickersSet::loadThumbnail() {
 		&_owner->session(),
 		_thumbnail,
 		Data::FileOriginStickerSet(id, accessHash),
-		LoadFromCloudOrLocal,
+		Purple::LoadPreviewSetting(),
 		autoLoading,
 		Data::kImageCacheTag,
 		finalCheck,

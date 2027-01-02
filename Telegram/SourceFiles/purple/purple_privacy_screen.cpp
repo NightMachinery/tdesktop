@@ -12,6 +12,7 @@
 #include "platform/platform_current_geo_location.h"
 #include "mainwindow.h"
 #include "purple/purple_config.h"
+#include "purple/purple_low_data_flag.h"
 #include "purple/purple_keys.h"
 #include "purple/purple_privacy_canvas.h"
 #include "purple/purple_privacy_clocks.h"
@@ -296,6 +297,9 @@ public:
 	}
 
 	void ensureFresh() {
+		if (LowDataMode()) {
+			return;
+		}
 		const auto source = WeatherSource();
 		const auto now = QDateTime::currentMSecsSinceEpoch();
 		const auto active = PrivacyScreenActiveAny();

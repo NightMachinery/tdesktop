@@ -6,6 +6,8 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "mtproto/mtp_instance.h"
+#include "purple/purple_low_data_flag.h"
+#include "purple/purple_low_data_requests.h"
 
 #include "mtproto/details/mtproto_dcenter.h"
 #include "mtproto/details/mtproto_rsa_public_key.h"
@@ -203,6 +205,7 @@ private:
 		const Error &error);
 	bool onErrorDefault(const Error &error, const Response &response);
 
+	void sendHeldRequests();
 	void unpaused();
 
 	Session *findSession(ShiftedDcId shiftedDcId);
@@ -296,6 +299,7 @@ private:
 	mutable QMutex _dependentRequestsLock;
 
 	std::map<mtpRequestId, int> _requestsDelays;
+	std::vector<mtpRequestId> _heldRequests;
 
 	std::set<mtpRequestId> _badGuestDcRequests;
 
@@ -339,6 +343,10 @@ Instance::Private::Private(
 
 	const auto idealThreadPoolSize = QThread::idealThreadCount();
 	_fileSessionThreads.resize(2 * std::max(idealThreadPoolSize / 2, 1));
+
+	Purple::LowDataTurnedOff().events() | rpl::on_next([=] {
+		sendHeldRequests();
+	}, _lifetime);
 
 	details::unpaused(
 	) | rpl::on_next([=] {
@@ -1106,7 +1114,26 @@ void Instance::Private::sendRequest(
 		}
 	}
 
+	if (Purple::LowDataMode()
+		&& needsLayer
+		&& Purple::LowDataHolds(mtpTypeId(
+			(*request)[SerializedRequest::kMessageBodyPosition]))) {
+		_heldRequests.push_back(requestId);
+		return;
+	}
 	session->sendPrepared(request, msCanWait);
+}
+
+void Instance::Private::sendHeldRequests() {
+	for (const auto requestId : base::take(_heldRequests)) {
+		// A cancelled request is not in the map any more.
+		if (const auto request = getRequest(requestId)) {
+			if (const auto shiftedDcId = queryRequestByDc(requestId)) {
+				request->lastSentTime = crl::now();
+				getSession(std::abs(*shiftedDcId))->sendPrepared(request);
+			}
+		}
+	}
 }
 
 void Instance::Private::registerRequest(

@@ -12,6 +12,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_account.h"
 #include "main/main_domain.h"
 #include "mtproto/facade.h"
+#include "purple/purple_low_data_flag.h"
+#include "purple/purple_tunnel_flag.h"
 
 #include <algorithm>
 
@@ -48,7 +50,8 @@ void ProxyRotationManager::handleConnectionStateChanged(
 
 bool ProxyRotationManager::shouldObserve() const {
 	const auto &settings = App().settings().proxy();
-	return settings.isEnabled()
+	return !Purple::TunnelActive() // It has its own way back to a proxy.
+		&& settings.isEnabled()
 		&& settings.selected()
 		&& settings.proxyRotationEnabled()
 		&& (settings.list().size() > 1);
@@ -126,7 +129,10 @@ void ProxyRotationManager::startChecking() {
 	_switchStartedAt = crl::now();
 	updateProbeOrder();
 	runChecks();
-	const auto timeout = App().settings().proxy().proxyRotationTimeout();
+	// Purple: a slow proxy is not a dead one.
+	const auto timeout = std::max(
+		App().settings().proxy().proxyRotationTimeout(),
+		Purple::LowDataOr(90, 0));
 	_switchTimer.callOnce(timeout * crl::time(1000));
 }
 
@@ -208,14 +214,18 @@ void ProxyRotationManager::runChecks() {
 	}
 	pruneExpiredChecks();
 	startNextCheck();
-	continueChecking(kProxyRotationCheckInterval);
+	continueChecking(Purple::LowDataOr(
+		crl::time(20000),
+		kProxyRotationCheckInterval));
 }
 
 void ProxyRotationManager::pruneExpiredChecks() {
 	const auto now = crl::now();
 	for (auto &entry : _entries) {
 		if (!entry.checking
-			|| (now - entry.startedAt < kProxyRotationCheckLifetime)) {
+			|| (now - entry.startedAt < Purple::LowDataOr(
+				crl::time(60000),
+				kProxyRotationCheckLifetime))) {
 			continue;
 		}
 		MTP::ResetProxyCheckers(entry.v4, entry.v6);

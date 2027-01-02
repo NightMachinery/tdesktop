@@ -217,6 +217,7 @@ with `git grep Purple::`. Read the docs before changing any of it:
 - **`config.md`** - `settings.toml`, `state.toml`, live reload
 - **`work_mode.md`** - presets, lists, visibility and notify gating
 - **`proxy_file.md`** - `proxy.toml`, this machine's proxies before login
+- **`low_data.md`** - text-only mode for a connection of a few KB/s
 - **`search_pins.md`** - people pinned in the search panel's round row
 - **`birthday_reminders.md`** - Desktop reminder audiences and exclusions
 - **`translation.md`** - per-chat Don't Translate This Chat exclusion

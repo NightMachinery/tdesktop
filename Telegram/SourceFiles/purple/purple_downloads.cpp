@@ -1,5 +1,6 @@
 #include "purple/purple_downloads.h"
 
+#include "purple/purple_low_data_flag.h"
 #include "purple/hooks/downloads.h"
 #include "purple/purple_download_pick.h"
 
@@ -21,6 +22,9 @@ constexpr auto kFairShare = 4;
 constexpr auto kStarvedAfter = crl::time(2000);
 constexpr auto kWatchInterval = crl::time(10000);
 constexpr auto kStalledAfter = crl::time(30000);
+
+// A part of 128 KB at 2 KB/s takes a minute.
+constexpr auto kStalledAfterLow = crl::time(180000);
 
 using Manager = Storage::DownloadManagerMtproto;
 using Task = Storage::DownloadMtprotoTask;
@@ -144,7 +148,7 @@ void DownloadScheduler::Watch(not_null<Manager*> manager) {
 		if (!online || (!inFlight && !ready)) {
 			dc.lastSend = now;
 			continue;
-		} else if (now - dc.lastSend < kStalledAfter) {
+		} else if (now - dc.lastSend < LowDataOr(kStalledAfterLow, kStalledAfter)) {
 			continue;
 		}
 		LOG(("Purple Downloads: %1").arg(Describe(manager, dcId, now)));

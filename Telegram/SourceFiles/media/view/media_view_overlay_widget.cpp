@@ -131,6 +131,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_media_view.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_ttl_media.h"
+#include "purple/purple_low_data_flag.h"
 
 #include <QGraphicsOpacityEffect>
 
@@ -8466,7 +8467,7 @@ bool OverlayWidget::moveToEntity(const Entity &entity, int preloadDelta) {
 }
 
 void OverlayWidget::preloadData(int delta) {
-	if (!_index) {
+	if (!_index || Purple::LowDataMode()) {
 		return;
 	}
 	auto from = *_index + (delta ? -delta : -1);

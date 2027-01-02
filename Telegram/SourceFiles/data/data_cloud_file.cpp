@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/cache/storage_cache_database.h"
 #include "storage/file_download.h"
 #include "ui/image/image.h"
+#include "purple/purple_low_data_files.h"
 
 namespace Data {
 
@@ -97,6 +98,9 @@ bool CloudImage::loadedOnce() const {
 }
 
 void CloudImage::load(not_null<Main::Session*> session, FileOrigin origin) {
+	if (Purple::SkipLocalRetry(_file)) {
+		return;
+	}
 	const auto autoLoading = false;
 	const auto finalCheck = [=] {
 		if (const auto active = activeView()) {
@@ -113,7 +117,7 @@ void CloudImage::load(not_null<Main::Session*> session, FileOrigin origin) {
 		session,
 		_file,
 		origin,
-		LoadFromCloudOrLocal,
+		Purple::LoadPreviewSetting(),
 		autoLoading,
 		kImageCacheTag,
 		finalCheck,

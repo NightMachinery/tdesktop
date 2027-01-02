@@ -1278,6 +1278,41 @@ the same number of frames: 47% fewer instructions for the whole app (257 against
 cached runs with what Qt shapes, field by field; run it after a Qt update, as
 the cache uses Qt's private text structures.
 
+## Low data mode
+
+[Low data mode](low_data.md) needs a small change at every limit and every
+automatic load. Most are one call to `Purple::LowDataOr(low, usual)` in place
+of an upstream constant, whose definition stays:
+
+- `mtproto/session_private.{h,cpp}`: functions named after the timeout
+  constants (`MinReceiveTimeout()` for `kMinReceiveTimeout`), and one
+  connection attempt at a time in `connectToServer()`.
+- `mtproto/connection_{tcp,http,resolving}.cpp`, `mtproto/config_loader.cpp`,
+  `core/proxy_rotation_manager.cpp`: timeouts.
+- `mtproto/mtp_instance.cpp`: `sendRequest()` keeps decorative requests back,
+  `sendHeldRequests()` sends them when the mode is turned off.
+- `storage/download_manager_mtproto.cpp`: one part at a time.
+- `data/data_auto_download.cpp`: every `Should` and `ShouldAutoPlay` answers
+  no. `data/data_cloud_file.cpp`, `data/data_document.cpp`,
+  `data/data_photo.cpp`, `data/stickers/data_stickers_set.cpp`: previews only
+  from the cache. `media/view/media_view_overlay_widget.cpp`: no preloading.
+- `apiwrap.cpp`, `data/data_folder.cpp`, `history/history_widget.cpp`,
+  `dialogs/dialogs_inner_widget.cpp`, `data/data_replies_list.cpp`,
+  `data/data_saved_sublist.cpp`: page sizes and how early the next one loads.
+- `api/api_updates.{h,cpp}`: `waitsUntilOpened()` for muted and archived
+  channels.
+- `window/window_main_menu.cpp`: the menu row. `core/application.cpp`:
+  `Purple::StartLowDataMode()` beside `Purple::ApplyProxyFile()`.
+- lib_ui `ui/text/text_plain_emoji.h`: custom emoji as the usual ones.
+- `data/data_message_reactions.cpp`: `PlainReactionImage()` while the real image
+  is not there. `boxes/peers/prepare_short_info_box.cpp`,
+  `info/profile/info_profile_inner_widget.cpp`: no full profile pictures.
+- The [tunnel](low_data.md#a-tunnel-for-this-app-alone):
+  `SessionPrivate::connectToServer()` waits unless `Purple::TunnelServes()`,
+  `TcpConnection::connectToServer()` takes a `Purple::TunnelSocket`,
+  `AbstractConnection::setThroughTunnel()` tells them apart from proxy probes,
+  and `IsGoodTcpStartNonce()` is the check of `TcpSocket`, shared.
+
 ## App-level hooks, passcode and notifications
 
 **`Telegram/SourceFiles/core/application.cpp`**: `Purple::ApplyProxyFile()` runs

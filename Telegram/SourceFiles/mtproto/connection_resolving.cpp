@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/connection_resolving.h"
 
 #include "mtproto/mtp_instance.h"
+#include "purple/purple_low_data_flag.h"
 
 namespace MTP {
 namespace details {
@@ -126,7 +127,7 @@ bool ResolvingConnection::refreshChild() {
 		return false;
 	}
 	setChild(_child->clone(ToDirectIpProxy(_proxy, _ipIndex)));
-	_timeoutTimer.callOnce(kOneConnectionTimeout);
+	_timeoutTimer.callOnce(Purple::LowDataOr(60000, kOneConnectionTimeout));
 	return true;
 }
 
@@ -193,7 +194,7 @@ crl::time ResolvingConnection::pingTime() const {
 }
 
 crl::time ResolvingConnection::fullConnectTimeout() const {
-	return kOneConnectionTimeout
+	return Purple::LowDataOr(crl::time(60000), crl::time(kOneConnectionTimeout))
 		* std::max(int(_proxy.resolvedIPs.size()), 1);
 }
 

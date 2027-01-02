@@ -51,6 +51,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "data/data_stories.h"
 #include "data/data_user.h"
+#include "purple/purple_low_data_flag.h"
 #include "purple/purple_forward_copies.h"
 #include "purple/purple_list_filter_keys.h"
 #include "purple/hooks/dialogs_inner_widget.h"
@@ -5030,7 +5031,8 @@ void InnerWidget::visibleTopBottomUpdated(
 	_visibleBottom = visibleBottom;
 	preloadRowsData();
 	const auto loadTill = _visibleTop
-		+ PreloadHeightsCount * (_visibleBottom - _visibleTop);
+		+ Purple::LowDataOr(1, int(PreloadHeightsCount))
+			* (_visibleBottom - _visibleTop);
 	if (_state == WidgetState::Filtered && loadTill >= peerSearchOffset()) {
 		if (_loadMoreFilteredCallback) {
 			_loadMoreFilteredCallback();

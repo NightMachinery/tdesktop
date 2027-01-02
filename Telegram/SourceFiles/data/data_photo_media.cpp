@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
 #include "platform/platform_file_utilities.h"
+#include "purple/purple_low_data_flag.h"
 #include "storage/file_download.h"
 
 #include <QtGui/QGuiApplication>
@@ -129,7 +130,7 @@ QSize PhotoMedia::videoSize(PhotoSize size) const {
 }
 
 void PhotoMedia::videoWanted(PhotoSize size, Data::FileOrigin origin) {
-	if (videoContent(size).isEmpty()) {
+	if (videoContent(size).isEmpty() && !Purple::LowDataMode()) {
 		_owner->loadVideo(size, origin);
 	}
 }

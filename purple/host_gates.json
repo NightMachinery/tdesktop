@@ -54,6 +54,7 @@
       "music-diagnostics": "Telegram/SourceFiles/purple/tests/music_diagnostics_cases.cpp",
       "music-progress": "Telegram/SourceFiles/purple/tests/music_progress_cases.cpp",
       "translation-exclusion": "Telegram/SourceFiles/purple/tests/translation_exclusion_cases.cpp",
+      "low-data": "Telegram/SourceFiles/purple/tests/low_data_cases.cpp",
       "proxy-file": "Telegram/SourceFiles/purple/tests/proxy_file_cases.cpp",
       "search-pins": "Telegram/SourceFiles/purple/tests/search_pins_cases.cpp",
       "playlists-store": "Telegram/SourceFiles/purple/tests/playlists_store_cases.cpp",
@@ -1185,6 +1186,23 @@
         "Telegram/SourceFiles/purple/tests/music_diagnostics_cases.cpp"
       ],
       "coverage": "Desktop Music empty-state diagnostics, roster dialog-list gating, fake-clock flood waits, bounded backoff and error reporting"
+    },
+    {
+      "name": "cases-low-data",
+      "driver": "purple/test_cases.py",
+      "compiles": true,
+      "args": [
+        "--build-dir",
+        "{build}",
+        "--output-dir",
+        "{out}",
+        "--case",
+        "low-data"
+      ],
+      "fixtures": [
+        "Telegram/SourceFiles/purple/tests/low_data_cases.cpp"
+      ],
+      "coverage": "Reading and writing low_data.toml, and the values the low data mode switches"
     },
     {
       "name": "cases-proxy-file",

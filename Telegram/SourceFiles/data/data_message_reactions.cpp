@@ -36,6 +36,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
 #include "mtproto/mtproto_config.h"
+#include "purple/purple_low_data_flag.h"
 #include "storage/localimageloader.h"
 #include "ui/image/image_location_factory.h"
 #include "ui/animated_icon.h"
@@ -54,6 +55,38 @@ constexpr auto kMyTagsRequestTimeout = crl::time(1000);
 constexpr auto kTopRequestDelay = 60 * crl::time(1000);
 constexpr auto kTopReactionsLimit = 14;
 constexpr auto kPaidAccumulatePeriod = 5 * crl::time(1000) + 500;
+
+[[nodiscard]] QImage PlainReactionImage(const ReactionId &id) {
+	const auto emoji = Ui::Emoji::Find(id.emoji());
+	if (!emoji) {
+		return QImage();
+	}
+	const auto large = Ui::Emoji::GetSizeLarge();
+	const auto factor = style::DevicePixelRatio();
+	const auto full = st::reactionInlineImage * factor;
+	const auto inner = full / 2; // As the centered select animation.
+	auto source = QImage(large, large, QImage::Format_ARGB32_Premultiplied);
+	source.setDevicePixelRatio(factor);
+	source.fill(Qt::transparent);
+	{
+		auto p = QPainter(&source);
+		Ui::Emoji::Draw(p, emoji, large, 0, 0);
+	}
+	auto result = QImage(full, full, QImage::Format_ARGB32_Premultiplied);
+	result.fill(Qt::transparent);
+	{
+		auto p = QPainter(&result);
+		auto scaled = source.scaled(
+			inner,
+			inner,
+			Qt::IgnoreAspectRatio,
+			Qt::SmoothTransformation);
+		scaled.setDevicePixelRatio(1.);
+		p.drawImage((full - inner) / 2, (full - inner) / 2, scaled);
+	}
+	result.setDevicePixelRatio(factor);
+	return result;
+}
 
 [[nodiscard]] QString ReactionIdToLog(const ReactionId &id) {
 	if (const auto custom = id.custom()) {
@@ -851,6 +884,10 @@ QImage Reactions::resolveImageFor(const ReactionId &id) {
 			set.image,
 			set.effect ? st::effectInfoImage : st::reactionInlineImage);
 		crl::async([icon = std::move(set.icon)]{});
+	}
+	if (set.image.isNull() && !set.effect && Purple::LowDataMode()) {
+		// Not kept, so that the real image shows once it can load.
+		return PlainReactionImage(id);
 	}
 	return set.image;
 }

@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/profile/info_profile_top_bar.h"
+#include "purple/purple_low_data_flag.h"
 #include "purple/purple_hint_role.h"
 #include "purple/purple_last_seen_ui.h"
 
@@ -3386,7 +3387,7 @@ void TopBar::fillTopBarMenu(
 
 void TopBar::updateVideoUserpic() {
 	const auto id = _peer->userpicPhotoId();
-	if (!id) {
+	if (!id || Purple::LowDataMode()) {
 		_videoUserpicPlayer = nullptr;
 		return;
 	}

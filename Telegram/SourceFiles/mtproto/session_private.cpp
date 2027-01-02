@@ -22,6 +22,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/openssl_help.h"
 #include "base/unixtime.h"
 #include "base/platform/base_platform_info.h"
+#include "purple/purple_low_data_flag.h"
+#include "purple/purple_tunnel_flag.h"
 
 #include <ksandbox.h>
 #include <zlib.h>
@@ -71,6 +73,43 @@ constexpr auto kCutContainerOnSize = 16 * 1024;
 auto SyncTimeRequestDuration = kFastRequestDuration;
 
 using namespace details;
+
+// Purple: how often a session that may not use the tunnel looks again.
+constexpr auto kTunnelWait = crl::time(5000);
+constexpr auto kTunnelPort = 443;
+
+// Purple: a link of a few KB/s answers late, and every restart costs it more.
+[[nodiscard]] crl::time MinConnectedTimeout() {
+	return Purple::LowDataOr(crl::time(15000), kMinConnectedTimeout);
+}
+[[nodiscard]] crl::time MaxConnectedTimeout() {
+	return Purple::LowDataOr(crl::time(60000), kMaxConnectedTimeout);
+}
+[[nodiscard]] crl::time OutageRetryInterval() {
+	return Purple::LowDataOr(crl::time(8000), kOutageRetryInterval);
+}
+[[nodiscard]] crl::time MinReceiveTimeout() {
+	return Purple::LowDataOr(crl::time(30000), kMinReceiveTimeout);
+}
+[[nodiscard]] crl::time MaxReceiveTimeout() {
+	return Purple::LowDataOr(crl::time(180000), kMaxReceiveTimeout);
+}
+[[nodiscard]] int PingDelayDisconnect() {
+	return Purple::LowDataOr(180, kPingDelayDisconnect);
+}
+// The server closes a connection that is silent for 90 seconds.
+[[nodiscard]] crl::time PingSendAfter() {
+	return Purple::LowDataOr(crl::time(50000), kPingSendAfter);
+}
+[[nodiscard]] crl::time PingSendAfterForce() {
+	return Purple::LowDataOr(crl::time(70000), kPingSendAfterForce);
+}
+[[nodiscard]] crl::time RequestConfigTimeout() {
+	return Purple::LowDataOr(crl::time(120000), kRequestConfigTimeout);
+}
+[[nodiscard]] crl::time CheckSentRequestTimeout() {
+	return Purple::LowDataOr(crl::time(60000), kCheckSentRequestTimeout);
+}
 
 [[nodiscard]] QString LogIdsVector(const QVector<MTPlong> &ids) {
 	if (!ids.size()) return "[]";
@@ -186,8 +225,8 @@ SessionPrivate::SessionPrivate(
 , _waitForConnectedTimer(thread, [=] { confirmBestConnection(); })
 , _waitForReceivedTimer(thread, [=] { waitReceivedFailed(); })
 , _waitForBetterTimer(thread, [=] { waitBetterFailed(); })
-, _waitForReceived(kMinReceiveTimeout)
-, _waitForConnected(kMinConnectedTimeout)
+, _waitForReceived(MinReceiveTimeout())
+, _waitForConnected(MinConnectedTimeout())
 , _pingSender(thread, [=] { sendPingByTimer(); })
 , _checkSentRequestsTimer(thread, [=] { checkSentRequests(); })
 , _clearOldContainersTimer(thread, [=] { clearOldContainers(); })
@@ -236,6 +275,7 @@ void SessionPrivate::appendTestConnection(
 		priority
 	});
 	const auto weak = _testConnections.back().data.get();
+	weak->setThroughTunnel(_throughTunnel);
 	weak->setCheckForKeyCreation(_keyCreator && !_keyCreator->readyToBind());
 	connect(weak, &AbstractConnection::error, [=](int errorCode) {
 		onError(weak, errorCode);
@@ -285,17 +325,17 @@ int16 SessionPrivate::getProtocolDcId() const {
 
 void SessionPrivate::checkSentRequests() {
 	const auto now = crl::now();
-	const auto checkTime = now - kCheckSentRequestTimeout;
+	const auto checkTime = now - CheckSentRequestTimeout();
 	if (_bindMsgId && _bindMessageSent < checkTime) {
 		DEBUG_LOG(("MTP Info: "
 			"Request state while key is not bound, restarting."));
 		restart();
-		_checkSentRequestsTimer.callOnce(kCheckSentRequestTimeout);
+		_checkSentRequestsTimer.callOnce(CheckSentRequestTimeout());
 		return;
 	}
 	auto requesting = false;
 	auto waitingForResponses = false;
-	auto nextTimeout = kCheckSentRequestTimeout;
+	auto nextTimeout = CheckSentRequestTimeout();
 	{
 		QReadLocker locker(_sessionData->haveSentMutex());
 		const auto &haveSent = _sessionData->haveSentMap();
@@ -656,10 +696,10 @@ void SessionPrivate::tryToSend() {
 				"ping_id: %1").arg(_pingIdToSend));
 			pingRequest = SerializedRequest::Serialize(MTPPing_delay_disconnect(
 				MTP_long(_pingIdToSend),
-				MTP_int(kPingDelayDisconnect)));
-			_pingSender.callOnce(kPingSendAfterForce);
+				MTP_int(PingDelayDisconnect())));
+			_pingSender.callOnce(PingSendAfterForce());
 		}
-		_pingSendAt = pingRequest->lastSentTime + kPingSendAfter;
+		_pingSendAt = pingRequest->lastSentTime + PingSendAfter();
 		_pingId = base::take(_pingIdToSend);
 	} else if (!sendAll) {
 		DEBUG_LOG(("MTP Info: dc %1 sending only service or bind."
@@ -1030,7 +1070,7 @@ void SessionPrivate::tryToSend() {
 		if (scheduleCheckSentRequests
 			&& !_checkSentRequestsTimer.isActive()) {
 			_checkSentRequestsTimer.callOnce(
-				kCheckSentRequestTimeout);
+				CheckSentRequestTimeout());
 		}
 	}
 	sendSecureRequest(std::move(toSendRequest), needAnyResponse, sendAll);
@@ -1077,7 +1117,19 @@ void SessionPrivate::connectToServer(bool afterConfig) {
 		return;
 	}
 
+	_throughTunnel = Purple::TunnelActive();
+	if (_throughTunnel && !Purple::TunnelServes(_instance, _shiftedDcId)) {
+		setState(DisconnectedState);
+		_retryTimer.callOnce(kTunnelWait);
+		return;
+	}
+
 	_options = std::make_unique<SessionOptions>(_sessionData->options());
+	if (_throughTunnel) {
+		_options->proxy = ProxyData();
+		_options->useIPv4 = _options->useTcp = true;
+		_options->useIPv6 = _options->useHttp = false;
+	}
 
 	const auto bareDc = BareDcId(_shiftedDcId);
 
@@ -1113,6 +1165,10 @@ void SessionPrivate::connectToServer(bool afterConfig) {
 			: !useHttp
 			? Variants::Http
 			: Variants::ProtocolCount;
+		// Purple: on a very slow link one attempt at a time, over TCP.
+		const auto single = Purple::LowDataMode() || _throughTunnel;
+		using Attempt = std::pair<Variants::Protocol, DcOptions::Endpoint>;
+		auto attempts = std::vector<Attempt>();
 		for (auto address = 0; address != Variants::AddressTypeCount; ++address) {
 			if (address == skipAddress) {
 				continue;
@@ -1122,13 +1178,35 @@ void SessionPrivate::connectToServer(bool afterConfig) {
 					continue;
 				}
 				for (const auto &endpoint : variants.data[address][protocol]) {
-					appendTestConnection(
+					if (_throughTunnel
+						&& (endpoint.port != kTunnelPort
+							|| !endpoint.secret.empty())) {
+						continue;
+					}
+					attempts.emplace_back(
 						static_cast<Variants::Protocol>(protocol),
-						QString::fromStdString(endpoint.ip),
-						endpoint.port,
-						endpoint.secret);
+						endpoint);
 				}
 			}
+		}
+		if (single && !attempts.empty()) {
+			const auto tcp = [](const Attempt &attempt) {
+				return (attempt.first == Variants::Tcp);
+			};
+			if (ranges::any_of(attempts, tcp)) {
+				attempts.erase(
+					ranges::remove_if(attempts, ranges::not_fn(tcp)),
+					end(attempts));
+			}
+			const auto index = _singleAttempts++ % int(attempts.size());
+			attempts = { attempts[index] };
+		}
+		for (const auto &[protocol, endpoint] : attempts) {
+			appendTestConnection(
+				protocol,
+				QString::fromStdString(endpoint.ip),
+				endpoint.port,
+				endpoint.secret);
 		}
 	}
 	if (_testConnections.empty()) {
@@ -1152,7 +1230,7 @@ void SessionPrivate::connectToServer(bool afterConfig) {
 
 	if (!_startedConnectingAt) {
 		_startedConnectingAt = crl::now();
-	} else if (crl::now() - _startedConnectingAt > kRequestConfigTimeout) {
+	} else if (crl::now() - _startedConnectingAt > RequestConfigTimeout()) {
 		InvokeQueued(_instance, [instance = _instance] {
 			instance->requestConfigIfOld();
 		});
@@ -1168,6 +1246,9 @@ void SessionPrivate::connectToServer(bool afterConfig) {
 	_pingSender.cancel();
 
 	accumulate_max(_waitForConnected, _instance->connectTimeoutHint(bareDc));
+	accumulate_max(
+		_waitForConnected,
+		_throughTunnel ? MaxConnectedTimeout() : MinConnectedTimeout());
 	_attemptStartedAt = crl::now();
 	_waitForConnectedTimer.callOnce(_waitForConnected);
 }
@@ -1189,9 +1270,9 @@ void SessionPrivate::restart() {
 	}
 
 	const auto elapsed = started ? (crl::now() - started) : crl::time(0);
-	const auto wait = (_transportFlood || _retryTimeout <= kOutageRetryInterval)
+	const auto wait = (_transportFlood || _retryTimeout <= OutageRetryInterval())
 		? crl::time(_retryTimeout)
-		: std::max(kOutageRetryInterval - elapsed, crl::time(1));
+		: std::max(OutageRetryInterval() - elapsed, crl::time(1));
 	DEBUG_LOG(("MTP Info: restart timeout: %1ms").arg(wait));
 
 	setState(-int(wait));
@@ -1199,9 +1280,14 @@ void SessionPrivate::restart() {
 
 void SessionPrivate::onSentSome(uint64 size, bool behindUnanswered) {
 	if (!_waitForReceivedTimer.isActive()) {
-		auto remain = static_cast<uint64>(_waitForReceived);
+		// Purple: read once, low data mode may change meanwhile.
+		const auto most = MaxReceiveTimeout();
+		auto remain = static_cast<uint64>(std::clamp(
+			_waitForReceived,
+			std::min(MinReceiveTimeout(), most),
+			most));
 		if (!_oldConnection) {
-			Assert(remain <= kMaxReceiveTimeout);
+			Assert(remain <= most);
 
 			// A reply may wait behind undelivered requests.
 			if (behindUnanswered) {
@@ -1213,8 +1299,8 @@ void SessionPrivate::onSentSome(uint64 size, bool behindUnanswered) {
 			remain = std::clamp(
 				remainBySize,
 				remain,
-				uint64(kMaxReceiveTimeout));
-			if (remain != _waitForReceived) {
+				uint64(most));
+			if (remain != uint64(_waitForReceived)) {
 				DEBUG_LOG(("Checking connect for request with size %1 bytes, delay will be %2").arg(size).arg(remain));
 			}
 		}
@@ -1239,7 +1325,7 @@ void SessionPrivate::onReceivedSome() {
 			).arg(_waitForReceived));
 
 		if (ms > 0 && ms * 2 < _waitForReceived) {
-			_waitForReceived = std::max(ms * 2, kMinReceiveTimeout);
+			_waitForReceived = std::max(ms * 2, MinReceiveTimeout());
 		}
 		_firstSentAt = -1;
 	}
@@ -1247,19 +1333,19 @@ void SessionPrivate::onReceivedSome() {
 
 void SessionPrivate::markConnectionOld() {
 	_oldConnection = true;
-	_waitForReceived = kMinReceiveTimeout;
+	_waitForReceived = MinReceiveTimeout();
 	DEBUG_LOG(("This connection marked as old! _waitForReceived now %1ms"
 		).arg(_waitForReceived));
 }
 
 void SessionPrivate::sendPingByTimer() {
 	if (_pingId) {
-		// _pingSendAt: when to send next ping (lastPingAt + kPingSendAfter)
+		// _pingSendAt: when to send next ping (lastPingAt + PingSendAfter())
 		// could be equal to zero.
 		const auto now = crl::now();
 		const auto mustSendTill = _pingSendAt
-			+ kPingSendAfterForce
-			- kPingSendAfter;
+			+ PingSendAfterForce()
+			- PingSendAfter();
 		if (mustSendTill < now + 1000) {
 			LOG(("Could not send ping for some seconds, restarting..."));
 			return restart();
@@ -1284,10 +1370,10 @@ void SessionPrivate::waitReceivedFailed() {
 	Expects(_options != nullptr);
 
 	DEBUG_LOG(("MTP Info: bad connection, _waitForReceived: %1ms").arg(_waitForReceived));
-	if (_waitForReceived < kMaxReceiveTimeout) {
+	if (_waitForReceived < MaxReceiveTimeout()) {
 		_waitForReceived = std::min(
 			_waitForReceived * 2,
-			kMaxReceiveTimeout);
+			MaxReceiveTimeout());
 	}
 	doDisconnect();
 	if (_retryTimer.isActive()) {
@@ -1306,7 +1392,7 @@ void SessionPrivate::waitReceivedFailed() {
 
 void SessionPrivate::waitConnectedFailed() {
 	DEBUG_LOG(("MTP Info: can't connect in %1ms").arg(_waitForConnected));
-	auto maxTimeout = kMaxConnectedTimeout;
+	auto maxTimeout = MaxConnectedTimeout();
 	for (const auto &connection : _testConnections) {
 		accumulate_max(maxTimeout, connection.data->fullConnectTimeout());
 	}
@@ -2498,8 +2584,8 @@ void SessionPrivate::onConnected(
 	if (const auto started = base::take(_attemptStartedAt)) {
 		const auto ms = crl::now() - started;
 		const auto enough = ms + ms / 4;
-		learned = kMinConnectedTimeout;
-		while (learned < enough && learned < kMaxConnectedTimeout) {
+		learned = MinConnectedTimeout();
+		while (learned < enough && learned < MaxConnectedTimeout()) {
 			learned *= 2;
 		}
 		_instance->setConnectTimeoutHint(BareDcId(_shiftedDcId), learned);

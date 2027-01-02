@@ -84,6 +84,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "wallet/wallet_transfer_messages.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
+#include "purple/purple_low_data_flag.h"
 
 namespace Api {
 namespace {
@@ -524,7 +525,10 @@ void Updates::applyChannelTopMessageHint(
 		const MTPDupdateChannelTooLong &data) {
 	const auto id = MsgId(data.vlast_msg_id().value_or_empty());
 	const auto date = TimeId(data.vlast_msg_date().value_or_empty());
-	if (!IsServerMsgId(id) || (date <= 0) || !channel->amIn()) {
+	if (!IsServerMsgId(id)
+		|| (date <= 0)
+		|| !channel->amIn()
+		|| Purple::LowDataMode()) {
 		return;
 	}
 	const auto history = session().data().historyLoaded(channel->id);
@@ -819,6 +823,9 @@ void Updates::getChannelDifference(
 
 	if (!channel->ptsInited() || channel->ptsRequesting()) {
 		return;
+	} else if (waitsUntilOpened(channel)) {
+		_whenGetDiffAfterFail.remove(channel);
+		return;
 	}
 
 	if (from != ChannelDifferenceRequest::AfterFail) {
@@ -839,7 +846,7 @@ void Updates::getChannelDifference(
 		channel->inputChannel(),
 		filter,
 		MTP_int(channel->pts()),
-		MTP_int(kChannelGetDifferenceLimit)
+		MTP_int(Purple::LowDataOr(20, kChannelGetDifferenceLimit))
 	)).done([=](const MTPupdates_ChannelDifference &result) {
 		channelDifferenceDone(channel, result);
 	}).fail([=](const MTP::Error &error) {
@@ -873,6 +880,15 @@ void Updates::addActiveChat(rpl::producer<PeerData*> chat) {
 	}, [=] {
 		_activeChats.erase(key);
 	}, _activeChats[key].lifetime);
+}
+
+bool Updates::waitsUntilOpened(not_null<ChannelData*> channel) const {
+	if (!Purple::LowDataMode() || inActiveChats(channel)) {
+		return false;
+	}
+	// Opening the chat asks for the difference again.
+	const auto history = session().data().historyLoaded(channel->id);
+	return !history || history->folder() || history->muted();
 }
 
 bool Updates::inActiveChats(not_null<PeerData*> peer) const {

@@ -23,6 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "window/notifications_manager.h"
+#include "purple/purple_low_data_flag.h"
 
 namespace Data {
 namespace {
@@ -30,6 +31,10 @@ namespace {
 constexpr auto kMessagesPerPage = 50;
 constexpr auto kReadRequestTimeout = 3 * crl::time(1000);
 constexpr auto kMaxMessagesToDeleteMyTopic = 10;
+
+[[nodiscard]] int MessagesPerPage() {
+	return Purple::LowDataOr(20, kMessagesPerPage);
+}
 
 [[nodiscard]] HistoryItem *GenerateDivider(
 		not_null<History*> history,
@@ -566,8 +571,8 @@ void RepliesList::loadAround(MsgId id) {
 			MTP_int(_rootId),
 			MTP_int(id), // offset_id
 			MTP_int(0), // offset_date
-			MTP_int(id ? (-kMessagesPerPage / 2) : 0), // add_offset
-			MTP_int(kMessagesPerPage), // limit
+			MTP_int(id ? (-MessagesPerPage() / 2) : 0), // add_offset
+			MTP_int(MessagesPerPage()), // limit
 			MTP_int(0), // max_id
 			MTP_int(0), // min_id
 			MTP_long(0) // hash
@@ -624,7 +629,7 @@ void RepliesList::loadBefore() {
 			MTP_int(last), // offset_id
 			MTP_int(0), // offset_date
 			MTP_int(0), // add_offset
-			MTP_int(kMessagesPerPage), // limit
+			MTP_int(MessagesPerPage()), // limit
 			MTP_int(0), // min_id
 			MTP_int(0), // max_id
 			MTP_long(0) // hash
@@ -667,8 +672,8 @@ void RepliesList::loadAfter() {
 			MTP_int(_rootId),
 			MTP_int(first + 1), // offset_id
 			MTP_int(0), // offset_date
-			MTP_int(-kMessagesPerPage), // add_offset
-			MTP_int(kMessagesPerPage), // limit
+			MTP_int(-MessagesPerPage()), // add_offset
+			MTP_int(MessagesPerPage()), // limit
 			MTP_int(0), // min_id
 			MTP_int(0), // max_id
 			MTP_long(0) // hash

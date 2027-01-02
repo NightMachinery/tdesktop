@@ -232,6 +232,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_iv.h"
 #include "styles/style_layers.h"
 #include "styles/style_window.h"
+#include "purple/purple_low_data_flag.h"
 
 #include <QtGui/QTextBlock>
 #include <QtGui/QTextLayout>
@@ -243,6 +244,17 @@ namespace {
 constexpr auto kMessagesPerPageFirst = 30;
 constexpr auto kMessagesPerPage = 50;
 constexpr auto kPreloadHeightsCount = 3; // when 3 screens to scroll left make a preload request
+
+[[nodiscard]] int MessagesPerPageFirst() {
+	return Purple::LowDataOr(15, kMessagesPerPageFirst);
+}
+[[nodiscard]] int MessagesPerPage() {
+	return Purple::LowDataOr(20, kMessagesPerPage);
+}
+[[nodiscard]] int PreloadScreens() {
+	return Purple::LowDataOr(1, kPreloadHeightsCount);
+}
+
 constexpr auto kScrollToVoiceAfterScrolledMs = 1000;
 constexpr auto kSkipRepaintWhileScrollMs = 100;
 constexpr auto kShowMembersDropdownTimeoutMs = 300;
@@ -5242,7 +5254,7 @@ void HistoryWidget::firstLoadMessages() {
 	auto from = _history;
 	auto offsetId = MsgId();
 	auto offset = 0;
-	auto loadCount = kMessagesPerPage;
+	auto loadCount = MessagesPerPage();
 	_firstLoadFromTheStart = false;
 	if (_showAtMsgId == ShowAtUnreadMsgId) {
 		if (const auto around = _migrated ? _migrated->loadAroundId() : 0) {
@@ -5260,7 +5272,7 @@ void HistoryWidget::firstLoadMessages() {
 		}
 	} else if (_showAtMsgId == ShowAtTheEndMsgId) {
 		_history->getReadyFor(_showAtMsgId);
-		loadCount = kMessagesPerPageFirst;
+		loadCount = MessagesPerPageFirst();
 	} else if (_showAtMsgId > 0) {
 		_history->getReadyFor(_showAtMsgId);
 		offset = -loadCount / 2;
@@ -5326,8 +5338,8 @@ void HistoryWidget::loadMessages() {
 	const auto offsetId = from->minMsgId();
 	const auto addOffset = 0;
 	const auto loadCount = offsetId
-		? kMessagesPerPage
-		: kMessagesPerPageFirst;
+		? MessagesPerPage()
+		: MessagesPerPageFirst();
 	const auto offsetDate = 0;
 	const auto maxId = 0;
 	const auto minId = 0;
@@ -5418,7 +5430,7 @@ void HistoryWidget::loadMessagesDown() {
 		return;
 	}
 
-	const auto loadCount = kMessagesPerPage;
+	const auto loadCount = MessagesPerPage();
 	auto addOffset = -loadCount;
 	auto offsetId = from->maxMsgId();
 	if (!offsetId) {
@@ -5486,7 +5498,7 @@ void HistoryWidget::delayedShowAt(
 	auto from = _history;
 	auto offsetId = MsgId();
 	auto offset = 0;
-	auto loadCount = kMessagesPerPage;
+	auto loadCount = MessagesPerPage();
 	_firstLoadFromTheStart = false;
 	if (_delayedShowAtMsgId == ShowAtUnreadMsgId) {
 		if (const auto around = _migrated ? _migrated->loadAroundId() : 0) {
@@ -5498,10 +5510,10 @@ void HistoryWidget::delayedShowAt(
 			offsetId = around;
 			_firstLoadFromTheStart = (around == 1);
 		} else {
-			loadCount = kMessagesPerPageFirst;
+			loadCount = MessagesPerPageFirst();
 		}
 	} else if (_delayedShowAtMsgId == ShowAtTheEndMsgId) {
-		loadCount = kMessagesPerPageFirst;
+		loadCount = MessagesPerPageFirst();
 	} else if (_delayedShowAtMsgId > 0) {
 		offset = -loadCount / 2;
 		offsetId = _delayedShowAtMsgId;
@@ -5629,10 +5641,10 @@ void HistoryWidget::preloadHistoryByScroll() {
 	auto scrollTop = _scroll->scrollTop();
 	auto scrollTopMax = _scroll->scrollTopMax();
 	auto scrollHeight = _scroll->height();
-	if (scrollTop + kPreloadHeightsCount * scrollHeight >= scrollTopMax) {
+	if (scrollTop + PreloadScreens() * scrollHeight >= scrollTopMax) {
 		loadMessagesDown();
 	}
-	if (scrollTop <= kPreloadHeightsCount * scrollHeight) {
+	if (scrollTop <= PreloadScreens() * scrollHeight) {
 		loadMessages();
 	}
 	if (session().supportMode()) {

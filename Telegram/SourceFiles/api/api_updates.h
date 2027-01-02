@@ -65,6 +65,8 @@ public:
 	void requestChannelRangeDifference(not_null<History*> history);
 
 	void addActiveChat(rpl::producer<PeerData*> chat);
+	[[nodiscard]] bool waitsUntilOpened(
+		not_null<ChannelData*> channel) const;
 	[[nodiscard]] bool inActiveChats(not_null<PeerData*> peer) const;
 
 	[[nodiscard]] bool requestingDifference() const {
