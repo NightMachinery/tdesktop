@@ -12,6 +12,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/mtproto_auth_key.h"
 #include "core/application.h"
 #include "core/core_settings.h"
+#include "purple/purple_tunnel.h"
+#include "purple/purple_tunnel_flag.h"
 #include "base/unixtime.h"
 #include "test/test_l10n_seams.h"
 
@@ -250,14 +252,16 @@ void Session::restart() {
 
 void Session::refreshOptions() {
 	const auto &settings = Core::App().settings().proxy();
-	const auto &proxy = settings.selected();
-	const auto isEnabled = settings.isEnabled();
+	const auto tunnel = Purple::TunnelActive();
+	const auto &proxy = tunnel ? Purple::TunnelProxy() : settings.selected();
+	const auto isEnabled = tunnel || settings.isEnabled();
 	const auto proxyType = (isEnabled ? proxy.type : ProxyData::Type::None);
 	const auto useTcp = (proxyType != ProxyData::Type::Http);
-	const auto useHttp = (proxyType != ProxyData::Type::Mtproto)
+	const auto useHttp = !tunnel
+		&& (proxyType != ProxyData::Type::Mtproto)
 		&& (proxyType != ProxyData::Type::Web);
 	const auto useIPv4 = true;
-	const auto useIPv6 = settings.tryIPv6();
+	const auto useIPv6 = !tunnel && settings.tryIPv6();
 	_data->setOptions(SessionOptions(
 		_instance->systemLangCode(),
 		_instance->cloudLangCode(),

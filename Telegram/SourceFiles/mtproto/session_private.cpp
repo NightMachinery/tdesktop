@@ -275,7 +275,6 @@ void SessionPrivate::appendTestConnection(
 		priority
 	});
 	const auto weak = _testConnections.back().data.get();
-	weak->setThroughTunnel(_throughTunnel);
 	weak->setCheckForKeyCreation(_keyCreator && !_keyCreator->readyToBind());
 	connect(weak, &AbstractConnection::error, [=](int errorCode) {
 		onError(weak, errorCode);
@@ -1125,11 +1124,6 @@ void SessionPrivate::connectToServer(bool afterConfig) {
 	}
 
 	_options = std::make_unique<SessionOptions>(_sessionData->options());
-	if (_throughTunnel) {
-		_options->proxy = ProxyData();
-		_options->useIPv4 = _options->useTcp = true;
-		_options->useIPv6 = _options->useHttp = false;
-	}
 
 	const auto bareDc = BareDcId(_shiftedDcId);
 

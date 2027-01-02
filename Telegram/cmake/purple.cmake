@@ -419,8 +419,6 @@ PRIVATE
     purple/purple_tunnel.cpp
     purple/purple_tunnel.h
     purple/purple_tunnel_flag.h
-    purple/purple_tunnel_socket.cpp
-    purple/purple_tunnel_socket.h
     purple/purple_proxy_file.cpp
     purple/purple_proxy_file.h
     purple/purple_proxy_file_rules.cpp

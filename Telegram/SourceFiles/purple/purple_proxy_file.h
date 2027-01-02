@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "mtproto/mtproto_proxy_data.h"
+
 namespace Purple {
 
 // Reads proxy.toml beside settings.toml and merges it into Telegram's own
@@ -14,5 +16,18 @@ namespace Purple {
 // any connection starts, so it works on the login screen too. A file that was
 // already applied is skipped: what is chosen in Settings afterwards stays.
 void ApplyProxyFile();
+
+// The proxy marked low_data: for the low data mode alone, never in the list.
+struct LowDataProxy {
+	MTP::ProxyData proxy; // None when the file has no such proxy.
+	bool always = false; // Otherwise only while nothing else connects.
+
+	friend inline bool operator==(
+		const LowDataProxy &,
+		const LowDataProxy &) = default;
+};
+[[nodiscard]] LowDataProxy ReadLowDataProxy();
+
+[[nodiscard]] QString ProxyFilePath();
 
 } // namespace Purple

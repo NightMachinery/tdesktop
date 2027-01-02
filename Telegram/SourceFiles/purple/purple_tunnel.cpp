@@ -15,9 +15,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/facade.h"
 #include "mtproto/mtp_instance.h"
 #include "mtproto/proxy_check.h"
-#include "purple/purple_low_data_file.h"
+#include "purple/purple_proxy_file.h"
 #include "purple/purple_tunnel_flag.h"
-#include "purple/purple_tunnel_socket.h"
 
 namespace Purple {
 namespace {
@@ -33,7 +32,10 @@ class Tunnel final {
 public:
 	Tunnel();
 
-	void set(const LowDataTunnel &tunnel);
+	void set(const LowDataProxy &tunnel);
+	[[nodiscard]] const MTP::ProxyData &proxy() const {
+		return _tunnel.proxy;
+	}
 
 private:
 	void tick();
@@ -45,7 +47,7 @@ private:
 	void probeStop();
 	void probeDone(const MTP::ProxyData &proxy);
 
-	LowDataTunnel _tunnel;
+	LowDataProxy _tunnel;
 	base::Timer _timer;
 	int _offlineTicks = 0;
 	int _probeEach = kProbeEachTicks;
@@ -89,18 +91,22 @@ void RestartConnections() {
 Tunnel::Tunnel() : _timer([=] { tick(); }) {
 }
 
-void Tunnel::set(const LowDataTunnel &tunnel) {
+void Tunnel::set(const LowDataProxy &tunnel) {
 	if (_tunnel == tunnel) {
 		return;
 	}
 	_tunnel = tunnel;
 	_offlineTicks = 0;
 	_probeEach = kProbeEachTicks;
-	SetTunnelCommand(_tunnel.command);
 	if (TunnelActive()) {
 		leave(u"the settings changed"_q);
 	}
-	if (_tunnel.command.isEmpty()) {
+	LOG(("Purple Tunnel: low_data proxy %1.").arg(!_tunnel.proxy
+		? u"removed or not in use"_q
+		: _tunnel.always
+		? u"ready, always"_q
+		: u"ready, as a fallback"_q));
+	if (!_tunnel.proxy) {
 		_timer.cancel();
 	} else {
 		_timer.callEach(kTick);
@@ -110,7 +116,7 @@ void Tunnel::set(const LowDataTunnel &tunnel) {
 
 void Tunnel::tick() {
 	const auto account = CurrentAccount();
-	if (!account || _tunnel.command.isEmpty()) {
+	if (!account || !_tunnel.proxy) {
 		return;
 	} else if (TunnelActive()) {
 		publish();
@@ -118,7 +124,7 @@ void Tunnel::tick() {
 			probe();
 		}
 	} else if (_tunnel.always) {
-		enter(u"as low_data.toml asks"_q);
+		enter(u"as proxy.toml asks"_q);
 	} else if (account->mtp().dcstate() == MTP::ConnectedState) {
 		_offlineTicks = 0;
 	} else if (++_offlineTicks > kOfflineTicks) {
@@ -208,11 +214,19 @@ void Tunnel::probeDone(const MTP::ProxyData &proxy) {
 	leave(u"the usual connection answers again"_q);
 }
 
+[[nodiscard]] Tunnel &Instance() {
+	static const auto result = new Tunnel(); // As LowData, never destroyed.
+	return *result;
+}
+
 } // namespace
 
-void SetTunnel(const LowDataTunnel &tunnel) {
-	static const auto instance = new Tunnel(); // As LowData, never destroyed.
-	instance->set(tunnel);
+void SetTunnel(const LowDataProxy &tunnel) {
+	Instance().set(tunnel);
+}
+
+const MTP::ProxyData &TunnelProxy() {
+	return Instance().proxy();
 }
 
 } // namespace Purple

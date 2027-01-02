@@ -36,6 +36,11 @@ struct ProxyFile {
 	std::optional<bool> autoSwitch;
 	std::optional<int> autoSwitchAfter; // Seconds.
 	std::vector<ProxyFileEntry> proxies;
+
+	// The proxy for the low data mode only. It is not one of proxies, so
+	// neither the person's list nor automatic switching ever has it.
+	std::optional<ProxyFileEntry> lowData;
+	bool lowDataAlways = false; // Otherwise only while nothing else connects.
 };
 
 struct ProxyFileParsed {

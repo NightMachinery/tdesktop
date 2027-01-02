@@ -21,13 +21,9 @@ namespace {
 using Data = MTP::ProxyData;
 using Entry = ProxyFileEntry;
 
-[[nodiscard]] QString FilePath() {
-	return ConfigDirectory() + u"/proxy.toml"_q;
-}
-
 // The file as it was last applied.
 [[nodiscard]] QString AppliedPath() {
-	return FilePath() + u".applied"_q;
+	return ProxyFilePath() + u".applied"_q;
 }
 
 [[nodiscard]] Data ToData(const Entry &entry) {
@@ -87,8 +83,23 @@ using Entry = ProxyFileEntry;
 
 } // namespace
 
+QString ProxyFilePath() {
+	return ConfigDirectory() + u"/proxy.toml"_q;
+}
+
+LowDataProxy ReadLowDataProxy() {
+	const auto input = ReadSettingsFileInput(ProxyFilePath());
+	if (input.state != SettingsFileState::Readable) {
+		return {};
+	}
+	const auto file = ParseProxyFile(input.bytes).file;
+	return (file && file->lowData)
+		? LowDataProxy{ ToData(*file->lowData), file->lowDataAlways }
+		: LowDataProxy();
+}
+
 void ApplyProxyFile() {
-	const auto input = ReadSettingsFileInput(FilePath());
+	const auto input = ReadSettingsFileInput(ProxyFilePath());
 	if (input.state == SettingsFileState::Missing) {
 		return;
 	} else if (input.state == SettingsFileState::ReadError) {

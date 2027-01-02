@@ -117,10 +117,6 @@ public:
 	void setCheckForKeyCreation(bool enabled) {
 		_checkForKeyCreation = enabled;
 	}
-	// Purple: a TCP connection through the tunnel of low_data.toml.
-	void setThroughTunnel(bool enabled) {
-		_throughTunnel = enabled;
-	}
 	[[nodiscard]] std::optional<MTPResPQ> takeCheckAnswer() {
 		return base::take(_checkAnswer);
 	}
@@ -163,7 +159,6 @@ protected:
 	BuffersQueue _receivedQueue; // list of received packets, not processed yet
 	int _pingTime = 0;
 	bool _checkForKeyCreation = false;
-	bool _throughTunnel = false;
 	std::optional<MTPResPQ> _checkAnswer;
 	ProxyData _proxy;
 

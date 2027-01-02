@@ -1307,11 +1307,9 @@ of an upstream constant, whose definition stays:
 - `data/data_message_reactions.cpp`: `PlainReactionImage()` while the real image
   is not there. `boxes/peers/prepare_short_info_box.cpp`,
   `info/profile/info_profile_inner_widget.cpp`: no full profile pictures.
-- The [tunnel](low_data.md#a-tunnel-for-this-app-alone):
-  `SessionPrivate::connectToServer()` waits unless `Purple::TunnelServes()`,
-  `TcpConnection::connectToServer()` takes a `Purple::TunnelSocket`,
-  `AbstractConnection::setThroughTunnel()` tells them apart from proxy probes,
-  and `IsGoodTcpStartNonce()` is the check of `TcpSocket`, shared.
+- The [proxy for this mode only](low_data.md#a-proxy-for-this-mode-only):
+  `Session::refreshOptions()` takes `Purple::TunnelProxy()`, and
+  `SessionPrivate::connectToServer()` waits unless `Purple::TunnelServes()`.
 
 ## App-level hooks, passcode and notifications
 

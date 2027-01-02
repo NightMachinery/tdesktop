@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "purple/purple_config_file.h"
 #include "purple/purple_low_data_file.h"
 #include "purple/purple_low_data_requests.h"
+#include "purple/purple_proxy_file.h"
 #include "purple/purple_tunnel.h"
 #include "settings/settings_builder.h"
 #include "settings/settings_common.h"
@@ -58,7 +59,6 @@ private:
 
 	rpl::variable<bool> _enabled = false;
 	SettingsFileInput _input;
-	LowDataTunnel _tunnel;
 	QFileSystemWatcher _watcher;
 	base::Timer _reload;
 
@@ -82,7 +82,11 @@ LowData::LowData()
 
 void LowData::rearm() {
 	// A rename on save drops the file from the watch list.
-	for (const auto &path : { ConfigDirectory(), FilePath() }) {
+	for (const auto &path : {
+		ConfigDirectory(),
+		FilePath(),
+		ProxyFilePath(),
+	}) {
 		if (QFileInfo::exists(path)
 			&& !_watcher.files().contains(path)
 			&& !_watcher.directories().contains(path)) {
@@ -95,11 +99,11 @@ void LowData::reload() {
 	rearm();
 	auto input = ReadSettingsFileInput(FilePath());
 	if (input == _input) {
+		SetTunnel(LowDataMode() ? ReadLowDataProxy() : LowDataProxy());
 		return;
 	}
 	_input = std::move(input);
 	if (_input.state == SettingsFileState::Missing) {
-		_tunnel = {};
 		apply(false);
 		return;
 	} else if (_input.state == SettingsFileState::ReadError) {
@@ -111,7 +115,6 @@ void LowData::reload() {
 		LOG(("Purple Low Data: low_data.toml %1.").arg(file.warning));
 	}
 	if (file.enabled) {
-		_tunnel = file.tunnel;
 		apply(*file.enabled);
 	}
 }
@@ -130,7 +133,7 @@ bool LowData::set(bool enabled) {
 }
 
 void LowData::apply(bool enabled) {
-	SetTunnel(enabled ? _tunnel : LowDataTunnel());
+	SetTunnel(enabled ? ReadLowDataProxy() : LowDataProxy());
 	if (_enabled.current() == enabled) {
 		return;
 	}

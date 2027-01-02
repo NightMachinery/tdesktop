@@ -14,45 +14,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "tomlplusplus/toml.hpp"
 
 namespace Purple {
-
-namespace {
-
-// Returns what is wrong, empty when nothing is.
-[[nodiscard]] QString ReadTunnel(
-		const toml::node &node,
-		LowDataTunnel &tunnel) {
-	const auto table = node.as_table();
-	if (!table) {
-		return u"tunnel must be a table"_q;
-	}
-	auto result = LowDataTunnel();
-	if (const auto use = table->get("use")) {
-		const auto value = use->value_exact<std::string>();
-		if (!value || (*value != "fallback" && *value != "always")) {
-			return u"use must be \"fallback\" or \"always\""_q;
-		}
-		result.always = (*value == "always");
-	}
-	const auto command = table->get_as<toml::array>("command");
-	if (!command || command->empty()) {
-		return u"command must list the helper and its arguments"_q;
-	}
-	for (const auto &part : *command) {
-		const auto value = part.value_exact<std::string>();
-		if (!value) {
-			return u"command must hold only strings"_q;
-		}
-		result.command.push_back(QString::fromStdString(*value));
-	}
-	if (!result.command.front().startsWith('/')) {
-		return u"command must start with a full path"_q;
-	}
-	tunnel = std::move(result);
-	return QString();
-}
-
-} // namespace
-
 LowDataFile ParseLowDataFile(const QByteArray &bytes) {
 	const auto parsed = toml::parse(
 		std::string_view(bytes.constData(), bytes.size()));
@@ -61,12 +22,6 @@ LowDataFile ParseLowDataFile(const QByteArray &bytes) {
 			.arg(parsed.error().source().begin.line) };
 	}
 	auto result = LowDataFile();
-	if (const auto node = parsed.table().get("tunnel")) {
-		const auto warning = ReadTunnel(*node, result.tunnel);
-		if (!warning.isEmpty()) {
-			result.warning = u"[tunnel]: "_q + warning;
-		}
-	}
 	const auto node = parsed.table().get("enabled_p");
 	if (!node) {
 		result.warning = u"has no enabled_p"_q;

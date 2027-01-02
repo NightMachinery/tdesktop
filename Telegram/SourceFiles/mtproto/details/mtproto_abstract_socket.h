@@ -12,9 +12,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace MTP::details {
 
-// What a plain TCP connection may not start with.
-[[nodiscard]] bool IsGoodTcpStartNonce(bytes::const_span nonce);
-
 class AbstractSocket : protected QObject {
 public:
 	static std::unique_ptr<AbstractSocket> Create(

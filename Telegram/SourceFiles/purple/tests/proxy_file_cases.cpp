@@ -111,6 +111,38 @@ void TestRejected() {
 	EXPECT(broken.warnings.size() == 1, "and says where");
 }
 
+void TestLowData() {
+	const auto tunnel = [](const char *use, int port = 1080) {
+		return kSecond.chopped(5) + QByteArray::number(port)
+			+ "\nuser = \"me\"\npassword = \"hunter2\"\nlow_data = " + use
+			+ "\n";
+	};
+	auto entry = Local(1080);
+	entry.user = "me";
+	entry.password = "hunter2";
+
+	const auto both = Read(tunnel("\"fallback\"") + kFirst);
+	EXPECT(both.proxies == std::vector{ Local(10810) },
+		"a low_data proxy is not one of the usual ones");
+	EXPECT(both.lowData == entry && !both.lowDataAlways, "fallback");
+	EXPECT(Read(tunnel("\"always\"")).lowDataAlways, "always");
+	EXPECT(!Read(kFirst).lowData, "none unless marked");
+	EXPECT(PlanProxyFile(Read(tunnel("\"always\"")), std::nullopt, {}).action
+			== Action::Keep,
+		"alone in the file it does not change the usual connection");
+
+	for (const auto use : { "\"sometimes\"", "true", "1" }) {
+		EXPECT(Rejected(tunnel(use)) == 0, "never a usual proxy by mistake");
+		EXPECT(!ParseProxyFile(tunnel(use)).file->lowData, "nor a tunnel");
+	}
+	EXPECT(Rejected("[[proxies]]\ntype = \"http\"\nhost = \"example.com\"\n"
+		"port = 1\nlow_data = \"always\"\n") == 0, "socks5 only");
+	const auto two = ParseProxyFile(
+		tunnel("\"fallback\"") + tunnel("\"always\"", 1081));
+	EXPECT(two.warnings.size() == 1 && two.file->lowData == entry,
+		"the first of two");
+}
+
 void TestPlan() {
 	const auto use = ProxyFilePlan{ Action::Use, 0, true };
 	const auto stay = ProxyFilePlan{ Action::Keep, -1, true };
@@ -159,6 +191,7 @@ void TestPlan() {
 int main() {
 	TestRead();
 	TestRejected();
+	TestLowData();
 	TestPlan();
 	std::printf("%d checks, %d failures\n", gChecks, gFailures);
 	return gFailures ? 1 : 0;

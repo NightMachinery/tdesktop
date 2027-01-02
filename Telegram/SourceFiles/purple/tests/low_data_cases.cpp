@@ -42,12 +42,12 @@ int main() {
 		Check(!file.enabled && !file.warning.isEmpty(), text);
 	}
 	const auto kept = QByteArray("# mine\nenabled_p = false # why\n"
-		"[tunnel]\ncommand = [\"/bin/helper\", \"-x\"]\nuse = \"always\"\n");
+		"[other]\nkey = \"value\"\n");
 	for (const auto value : { true, false }) {
 		for (const auto &now : {
 			QByteArray(),
 			QByteArray("enabled_p = "),
-			QByteArray("[tunnel]\ncommand = [\"/h\"]\n"),
+			QByteArray("[other]\nkey = 1\n"),
 			kept,
 		}) {
 			Check(
@@ -57,36 +57,10 @@ int main() {
 		}
 		const auto after = SerializeLowDataFile(kept, value);
 		Check(after.startsWith("# mine\n"), "the switch keeps comments");
-		Check(
-			ParseLowDataFile(after).tunnel == ParseLowDataFile(kept).tunnel,
-			"the switch keeps the tunnel");
-	}
-
-	const auto tunnel = ParseLowDataFile(kept).tunnel;
-	Check(
-		tunnel.command == QStringList{ "/bin/helper", "-x" } && tunnel.always,
-		"tunnel");
-	Check(
-		!ParseLowDataFile("[tunnel]\ncommand = [\"/h\"]").tunnel.always,
-		"the tunnel is a fallback unless the file says otherwise");
-	for (const auto text : {
-		"enabled_p = true\ntunnel = 1",
-		"enabled_p = true\n[tunnel]",
-		"enabled_p = true\n[tunnel]\ncommand = []",
-		"enabled_p = true\n[tunnel]\ncommand = [1]",
-		"enabled_p = true\n[tunnel]\ncommand = [\"helper\"]",
-		"enabled_p = true\n[tunnel]\ncommand = \"/h\"",
-		"enabled_p = true\n[tunnel]\ncommand = [\"/h\"]\nuse = \"no\"",
-	}) {
-		const auto file = ParseLowDataFile(text);
-		Check(
-			file.enabled == true
-				&& file.tunnel.command.isEmpty()
-				&& !file.warning.isEmpty(),
-			text);
 	}
 
 	const auto instance = 0;
+	const auto another = 0;
 	Check(!TunnelActive() && !TunnelServes(&instance, 2), "tunnel off");
 	details::TunnelDcId = 2;
 	details::TunnelInstance = &instance;
@@ -94,7 +68,7 @@ int main() {
 		TunnelActive()
 			&& TunnelServes(&instance, 2)
 			&& !TunnelServes(&instance, 4)
-			&& !TunnelServes(&tunnel, 2),
+			&& !TunnelServes(&another, 2),
 		"only the main connection of one account uses the tunnel");
 
 	Check(!LowDataMode() && LowDataOr(1, 2) == 2, "usual values when off");

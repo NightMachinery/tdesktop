@@ -98,7 +98,8 @@ private:
 
 [[nodiscard]] std::optional<ProxyFileEntry> ReadEntry(
 		const toml::table &table,
-		std::vector<QString> &warnings) {
+		std::vector<QString> &warnings,
+		std::optional<QString> &lowData) {
 	const auto skip = [&](const char *reason) {
 		warnings.push_back(QString("line %1: proxy skipped, %2").arg(
 			Line(table),
@@ -112,6 +113,8 @@ private:
 	const auto user = reader.string("user");
 	const auto password = reader.string("password");
 	const auto secret = reader.string("secret");
+	const auto restricted = (reader.find("low_data") != nullptr);
+	lowData = reader.string("low_data");
 	reader.reportUnknown();
 
 	auto result = ProxyFileEntry();
@@ -145,6 +148,13 @@ private:
 	} else {
 		result.user = user.value_or(QString());
 		result.password = password.value_or(QString());
+	}
+	if (restricted) {
+		if (lowData != "fallback" && lowData != "always") {
+			return skip("low_data should be \"fallback\" or \"always\"");
+		} else if (result.type != Type::Socks5) {
+			return skip("a low_data proxy should be socks5");
+		}
 	}
 	return result;
 }
@@ -204,6 +214,7 @@ ProxyFileParsed ParseProxyFile(const QByteArray &bytes) {
 				).arg(Line(*node)));
 		} else {
 			for (const auto &item : *array) {
+				auto lowData = std::optional<QString>();
 				const auto table = item.as_table();
 				if (!table) {
 					result.warnings.push_back(QString(
@@ -211,8 +222,18 @@ ProxyFileParsed ParseProxyFile(const QByteArray &bytes) {
 						).arg(Line(item)));
 				} else if (const auto entry = ReadEntry(
 						*table,
-						result.warnings)) {
-					if (std::ranges::find(file.proxies, *entry)
+						result.warnings,
+						lowData)) {
+					if (lowData) {
+						if (file.lowData) {
+							result.warnings.push_back(QString(
+								"line %1: proxy skipped, one low_data proxy "
+								"is enough").arg(Line(item)));
+						} else {
+							file.lowData = *entry;
+							file.lowDataAlways = (*lowData == "always");
+						}
+					} else if (std::ranges::find(file.proxies, *entry)
 						== file.proxies.end()) {
 						file.proxies.push_back(*entry);
 					}

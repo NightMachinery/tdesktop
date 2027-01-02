@@ -47,35 +47,42 @@ shows it above **Night mode**, so it can be turned off there.
 Texts already on the screen keep their custom emoji until the chat is drawn
 anew, for example after a restart.
 
-## A tunnel for this app alone
+## A proxy for this mode only
 
-When nothing else connects, the app can go through a helper program that
-carries one connection over a narrow tunnel (over DNS, for example). No other
-app can use it, unlike with a system proxy. Add to `low_data.toml`:
+A narrow tunnel (over DNS, for example) can serve as the last resort. Give it
+a SOCKS5 port on this computer and mark it with `low_data` in
+[`proxy.toml`](proxy_file.md):
 
 ```toml
-[tunnel]
-command = ["/full/path/helper", "argument"]
-use = "fallback"   # or "always"
+[[proxies]]
+type = "socks5"
+host = "127.0.0.1"
+port = 1085
+user = "purple"
+password = "..."
+low_data = "fallback"   # or "always"
 ```
 
-It works only while low data mode is on. With `fallback`, the default, the
-tunnel takes over after 90 seconds without a connection. Every 5 minutes (up to
-30 when it keeps coming back) the app tries the chosen proxy, then the others
-if automatic switching is on, and returns to the first that answers. With
-`always` it uses nothing else.
+The app uses it only while low data mode is on. It never enters Telegram's
+proxy list, so automatic switching cannot pick it. Saving the file is enough,
+without a restart.
 
-The app runs the helper as `command… HOST PORT`, like ssh's `ProxyCommand`:
+With `fallback` it takes over after 90 seconds without a connection. Every 5
+minutes (up to 30 when it keeps coming back) the app tries the chosen proxy,
+then the others if automatic switching is on, and returns to the first that
+answers. With `always` it uses nothing else.
 
-- Standard input and output carry the raw bytes of the connection.
-- Port is always 443, host an IPv4 address of Telegram.
-- One line on standard error and a non-zero exit tell why it gave up; the line
-  goes to `log.txt`. The app waits 60 seconds for the first byte back.
-- It must exit when its standard input closes.
+One connection at a time goes through it, to port 443 of an IPv4 address of
+Telegram. It carries the main connection of the active account: texts, chats
+and logging in. Photos and files, also when clicked, wait for a usual
+connection.
 
-One helper runs at a time, at 3 KB/s on average in each direction. It carries
-the main connection of the active account: texts, chats and logging in. Photos
-and files, also when clicked, wait for a usual connection.
+What the other side should do:
+
+- **Ask for a password.** Every program on the computer can see the port.
+- **Limit the speed**, if the tunnel needs it. The app does not.
+- **Answer `CONNECT` at once** and connect afterwards. Qt gives up on an
+  unanswered one after 30 seconds, while the app waits 60 for the first bytes.
 
 ## Code
 
@@ -85,8 +92,8 @@ and files, also when clicked, wait for a usual connection.
 `Instance::Private::sendRequest` of `mtp_instance.cpp`. Upstream files use
 `Purple::LowDataOr(low, usual)` at each limit.
 
-`purple_tunnel.{h,cpp}` decides when the tunnel is on and which session may use
-it, `purple_tunnel_flag.h` tells the network threads, and
-`purple_tunnel_socket.{h,cpp}` runs the helper and keeps the rate.
+`purple_tunnel.{h,cpp}` decides when that proxy is in use and by which session,
+and `purple_tunnel_flag.h` tells the network threads. The code calls it the
+tunnel.
 
 To measure: run the app behind a SOCKS5 proxy that counts and limits bytes.

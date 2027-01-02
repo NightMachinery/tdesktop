@@ -14,7 +14,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/random.h"
 #include "base/qthelp_url.h"
 #include "purple/purple_low_data_flag.h"
-#include "purple/purple_tunnel_socket.h"
 
 #include <QtCore/QtEndian>
 
@@ -535,9 +534,7 @@ void TcpConnection::connectToServer(
 		_port = port;
 		_protocol = Protocol::Create(secret);
 	}
-	_socket = _throughTunnel
-		? std::make_unique<Purple::TunnelSocket>(thread())
-		: (_proxy.type == ProxyData::Type::Web)
+	_socket = (_proxy.type == ProxyData::Type::Web)
 		? std::make_unique<WebProxySocket>(thread(), _proxy)
 		: AbstractSocket::Create(
 			thread(),

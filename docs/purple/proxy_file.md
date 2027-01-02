@@ -20,7 +20,10 @@ port = 1080
 - `auto_switch_p`, `auto_switch_after_s` (5, 10, 15, 30 or 60): Telegram's own
   **Auto-switch proxies**. Left out, they stay as they are in the app.
 - `[[proxies]]`: `type` (`socks5`, `http`, `mtproto`), `host`, `port`, then
-  `user` and `password`, or `secret` for `mtproto`.
+  `user` and `password`, or `secret` for `mtproto`. One `socks5` proxy may
+  have `low_data`: it then serves only the
+  [low data mode](low_data.md#a-proxy-for-this-mode-only), is not added to the
+  app's list, and the rest of this page does not apply to it.
 
 The file may hold a password, so keep it readable by its owner only.
 
